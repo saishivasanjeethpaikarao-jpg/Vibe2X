@@ -49,11 +49,12 @@
     "vitest": "^5.0.1"
   },
   "scripts": {
-    "postinstall": "patch-package",
+    "postinstall": "patch-package && node scripts/verify-patches.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:patches": "node scripts/verify-patches.mjs"
   },
   "private": true,
   "license": "GPL-3.0-or-later",
