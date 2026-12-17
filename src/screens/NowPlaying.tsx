@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -37,7 +38,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { PanGestureHandler } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { QueueIcon } from '../components/brand/VibeGlyph';
 import { useVibeTypography } from '../components/brand/VibeTypography';
@@ -51,6 +52,7 @@ import { SeekBar } from '../components/player/SeekBar';
 import { SleepTimerSheet } from '../components/player/SleepTimerSheet';
 import { COLORS, FONTS, SIZES, THEME, TYPE } from '../constants/theme';
 import { Track } from '../core/types';
+import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
 import { useArtworkTint } from '../hooks/useArtworkTint';
 import { TINT_OPACITY } from '../theme/artworkTint';
 import { useLibrary } from '../hooks/useLibrary';
@@ -98,35 +100,62 @@ export default function NowPlayingScreen() {
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
   const translateX = useSharedValue(0);
 
-  const onGestureEvent = (event: any) => {
-    translateX.value = reducedMotion ? 0 : event.nativeEvent.translationX;
-  };
+  // The drag itself runs on the UI thread: onUpdate writes the shared value
+  // inside a worklet, so the artwork follows the finger even while JS is busy
+  // decoding the next cover. Only the decision at the end crosses to JS, and
+  // that decision is guarded so one swipe can only ever advance one track.
+  const swipeBusy = useSharedValue(false);
+  const swipeGuard = useRef(createSwipeGuard()).current;
 
-  const onGestureEnd = (event: any) => {
-    const { translationX, velocityX } = event.nativeEvent;
-    const goNext = translationX < -60 || velocityX < -500;
-    const goPrevious = translationX > 60 || velocityX > 500;
-    if (!goNext && !goPrevious) {
-      translateX.value = reducedMotion ? 0 : withSpring(0, { damping: 18, stiffness: 210 });
-      return;
-    }
-
-    const action = goNext ? next : previous;
+  const handleSwipeEnd = useCallback((translationX: number, velocityX: number) => {
+    const settle = () => { translateX.value = withSpring(0, { damping: 18, stiffness: 210 }); };
+    // A second end event for the same gesture, or a fast second swipe while the
+    // slide-out is still running, must not move the queue again.
+    if (swipeBusy.value) return;
+    const direction = swipeDirection(translationX, velocityX);
+    if (direction === 0) { settle(); return; }
     if (reducedMotion) {
-      action();
+      if (!swipeGuard.tryAcquire()) return;
+      if (direction === 1) next(); else previous();
       translateX.value = 0;
       return;
     }
-
-    translateX.value = withTiming(goNext ? -width : width, { duration: 180 }, () => {
-      runOnJS(action)();
-      translateX.value = goNext ? width : -width;
-      translateX.value = withSpring(0, { damping: 19, stiffness: 220 });
+    if (!swipeGuard.tryAcquire()) { settle(); return; }
+    swipeBusy.value = true;
+    translateX.value = withTiming(direction === 1 ? -width : width, { duration: 180 }, (finished) => {
+      if (!finished) { swipeBusy.value = false; return; }
+      if (direction === 1) next(); else previous();
+      translateX.value = direction === 1 ? width : -width;
+      translateX.value = withSpring(0, { damping: 19, stiffness: 220 }, () => { swipeBusy.value = false; });
     });
-  };
+  }, [next, previous, reducedMotion, swipeBusy, swipeGuard, translateX, width]);
+
+  const swipe = useMemo(() => Gesture.Pan()
+    .activeOffsetX([-12, 12])
+    // Let a vertical drag keep belonging to the scroll view underneath.
+    .failOffsetY([-24, 24])
+    .onUpdate((event) => {
+      if (swipeBusy.value) return;
+      translateX.value = reducedMotion ? 0 : event.translationX;
+    })
+    .onEnd((event) => {
+      runOnJS(handleSwipeEnd)(event.translationX, event.velocityX);
+    })
+    .onFinalize(() => {
+      if (!swipeBusy.value) translateX.value = withSpring(0, { damping: 18, stiffness: 210 });
+    }), [handleSwipeEnd, reducedMotion, swipeBusy, translateX]);
 
   const artworkStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));
   const shownTrack = currentTrack ?? (transitionFeedback !== 'hidden' ? pendingTrack : null);
+  // Fetch the next covers while the current one plays, so a swipe shows real
+  // artwork straight away instead of starting a download mid-gesture.
+  const upcomingArtwork = upcoming.slice(0, 2).map((track) => track.albumImageUrl).join('|');
+  useEffect(() => {
+    const uris = [currentTrack, ...upcoming.slice(0, 2)]
+      .map((track) => track?.albumImageUrl)
+      .filter((uri): uri is string => !!uri && /^(https?:|file:)/.test(uri));
+    for (const uri of uris) void Image.prefetch(uri).catch(() => undefined);
+  }, [currentTrack?.id, upcomingArtwork]);
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
   const [tintColor, setTintColor] = useState<string | null>(artworkTint);
   const tintOpacity = useSharedValue(0);
@@ -191,11 +220,7 @@ export default function NowPlayingScreen() {
           </TouchableOpacity>
         </View>
 
-        <PanGestureHandler
-          onGestureEvent={onGestureEvent}
-          onEnded={onGestureEnd}
-          activeOffsetX={[-12, 12]}
-        >
+        <GestureDetector gesture={swipe}>
           <Animated.View
             style={[
               styles.artworkFrame,
@@ -205,7 +230,7 @@ export default function NowPlayingScreen() {
           >
             <MusicArtwork uri={shownTrack.albumImageUrl} style={styles.artwork} iconSize={58} />
           </Animated.View>
-        </PanGestureHandler>
+        </GestureDetector>
 
         <View style={styles.trackInfo}>
           <View style={styles.trackCopy}>
