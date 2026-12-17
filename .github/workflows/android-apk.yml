@@ -1,22 +1,12 @@
 name: Android APK
 
-# Builds a debug APK on every push to any branch and publishes it as a GitHub
-# Release, so the app can be installed on a phone straight from the browser
-# without a local Android toolchain.
-#
-# The debug key is fine here: a debug-signed APK installs on any device, and
-# the signed release workflow (android-release.yml) still owns stable vX.Y.Z
-# releases.
-
 on:
   push:
-    branches:
-      - '**'
+    branches: [apk-build]
   workflow_dispatch:
 
-# softprops/action-gh-release writes a tag and a release with this token.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -24,80 +14,168 @@ concurrency:
 
 jobs:
   apk:
-    name: Assemble debug APK and publish it
+    if: github.ref == 'refs/heads/apk-build'
+    name: Build and verify standalone Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
-
+    env:
+      EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ${{ vars.EXPO_PUBLIC_SPOTIFY_CLIENT_ID }}
+      EXPO_PUBLIC_RECOMMENDATION_ENDPOINT: https://vibe2x-recommendations.saishivasanjeethpaikarao.workers.dev/recommend
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      asset: ${{ steps.verify.outputs.asset }}
+      signing: ${{ steps.verify.outputs.signing }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          # Full history so the release notes can list what changed.
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22.13.1
           cache: npm
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
 
-      - name: Install dependencies
-        # postinstall runs patch-package and then scripts/verify-patches.mjs,
-        # which exits non-zero when the expo-audio transport patch is missing.
-        # That failure stops the job here rather than shipping a broken APK.
+      - name: Install dependencies and verify the native patch
         run: npm ci
 
       - name: Generate clean Android project
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Assemble debug APK
+      - name: Assemble standalone Android APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
-      - name: Name the APK
+      - name: Sign and verify the standalone APK
+        id: verify
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.VIBE2X_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.VIBE2X_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.VIBE2X_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.VIBE2X_KEY_PASSWORD }}
         run: |
-          version=$(node -p "require('./app.json').expo.version")
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          echo "APK=vibe2x-${version}-debug-${{ github.run_number }}.apk" >> "$GITHUB_ENV"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "vibe2x-${version}-debug-${{ github.run_number }}.apk"
+          set -euo pipefail
+          unsigned_apk='android/app/build/outputs/apk/release/app-release-unsigned.apk'
+          test -s "$unsigned_apk"
+          keystore="$RUNNER_TEMP/vibe2x-apk.keystore"
+          aligned="$RUNNER_TEMP/vibe2x-apk-aligned.apk"
+          trap 'rm -f "$keystore" "$aligned"' EXIT
+          umask 077
+          if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
+            for name in RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+              if [[ -z "${!name:-}" ]]; then
+                echo "Missing required Android signing secret: $name" >&2
+                exit 1
+              fi
+            done
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            signing=persistent
+          else
+            RELEASE_STORE_PASSWORD="$(openssl rand -hex 16)"
+            echo "::add-mask::$RELEASE_STORE_PASSWORD"
+            export RELEASE_STORE_PASSWORD
+            export RELEASE_KEY_PASSWORD="$RELEASE_STORE_PASSWORD"
+            RELEASE_KEY_ALIAS=vibe2x-ephemeral-qa
+            keytool -genkeypair -storetype PKCS12 -keystore "$keystore" \
+              -storepass:env RELEASE_STORE_PASSWORD -keypass:env RELEASE_KEY_PASSWORD \
+              -alias "$RELEASE_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 \
+              -dname 'CN=Vibe2X QA, O=Vibe2X'
+            signing=ephemeral
+          fi
+
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          zipalign="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          version="$(node -p "require('./app.json').expo.version")"
+          version_code="$(node -p "require('./app.json').expo.android.versionCode")"
+          asset="Vibe2X-${version}-android-${GITHUB_RUN_NUMBER}.apk"
+          "$zipalign" -P 16 -f 4 "$unsigned_apk" "$aligned"
+          "$apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+            --out "$asset" "$aligned"
+          "$apksigner" verify --verbose --print-certs "$asset"
+          "$aapt" dump badging "$asset" > "$RUNNER_TEMP/vibe2x-badging.txt"
+          grep -F "package: name='io.github.saishivasanjeethpaikarao.vibe2x'" "$RUNNER_TEMP/vibe2x-badging.txt"
+          grep -F "launchable-activity: name='io.github.saishivasanjeethpaikarao.vibe2x.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
+          grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/vibe2x-badging.txt"; then
+            echo 'Standalone APK is unexpectedly debuggable' >&2
+            exit 1
+          fi
+          "$aapt" dump xmltree "$asset" AndroidManifest.xml > "$RUNNER_TEMP/vibe2x-manifest.txt"
+          if grep -q 'DevLauncherActivity' "$RUNNER_TEMP/vibe2x-manifest.txt"; then
+            echo 'Expo development launcher is present' >&2
+            exit 1
+          fi
+          unzip -Z1 "$asset" > "$RUNNER_TEMP/vibe2x-apk-entries.txt"
+          if grep -Eiq '(^|/)(credentials|keystore\.json|[^/]*\.keystore|\.env($|\.))' "$RUNNER_TEMP/vibe2x-apk-entries.txt"; then
+            echo 'Signing or environment material was packaged into the APK' >&2
+            exit 1
+          fi
+          unzip -p "$asset" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
+          magic="$(od -An -tx1 -N8 "$RUNNER_TEMP/index.android.bundle" | tr -d ' \n')"
+          test "$magic" = 'c61fbc03c103191f' || { echo 'Expected embedded Hermes bytecode' >&2; exit 1; }
+          printf 'version=%s\nasset=%s\nsigning=%s\n' "$version" "$asset" "$signing" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Standalone Android APK'
+            echo '- APK signature verified, Hermes embedded, no Expo development launcher. Metro is not required.'
+            if [[ "$signing" == ephemeral ]]; then
+              echo '- This one-off QA signature cannot update an existing installation in place. Back up app data before uninstalling an older build to install this APK.'
+            else
+              echo '- Signed with the repository release key. It can update an existing build signed by the same key if Android accepts its version.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: vibe2x-apk-${{ github.run_number }}
-          path: ${{ env.APK }}
+          path: ${{ steps.verify.outputs.asset }}
           if-no-files-found: error
           retention-days: 30
 
-      - name: Write release notes
+  publish:
+    if: github.ref == 'refs/heads/apk-build'
+    name: Publish the APK prerelease
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: vibe2x-apk-${{ github.run_number }}
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.apk.outputs.version }}
+          APK: ${{ needs.apk.outputs.asset }}
+          SIGNING: ${{ needs.apk.outputs.signing }}
         run: |
+          set -euo pipefail
+          tag="android-v${APP_VERSION}-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           {
-            echo "Debug build of Vibe2X ${APP_VERSION} from \`${GITHUB_SHA}\` on \`${GITHUB_REF_NAME}\`."
+            printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
+            if [[ "$SIGNING" == ephemeral ]]; then
+              echo '**QA signing:** This build cannot update an existing Vibe2X installation in place. Back up app data before uninstalling an older build.'
+            else
+              echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
+            fi
             echo
-            echo "**Install:** tap the APK below, then allow installing from this source when Android asks."
-            echo
-            echo "### What changed"
-            echo
+            echo '### What changed'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
-
-      - name: Publish the release
-        uses: softprops/action-gh-release@v2
-        with:
-          # Run number keeps every build's tag unique.
-          tag_name: android-v${{ env.APP_VERSION }}-${{ github.run_number }}
-          name: Vibe2X ${{ env.APP_VERSION }} Android build ${{ github.run_number }}
-          body_path: release-notes.md
-          files: ${{ env.APK }}
-          # A debug build must never become the "Latest" release over a signed one.
-          prerelease: true
-          make_latest: 'false'
+          release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Vibe2X $APP_VERSION Android build $GITHUB_RUN_NUMBER" --notes-file release-notes.md)"
+          printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
