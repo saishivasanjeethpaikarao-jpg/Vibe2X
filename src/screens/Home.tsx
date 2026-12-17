@@ -251,11 +251,11 @@ export default function HomeScreen() {
               local: LocalFilesIcon, import: ArrowDownToLine, history: Clock, search: Search }[pick.target];
             const CoverIcon = pick.kind === 'liked' ? Heart : pick.kind === 'language' ? Languages : ShortcutIcon;
             const uri = pick.kind === 'playlist' && pick.playlist.coverImageUrl !== 'liked_songs_gradient' ? pick.playlist.coverImageUrl : undefined;
-            return <TouchableOpacity key={pick.id} accessibilityRole="button" accessibilityLabel={pick.title} onPress={() => openPick(pick)} style={styles.pickTile}>
+            return <PressableScale key={pick.id} accessibilityRole="button" accessibilityLabel={pick.title} onPress={() => openPick(pick)} style={styles.pickTile} contentStyle={styles.pickTileContent}>
               {uri ? <MusicArtwork uri={uri} style={styles.pickArt} iconSize={17} /> :
                 <View style={styles.pickArt}><CoverIcon size={17} color={THEME.text.secondary} /></View>}
               <Text numberOfLines={2} style={[styles.pickText, body(pick.title)]}>{pick.title}</Text>
-            </TouchableOpacity>;
+            </PressableScale>;
           })}
         </View>
         <View style={styles.quickLinks}>
@@ -421,14 +421,15 @@ const styles = StyleSheet.create({
   pinnedTitle: { marginTop: SIZES.sm, fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.primary },
   pinnedMeta: { marginTop: 2, fontFamily: FONTS.regular, fontSize: 12, color: THEME.text.secondary },
   listContainer: { marginBottom: SIZES.xl },
-  homeHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: 14, marginBottom: 7 },
-  pickHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: 13, marginBottom: SIZES.xs },
-  pickFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 7 },
+  homeHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: SIZES.md - 4, marginBottom: SIZES.sm },
+  pickHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: SIZES.md - 4, marginBottom: SIZES.sm },
+  pickFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm, marginBottom: SIZES.sm },
   pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
-  pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 6 },
-  pickTile: { width: '49%', minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: SIZES.xs, gap: SIZES.sm, backgroundColor: THEME.background.elevated, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
+  pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm },
+  pickTile: { width: '49%' },
+  pickTileContent: { minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: SIZES.xs, gap: SIZES.sm, backgroundColor: THEME.background.elevated, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
   pickArt: { width: 36, height: 36, backgroundColor: THEME.surface.selected, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
   pickText: { ...TYPE.caption, color: THEME.text.primary, flex: 1, paddingRight: 2 },
   feature: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, overflow: 'hidden', backgroundColor: THEME.background.elevated },

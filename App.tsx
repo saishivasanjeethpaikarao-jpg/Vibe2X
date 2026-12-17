@@ -11,6 +11,7 @@ import { getPlatformInfo, isNoteNativeAvailable } from './modules/note-native';
 import { LaunchExperience } from './src/components/liquid/LaunchExperience';
 import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
+import { UpdateGate } from './src/components/update/UpdateGate';
 
 function AppShell() {
   const { isLoaded } = useLibrary();
@@ -22,6 +23,7 @@ function AppShell() {
         <RootNavigator />
         <StatusBar style="light" />
         <LaunchExperience appReady={isLoaded && isPlayerReady} />
+        <UpdateGate />
       </View>
     </View>
   );

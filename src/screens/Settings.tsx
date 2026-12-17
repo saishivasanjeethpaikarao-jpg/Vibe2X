@@ -14,11 +14,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, ExternalLink, User } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
-import { COLORS, SIZES, FONTS } from '../constants/theme';
+import { COLORS, SIZES, FONTS, THEME } from '../constants/theme';
 import { Gender } from '../services/LibraryService';
 import { useLibrary } from '../hooks/useLibrary';
 import { LibraryService } from '../services/LibraryService';
 import { getRecommendationQA, recommendationQAEnabled, subscribeRecommendationQA } from '../playback/recommendationQA';
+import { checkForUpdate, currentBuild } from '../features/appUpdate/updateService';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'male', label: 'Male' },
@@ -27,12 +28,44 @@ const GENDERS: { value: Gender; label: string }[] = [
 ];
 
 /** Product settings. Detailed attribution lives one tap away in Legal & Credits. */
+const SWITCH_LOOK = {
+  trackColor: { false: THEME.surface.selected, true: THEME.accent.action },
+  thumbColor: THEME.text.primary,
+  ios_backgroundColor: THEME.surface.selected,
+  ...({ activeThumbColor: THEME.text.primary } as Record<string, unknown>),
+};
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { profile, saveProfile, history, playlists, liked, settings, updateSettings } = useLibrary();
 
   const [name, setName] = useState(profile.name);
+  const [updateUrl, setUpdateUrl] = useState(settings.updateManifestUrl);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const build = currentBuild();
+
+  const commitUpdateUrl = async () => {
+    const trimmed = updateUrl.trim();
+    if (trimmed !== settings.updateManifestUrl) await LibraryService.saveUpdateSettings({ updateManifestUrl: trimmed, updateLastCheckedAt: 0 });
+    Keyboard.dismiss();
+  };
+
+  const runUpdateCheck = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateStatus(null);
+    await commitUpdateUrl();
+    const result = await checkForUpdate(updateUrl);
+    setUpdateStatus(
+      result.status === 'available' ? `Version ${result.manifest.version} is available. You are on ${build.version}.`
+        : result.status === 'current' ? `You are on the newest build (${build.version}).`
+          : result.status === 'disabled' ? 'Add a version manifest address to check for updates.'
+            : result.reason,
+    );
+    setCheckingUpdate(false);
+  };
   const recommendationQA = useSyncExternalStore(subscribeRecommendationQA, getRecommendationQA);
 
   const handleExport = async () => {
@@ -144,6 +177,7 @@ export default function SettingsScreen() {
               <Text style={styles.infoDescription}>Prepare related tracks while music plays, after your Up Next songs</Text>
             </View>
             <Switch
+              {...SWITCH_LOOK}
               value={settings.autoplayRelated}
               onValueChange={(value) => updateSettings({ autoplayRelated: value })}
               accessibilityLabel="Smart Continue"
@@ -157,6 +191,7 @@ export default function SettingsScreen() {
               {!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT && <Text style={styles.infoDescription}>Not configured in this build.</Text>}
             </View>
             <Switch value={settings.aiRecommendationsEnabled} onValueChange={(value) => updateSettings({ aiRecommendationsEnabled: value })}
+              {...SWITCH_LOOK}
               accessibilityLabel="AI-assisted suggestions" disabled={!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT} />
           </View>
           {recommendationQAEnabled && <View style={styles.infoRow}>
@@ -184,6 +219,29 @@ export default function SettingsScreen() {
           <Text style={styles.infoDescription}>
             Your library, listening history, and preferences are stored on this device. No Vibe2X account is required. If you enable AI-assisted suggestions, limited song, session, and taste metadata may be sent to the Vibe2X recommendation service and its configured hosted AI provider. No name, email, or device identifier is sent.
           </Text>
+        </View>
+
+        <Text style={styles.sectionLabel}>APP UPDATES</Text>
+        <View style={styles.card}>
+          <Text style={styles.fieldLabel}>VERSION MANIFEST URL</Text>
+          <TextInput
+            style={styles.input}
+            value={updateUrl}
+            onChangeText={setUpdateUrl}
+            onBlur={commitUpdateUrl}
+            onSubmitEditing={commitUpdateUrl}
+            placeholder="https://example.com/vibe2x-version.json"
+            placeholderTextColor={COLORS.text.secondary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="done"
+          />
+          <Text style={styles.updateHint}>A small JSON file with version, notes and an https download link. Leave it empty to turn update checks off.</Text>
+          <TouchableOpacity style={styles.updateCheck} onPress={runUpdateCheck} accessibilityRole="button" accessibilityLabel="Check for updates" disabled={checkingUpdate}>
+            <Text style={styles.updateCheckText}>{checkingUpdate ? 'Checking…' : `Check for updates · ${build.version}`}</Text>
+          </TouchableOpacity>
+          {!!updateStatus && <Text style={styles.updateStatus} accessibilityLiveRegion="polite">{updateStatus}</Text>}
         </View>
 
         <Text style={styles.sectionLabel}>ABOUT</Text>
@@ -227,6 +285,10 @@ const NavigationRow: React.FC<{ label: string; onPress: () => void }> = ({ label
 const Divider = () => <View style={styles.divider} />;
 
 const styles = StyleSheet.create({
+  updateHint: { marginTop: SIZES.sm, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17, color: COLORS.text.secondary },
+  updateCheck: { marginTop: SIZES.md, minHeight: 48, borderRadius: SIZES.radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder, alignItems: 'center', justifyContent: 'center' },
+  updateCheckText: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
+  updateStatus: { marginTop: SIZES.sm, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18, color: COLORS.text.secondary },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

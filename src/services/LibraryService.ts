@@ -42,6 +42,9 @@ export type AppSettings = {
   aiRecommendationsEnabled: boolean;
   wifiOnlyDownloads: boolean;
   offlineMode: boolean;
+  /** Where the app looks for a newer build. Empty means updates are off. */
+  updateManifestUrl: string;
+  updateLastCheckedAt: number;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -54,6 +57,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiRecommendationsEnabled: false,
   wifiOnlyDownloads: true,
   offlineMode: false,
+  updateManifestUrl: '',
+  updateLastCheckedAt: 0,
 };
 
 export type SavedPlaybackState = {
@@ -477,6 +482,13 @@ class LibraryServiceImpl {
     void writeJson(STORAGE_KEYS.settings, this.settings);
     this.notifyChanged();
     return this.getSettings();
+  }
+
+  async saveUpdateSettings(patch: Partial<Pick<AppSettings, 'updateManifestUrl' | 'updateLastCheckedAt'>>): Promise<AppSettings> {
+    this.settings = { ...this.settings, ...patch };
+    await writeJson(STORAGE_KEYS.settings, this.settings);
+    this.notifyChanged();
+    return this.settings;
   }
 
   async saveMusicPreferences(patch: Partial<MusicPreferences>): Promise<MusicPreferences> {
