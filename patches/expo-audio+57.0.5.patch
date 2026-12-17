@@ -1,20 +1,25 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index c76a9fd..9f2707a 100644
+index c76a9fd..b0ad00f 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-@@ -62,6 +62,10 @@ class AudioPlayer(
+@@ -62,6 +62,15 @@ class AudioPlayer(
  
    // Lock screen controls
    var isActiveForLockScreen = false
 +  /** Forward system transport intent to the JS queue controller. */
 +  internal fun emitTransportControl(action: String) {
-+    emit("transportControl", mapOf("action" to action))
++    // This is called from the media service and the session callback, which are
++    // not the module's JS queue. Posting keeps the event from being dropped
++    // while the app is backgrounded.
++    appContext?.mainQueue?.launch {
++      emit("transportControl", mapOf("action" to action))
++    }
 +  }
    internal var metadata: Metadata? = null
    internal var lockScreenOptions: AudioLockScreenOptions? = null
    internal var mediaSession: MediaSession = buildBasicMediaSession(context, ref)
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 196a5d5..a8fe408 100644
+index 196a5d5..e0c5a81 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -13,6 +13,9 @@ import android.graphics.BitmapFactory
@@ -45,22 +50,32 @@ index 196a5d5..a8fe408 100644
        when (intent?.action) {
          ACTION_PLAY -> {
            if (shouldPlayInSilentMode()) {
-@@ -90,6 +94,14 @@ class AudioControlsService : MediaSessionService() {
+@@ -90,6 +94,24 @@ class AudioControlsService : MediaSessionService() {
  
          ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
          ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
 +        ACTION_NEXT -> {
 +          Log.i("Vibe2XTransport", "notification next dispatched")
-+          currentPlayer?.emitTransportControl("next")
++          val player = currentPlayer
++          if (player == null) {
++            Log.e("Vibe2XTransport", "notification next dropped: no player bound to the service")
++          } else {
++            player.emitTransportControl("next")
++          }
 +        }
 +        ACTION_PREVIOUS -> {
 +          Log.i("Vibe2XTransport", "notification previous dispatched")
-+          currentPlayer?.emitTransportControl("previous")
++          val player = currentPlayer
++          if (player == null) {
++            Log.e("Vibe2XTransport", "notification previous dropped: no player bound to the service")
++          } else {
++            player.emitTransportControl("previous")
++          }
 +        }
        }
      }
  
-@@ -192,12 +204,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -192,12 +214,12 @@ class AudioControlsService : MediaSessionService() {
        val compactViewIndices = mutableListOf<Int>()
        var currentIndex = 0
  
@@ -77,7 +92,7 @@ index 196a5d5..a8fe408 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -218,12 +230,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -218,12 +240,12 @@ class AudioControlsService : MediaSessionService() {
        compactViewIndices.add(currentIndex)
        currentIndex++
  
@@ -94,7 +109,7 @@ index 196a5d5..a8fe408 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -241,12 +253,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -241,12 +263,12 @@ class AudioControlsService : MediaSessionService() {
      val mediaButtons = mutableListOf<CommandButton>()
  
      // Add seek backward button if enabled
@@ -111,7 +126,7 @@ index 196a5d5..a8fe408 100644
            .setSlots(CommandButton.SLOT_BACK)
            .build()
        )
-@@ -263,12 +275,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -263,12 +285,12 @@ class AudioControlsService : MediaSessionService() {
      )
  
      // Add seek forward button if enabled
@@ -128,7 +143,7 @@ index 196a5d5..a8fe408 100644
            .setSlots(CommandButton.SLOT_FORWARD)
            .build()
        )
-@@ -367,11 +379,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -367,11 +389,13 @@ class AudioControlsService : MediaSessionService() {
  
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -144,7 +159,7 @@ index 196a5d5..a8fe408 100644
            .build()
  
          // Replace the basic media session with a session connected to our playback service.
-@@ -448,11 +462,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -448,11 +472,13 @@ class AudioControlsService : MediaSessionService() {
        sessionMetadataPlayer = null
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -160,7 +175,7 @@ index 196a5d5..a8fe408 100644
            .build()
  
          player.mediaSession.release()
-@@ -558,6 +574,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -558,6 +584,8 @@ class AudioControlsService : MediaSessionService() {
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
