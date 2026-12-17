@@ -7,6 +7,22 @@ import { isAudioFile, PickedAudioFile, trackFromImportedFile } from './importFil
 /** App-private folder. Files here survive restarts and are removed with the app. */
 export const IMPORT_DIRECTORY = `${FileSystem.documentDirectory}imported-audio/`;
 
+/**
+ * Removes an imported track and its file. The record is dropped first so a
+ * failed delete cannot leave a broken entry pointing at a missing file.
+ */
+export async function removeImportedTrack(
+  id: string,
+  del: typeof FileSystem.deleteAsync = FileSystem.deleteAsync,
+): Promise<boolean> {
+  const record = LibraryService.getImportedTracks().find((track) => track.id === id);
+  const removed = await LibraryService.removeImportedTrack(id);
+  if (removed && record?.audioUrl) {
+    await del(record.audioUrl, { idempotent: true }).catch(() => undefined);
+  }
+  return removed;
+}
+
 export type ImportOutcome = {
   imported: Track[];
   skipped: number;

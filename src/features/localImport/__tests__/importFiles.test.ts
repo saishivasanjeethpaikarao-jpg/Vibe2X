@@ -8,7 +8,24 @@ vi.mock('expo-file-system/legacy', () => ({
 }));
 
 const addImportedTracks = vi.fn(async (tracks: unknown[]) => tracks);
-vi.mock('../../../services/LibraryService', () => ({ LibraryService: { addImportedTracks: (t: unknown[]) => addImportedTracks(t) } }));
+const importedRecord = {
+  id: 'local:import:qa1',
+  provider: 'local',
+  sourceId: 'file:///app/imported-audio/01 - Clair de lune.mp3',
+  title: 'Clair de lune',
+  artist: { id: 'unknown', name: 'Unknown artist' },
+  albumImageUrl: '',
+  audioUrl: 'file:///app/imported-audio/01 - Clair de lune.mp3',
+  duration: 0,
+};
+const removeImported = vi.fn(async () => true);
+vi.mock('../../../services/LibraryService', () => ({
+  LibraryService: {
+    addImportedTracks: (t: unknown[]) => addImportedTracks(t),
+    getImportedTracks: () => [importedRecord],
+    removeImportedTrack: () => removeImported(),
+  },
+}));
 
 const { importAudioFiles } = await import('../importer');
 const { importedTrackId, isAudioFile, titleFromFileName, trackFromImportedFile } = await import('../importFiles');
@@ -51,6 +68,14 @@ describe('device file import', () => {
     expect(ensure).toHaveBeenCalledWith('file:///app/imported-audio/', { intermediates: true });
     expect(copy).toHaveBeenCalledWith({ from: 'file:///cache/a.mp3', to: 'file:///app/imported-audio/a.mp3' });
     expect(addImportedTracks).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes the file as well as the record when an import is removed', async () => {
+    const { removeImportedTrack } = await import('../importer');
+    const del = vi.fn(async () => undefined);
+    const removed = await removeImportedTrack('local:import:qa1', del as never);
+    expect(removed).toBe(true);
+    expect(del).toHaveBeenCalledWith('file:///app/imported-audio/01 - Clair de lune.mp3', { idempotent: true });
   });
 
   it('reports a cancelled picker without touching storage', async () => {

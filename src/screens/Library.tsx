@@ -145,8 +145,8 @@ export default function LibraryScreen() {
 
   /** Artists and albums are derived from what is actually in the library. */
   const derived = useMemo(
-    () => libraryCollections([...liked, ...playlists.flatMap((playlist) => playlist.tracks), ...recentlyPlayed]),
-    [liked, playlists, recentlyPlayed],
+    () => libraryCollections([...liked, ...playlists.flatMap((playlist) => playlist.tracks), ...recentlyPlayed, ...importedTracks]),
+    [liked, playlists, recentlyPlayed, importedTracks],
   );
 
   const onPlayPlaylist = (playlist: Playlist) => {
