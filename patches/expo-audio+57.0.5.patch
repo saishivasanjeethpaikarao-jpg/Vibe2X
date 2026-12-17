@@ -19,7 +19,7 @@ index c76a9fd..b0ad00f 100644
    internal var lockScreenOptions: AudioLockScreenOptions? = null
    internal var mediaSession: MediaSession = buildBasicMediaSession(context, ref)
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 196a5d5..e0c5a81 100644
+index 196a5d5..4637186 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -13,6 +13,9 @@ import android.graphics.BitmapFactory
@@ -32,7 +32,15 @@ index 196a5d5..e0c5a81 100644
  import androidx.annotation.OptIn
  import androidx.core.app.NotificationCompat
  import androidx.media3.common.ForwardingPlayer
-@@ -67,13 +70,14 @@ class AudioControlsService : MediaSessionService() {
+@@ -22,7 +25,6 @@ import androidx.media3.session.CommandButton
+ import androidx.media3.session.MediaSession
+ import androidx.media3.session.MediaSessionService
+ import androidx.media3.session.MediaStyleNotificationHelper
+-import androidx.media3.session.SessionCommand
+ import expo.modules.audio.AudioLockScreenOptions
+ import expo.modules.audio.AudioPlayer
+ import expo.modules.audio.Metadata
+@@ -67,13 +69,14 @@ class AudioControlsService : MediaSessionService() {
      ensureForegroundNotification()
  
      val currentPlayerRef = currentPlayer?.ref
@@ -50,7 +58,7 @@ index 196a5d5..e0c5a81 100644
        when (intent?.action) {
          ACTION_PLAY -> {
            if (shouldPlayInSilentMode()) {
-@@ -90,6 +94,24 @@ class AudioControlsService : MediaSessionService() {
+@@ -90,6 +93,24 @@ class AudioControlsService : MediaSessionService() {
  
          ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
          ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
@@ -75,7 +83,7 @@ index 196a5d5..e0c5a81 100644
        }
      }
  
-@@ -192,12 +214,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -192,12 +213,12 @@ class AudioControlsService : MediaSessionService() {
        val compactViewIndices = mutableListOf<Int>()
        var currentIndex = 0
  
@@ -92,7 +100,7 @@ index 196a5d5..e0c5a81 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -218,12 +240,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -218,12 +239,12 @@ class AudioControlsService : MediaSessionService() {
        compactViewIndices.add(currentIndex)
        currentIndex++
  
@@ -109,12 +117,18 @@ index 196a5d5..e0c5a81 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -241,12 +263,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -238,15 +259,17 @@ class AudioControlsService : MediaSessionService() {
+ 
+   private fun updateSessionCustomLayout(isPlaying: Boolean) {
+     val session = mediaSession ?: return
++    val player = session.player
      val mediaButtons = mutableListOf<CommandButton>()
  
-     // Add seek backward button if enabled
+-    // Add seek backward button if enabled
 -    if (currentOptions?.showSeekBackward == true) {
-+    if (currentPlayer != null) {
++    // A surface must never show a control the session cannot serve, so the
++    // buttons follow the player's own advertised commands.
++    if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)) {
        mediaButtons.add(
 -        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
 -          .setDisplayName("Seek Backward")
@@ -126,12 +140,13 @@ index 196a5d5..e0c5a81 100644
            .setSlots(CommandButton.SLOT_BACK)
            .build()
        )
-@@ -263,12 +285,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -262,13 +285,12 @@ class AudioControlsService : MediaSessionService() {
+         .build()
      )
  
-     // Add seek forward button if enabled
+-    // Add seek forward button if enabled
 -    if (currentOptions?.showSeekForward == true) {
-+    if (currentPlayer != null) {
++    if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)) {
        mediaButtons.add(
 -        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
 -          .setDisplayName("Seek Forward")
@@ -175,7 +190,18 @@ index 196a5d5..e0c5a81 100644
            .build()
  
          player.mediaSession.release()
-@@ -558,6 +584,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -535,6 +561,10 @@ class AudioControlsService : MediaSessionService() {
+       }
+ 
+       override fun onPlaybackStateChanged(playbackState: Int) {
++        // Republish with the state the player is actually in: a session built
++        // while idle can otherwise keep a button list from before the track
++        // was ready.
++        updateSessionCustomLayout(currentPlayer?.ref?.isPlaying == true)
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+     }
+@@ -558,6 +588,8 @@ class AudioControlsService : MediaSessionService() {
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
@@ -185,10 +211,10 @@ index 196a5d5..e0c5a81 100644
      const val SEEK_INTERVAL_MS = 10000L
    }
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-index 839aaef..3b324a9 100644
+index 839aaef..b32cbfc 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-@@ -1,16 +1,15 @@
+@@ -1,62 +1,48 @@
  package expo.modules.audio.service
  
 -import android.os.Bundle
@@ -209,10 +235,21 @@ index 839aaef..3b324a9 100644
    override fun onConnect(
      session: MediaSession,
      controller: MediaSession.ControllerInfo
-@@ -22,19 +21,14 @@ class AudioMediaSessionCallback : MediaSession.Callback {
-           MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-             // Keep seek commands for the seek slider
-             .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+   ): MediaSession.ConnectionResult {
+     try {
+-      // Configure commands - custom layout buttons will be rendered from session
++      // Every controller sees exactly what the player advertises. The
++      // forwarding player is where next/previous are declared, so there is one
++      // list rather than a hand-built set here that can drift from it.
++      val commands = session.player.availableCommands.buildUpon()
++        // Keep the in-item seek command for the scrub slider.
++        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
++        .build()
+       return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+-        .setAvailablePlayerCommands(
+-          MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+-            // Keep seek commands for the seek slider
+-            .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 -            .add(Player.COMMAND_SEEK_FORWARD)
 -            .add(Player.COMMAND_SEEK_BACK)
 -            // Remove track navigation commands
@@ -226,18 +263,12 @@ index 839aaef..3b324a9 100644
 -          MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
 -            .add(SessionCommand(AudioControlsService.ACTION_SEEK_BACKWARD, Bundle.EMPTY))
 -            .add(SessionCommand(AudioControlsService.ACTION_SEEK_FORWARD, Bundle.EMPTY))
-+            // Standard music transport commands, backed by the forwarding
-+            // player rather than custom-only notification buttons.
-+            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-+            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-+            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-+            .add(Player.COMMAND_SEEK_TO_NEXT)
-+            .remove(Player.COMMAND_SEEK_FORWARD)
-+            .remove(Player.COMMAND_SEEK_BACK)
-             .build()
-         )
+-            .build()
+-        )
++        .setAvailablePlayerCommands(commands)
          .build()
-@@ -43,20 +37,19 @@ class AudioMediaSessionCallback : MediaSession.Callback {
+     } catch (e: Exception) {
+       return MediaSession.ConnectionResult.reject()
      }
    }
  
@@ -270,10 +301,10 @@ index 839aaef..3b324a9 100644
    }
  }
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-index 18203a3..24e4263 100644
+index 18203a3..dd2cfe2 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-@@ -10,18 +10,42 @@ import androidx.media3.common.Player
+@@ -10,18 +10,43 @@ import androidx.media3.common.Player
  import androidx.media3.common.util.UnstableApi
  import expo.modules.audio.Metadata
  import java.util.IdentityHashMap
@@ -294,19 +325,20 @@ index 18203a3..24e4263 100644
  
 +  // expo-audio plays one resolved stream at a time. Advertise logical track
 +  // navigation to Media3 while leaving queue selection with Vibe2X in JS.
-+  override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
-+    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-+    .add(Player.COMMAND_SEEK_TO_NEXT)
-+    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-+    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-+    .build()
++  //
++  // This list is the single source of truth for transport capability. The
++  // session callback hands it to every controller, and the service builds the
++  // notification buttons from it, so the notification, the lock screen and the
++  // quick settings carousel cannot disagree about which buttons exist.
++  override fun getAvailableCommands(): Player.Commands {
++    val builder = super.getAvailableCommands().buildUpon()
++    TRANSPORT_COMMANDS.forEach { builder.add(it) }
++    return builder.build()
++  }
 +
-+  override fun isCommandAvailable(command: Int): Boolean = when (command) {
-+    Player.COMMAND_SEEK_TO_PREVIOUS,
-+    Player.COMMAND_SEEK_TO_NEXT,
-+    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-+    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> true
-+    else -> super.isCommandAvailable(command)
++  override fun isCommandAvailable(command: Int): Boolean {
++    if (TRANSPORT_COMMANDS.contains(command)) return true
++    return super.isCommandAvailable(command)
 +  }
 +
 +  override fun seekToPrevious() { Log.i("Vibe2XTransport", "session previous dispatched"); onNavigation("previous") }
@@ -317,3 +349,18 @@ index 18203a3..24e4263 100644
    override fun addListener(listener: Player.Listener) {
      val forwardingListener = synchronized(listeners) {
        listeners.getOrPut(listener) { MetadataForwardingListener(listener) }
+@@ -90,4 +115,14 @@ internal class MetadataInjectingPlayer(
+       listener.onEvents(this@MetadataInjectingPlayer, events)
+     }
+   }
++
++  companion object {
++    /** Transport commands the system reads to decide which media buttons to show. */
++    val TRANSPORT_COMMANDS = listOf(
++      Player.COMMAND_SEEK_TO_PREVIOUS,
++      Player.COMMAND_SEEK_TO_NEXT,
++      Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
++      Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
++    )
++  }
+ }

@@ -14,6 +14,18 @@ const CHECKS = [
     expect: 'emitTransportControl',
     why: 'lock screen and notification next/previous are forwarded to JS by this patch',
   },
+  {
+    name: 'transport commands are advertised to the system',
+    file: 'node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt',
+    expect: 'TRANSPORT_COMMANDS',
+    why: 'the notification, lock screen and quick settings buttons come from this one list',
+  },
+  {
+    name: 'the session hands the player commands to controllers',
+    file: 'node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt',
+    expect: 'session.player.availableCommands',
+    why: 'a hand-built command list here is what let the surfaces disagree',
+  },
 ];
 
 let failed = false;
