@@ -113,7 +113,7 @@ class LibraryServiceImpl {
 
   private async performLoad(): Promise<void> {
 
-    const [liked, playlists, recents, settings, listenHistoryRaw, searchHistoryRaw] = await Promise.all([
+    const [liked, playlists, recents, settings, listenHistoryRaw, searchHistoryRaw, importedTracks] = await Promise.all([
       readJson<Track[]>(STORAGE_KEYS.likedTracks, []),
       readJson<Playlist[]>(STORAGE_KEYS.playlists, []),
       readJson<Track[]>(STORAGE_KEYS.recentlyPlayed, []),
@@ -136,6 +136,7 @@ class LibraryServiceImpl {
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled === true,
     };
     this.searchHistory = normalizeSearchHistory(Array.isArray(searchHistoryRaw) ? searchHistoryRaw : []);
+    this.importedTracks = Array.isArray(importedTracks) ? importedTracks : [];
     
     // SQLite Migration for Listening Intelligence Engine (Phase 4)
     const legacyHistory = Array.isArray(listenHistoryRaw) ? listenHistoryRaw : [];

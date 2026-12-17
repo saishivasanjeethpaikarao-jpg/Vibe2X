@@ -17,6 +17,8 @@ import type { CollectionParams } from './CollectionDetail';
 import { libraryCollections, LibraryArtist, LibraryAlbum } from './libraryCollections';
 import { Plus, X, Trash2, Pin, Download, ChevronRight, LibraryBig } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
+import { LibraryService } from '../services/LibraryService';
+import { importAudioFiles } from '../features/localImport/importer';
 import { Pill } from '../components/common/Pill';
 import { GlassCard } from '../components/common/GlassCard';
 import { TrackRow } from '../components/lists/TrackRow';
@@ -77,6 +79,33 @@ export default function LibraryScreen() {
   const [hasScanned, setHasScanned] = useState(false);
   const [scanError, setScanError] = useState(false);
 
+  const [importedTracks, setImportedTracks] = useState<Track[]>(() => LibraryService.getImportedTracks());
+  // The library loads asynchronously, so re-read after every out-of-band change
+  // instead of trusting the value captured at first render.
+  useEffect(() => {
+    let alive = true;
+    const sync = () => { if (alive) setImportedTracks(LibraryService.getImportedTracks()); };
+    const unsubscribe = LibraryService.subscribe(sync);
+    void LibraryService.load().then(sync).catch(() => undefined);
+    return () => { alive = false; unsubscribe(); };
+  }, []);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const addFiles = async () => {
+    if (isImporting) return;
+    setIsImporting(true);
+    try {
+      const outcome = await importAudioFiles();
+      setImportedTracks(LibraryService.getImportedTracks());
+      if (outcome.cancelled) return;
+      const count = outcome.imported.length;
+      setImportMessage(count ? `${count} file${count === 1 ? '' : 's'} added and available offline` : 'No audio files were added');
+    } catch {
+      setImportMessage('Could not add those files');
+    } finally {
+      setIsImporting(false);
+    }
+  };
   const scanLocalMusic = async () => {
     if (isScanning) return;
     setIsScanning(true);
@@ -152,6 +181,7 @@ export default function LibraryScreen() {
       case 'Local Files':
         return [
           { kind: 'scan' },
+          ...importedTracks.map((track) => ({ kind: 'local' as const, track })),
           ...localTracks.map((track) => ({ kind: 'local' as const, track })),
           ...(hasScanned && localTracks.length === 0
             ? [{ kind: 'empty' as const, message: 'No local audio files found.' }]
@@ -160,7 +190,7 @@ export default function LibraryScreen() {
       default:
         return [];
     }
-  }, [activeFilter, allPlaylists, derived.albums, derived.artists, hasScanned, localTracks]);
+  }, [activeFilter, allPlaylists, derived.albums, derived.artists, hasScanned, localTracks, importedTracks]);
 
   return (
     <View style={styles.container}>
@@ -364,7 +394,18 @@ export default function LibraryScreen() {
               >
                 <Text style={styles.scanButtonText}>{isScanning ? 'Scanning…' : 'Scan local music'}</Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.scanButton}
+                onPress={addFiles}
+                disabled={isImporting}
+                accessibilityState={{ disabled: isImporting, busy: isImporting }}
+                accessibilityRole="button"
+                accessibilityLabel={isImporting ? 'Adding files from this device' : 'Add files from this device'}
+              >
+                <Text style={styles.scanButtonText}>{isImporting ? 'Adding…' : 'Add files from this device'}</Text>
+              </TouchableOpacity>
               {scanError && <Text style={styles.emptyHint} accessibilityLiveRegion="polite">Couldn't scan this device. Check audio access and try again.</Text>}
+              {importMessage && <Text style={styles.emptyHint} accessibilityLiveRegion="polite">{importMessage}</Text>}
               </View>
             );
           }
