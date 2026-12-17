@@ -8,10 +8,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { VibeGlyphProps } from '../brand/VibeGlyph';
 import { MOTION, THEME } from '../../constants/theme';
-import { GlassSurface } from './GlassSurface';
 
 export function LiquidTabBarBackground() {
-  return <GlassSurface strength="strong" style={styles.background} />;
+  return <View style={styles.background} />;
 }
 
 export function LiquidTabIcon({
@@ -41,7 +40,7 @@ export function LiquidTabIcon({
   return (
     <View style={styles.iconWrap}>
       <Animated.View style={[styles.indicator, indicatorStyle]} />
-      <Icon color={color} size={22} strokeWidth={focused ? 2.5 : 2} />
+      <View style={styles.glyph}><Icon color={color} size={22} strokeWidth={focused ? 2.5 : 2} /></View>
     </View>
   );
 }
@@ -49,10 +48,9 @@ export function LiquidTabIcon({
 const styles = StyleSheet.create({
   background: {
     flex: 1,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderBottomWidth: 0,
-    backgroundColor: THEME.surface.glassStrong,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.border.glass,
+    backgroundColor: '#0D0D10',
   },
   iconWrap: {
     width: 46,
@@ -60,13 +58,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  glyph: { zIndex: 1, alignItems: 'center', justifyContent: 'center' },
   indicator: {
     position: 'absolute',
     width: 42,
     height: 28,
     borderRadius: 14,
-    backgroundColor: THEME.surface.selected,
+    backgroundColor: THEME.surface.signal,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.border.focus,
+    borderColor: THEME.border.signal,
   },
 });

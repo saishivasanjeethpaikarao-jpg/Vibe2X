@@ -9,6 +9,7 @@ import { LibraryProvider, useLibrary } from './src/hooks/useLibrary';
 import { COLORS } from './src/constants/theme';
 import { getPlatformInfo, isNoteNativeAvailable } from './modules/note-native';
 import { LaunchExperience } from './src/components/liquid/LaunchExperience';
+import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
 
 function AppShell() {
@@ -45,7 +46,7 @@ export default function App() {
         <LibraryProvider>
           <PlayerProvider>
             <SnackbarProvider>
-              <AppShell />
+              <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
             </SnackbarProvider>
           </PlayerProvider>
         </LibraryProvider>

@@ -41,6 +41,7 @@ import { PanGestureHandler } from 'react-native-gesture-handler';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { useIsFocused } from '@react-navigation/native';
 import { QueueIcon } from '../components/brand/VibeGlyph';
+import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
 import { TrackShareCard } from '../components/brand/TrackShareCard';
 import { ArtworkBloom } from '../components/liquid/ArtworkBloom';
@@ -61,6 +62,7 @@ import { useSnackbar } from '../components/common/SnackbarContext';
 export default function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  const { display, body } = useVibeTypography();
   const navigation = useNavigation();
   const { width, height, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -158,7 +160,7 @@ export default function NowPlayingScreen() {
             <ChevronDown color={THEME.text.primary} size={26} />
           </TouchableOpacity>
           <View style={styles.headerCopy}>
-            <Text style={styles.sourceLabel}>{currentTrack ? 'Playing from' : 'Preparing'}</Text>
+            <Text style={[styles.sourceLabel, body()]}>{currentTrack ? 'Playing from' : 'Preparing'}</Text>
             <Text style={styles.sourceTitle} numberOfLines={1}>{shownTrack.isAutoSuggested ? 'Smart Continue' : queueContext || 'Vibe2X'}</Text>
           </View>
           <TouchableOpacity
@@ -190,8 +192,8 @@ export default function NowPlayingScreen() {
 
         <View style={styles.trackInfo}>
           <View style={styles.trackCopy}>
-            <Text style={styles.trackTitle} numberOfLines={2}>{shownTrack.title}</Text>
-            <Text style={styles.trackArtist} numberOfLines={1}>{shownTrack.artist.name}</Text>
+            <Text style={[styles.trackTitle, display(shownTrack.title)]} numberOfLines={2}>{shownTrack.title}</Text>
+            <Text style={[styles.trackArtist, body(shownTrack.artist.name)]} numberOfLines={1}>{shownTrack.artist.name}</Text>
           </View>
           <TrackMark trackId={shownTrack.id} large />
           <TouchableOpacity
@@ -324,7 +326,7 @@ export default function NowPlayingScreen() {
       <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} accessibilityLabel={panel === 'card' ? 'Track card' : 'Player tools'}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelContent}>
         <View style={styles.panelHeader}>
-          <Text style={styles.toolsTitle} accessibilityRole="header">{panel === 'card' ? 'Track card' : 'Player tools'}</Text>
+          <Text style={[styles.toolsTitle, display()]} accessibilityRole="header">{panel === 'card' ? 'Track card' : 'Player tools'}</Text>
           <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Close player panel" onPress={() => setPanel(null)}><X color={THEME.text.secondary} size={22} /></TouchableOpacity>
         </View>
         {panel === 'card' ? <TrackShareCard key={shownTrack.id} track={shownTrack} /> : <>
@@ -394,7 +396,7 @@ const styles = StyleSheet.create({
   artwork: { width: '100%', height: '100%' },
   trackInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.md },
   trackCopy: { flex: 1, paddingRight: SIZES.sm },
-  trackTitle: { ...TYPE.title, fontFamily: FONTS.bold, color: THEME.text.primary, letterSpacing: -0.35 },
+  trackTitle: { ...TYPE.title, fontSize: 27, lineHeight: 34, fontFamily: FONTS.bold, color: THEME.text.primary, letterSpacing: -0.65 },
   trackArtist: { marginTop: SIZES.xs, fontFamily: FONTS.regular, fontSize: 16, color: THEME.text.secondary },
   iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SIZES.md },

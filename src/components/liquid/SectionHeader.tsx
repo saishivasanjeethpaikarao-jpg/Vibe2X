@@ -1,17 +1,18 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextStyle, TouchableOpacity, View } from 'react-native';
 import { FONTS, SIZES, THEME, TYPE } from '../../constants/theme';
 
-type Props = { title: string; actionLabel?: string; onAction?: () => void };
+type Props = { title: string; actionLabel?: string; onAction?: () => void; titleStyle?: TextStyle };
 
 export const SectionHeader = React.memo(function SectionHeader({
   title,
   actionLabel,
   onAction,
+  titleStyle,
 }: Props) {
   return (
     <View style={styles.container}>
-      <Text style={styles.title} accessibilityRole="header">{title}</Text>
+      <Text style={[styles.title, titleStyle]} accessibilityRole="header">{title}</Text>
       {actionLabel && onAction ? (
         <TouchableOpacity
           style={styles.action}

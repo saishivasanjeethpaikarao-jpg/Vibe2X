@@ -72,7 +72,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         { bottom: tabBarHeight }
       ]}
     >
-      <GlassSurface strength="floating" style={styles.container}>
+      <GlassSurface strength="strong" style={styles.container}>
         <View style={styles.content}>
           <PressableScale
             onPress={onPress}
@@ -136,6 +136,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         {/* Progress Bar */}
         {!showingPending && <MiniPlayerProgress />}
       </GlassSurface>
+      <View pointerEvents="none" style={styles.separation} />
     </View>
     <PlaybackSourceSheet visible={showSource} onClose={() => setShowSource(false)} />
     </>
@@ -149,10 +150,11 @@ const styles = StyleSheet.create({
     right: 10,
     zIndex: 100,
   },
+  separation: { height: SIZES.miniPlayerGap, backgroundColor: THEME.background.primary, marginHorizontal: -10 },
   container: {
     borderRadius: SIZES.radius.md,
     overflow: 'hidden',
-    backgroundColor: THEME.surface.glassStrong,
+    backgroundColor: '#131217',
   },
   content: {
     flexDirection: 'row',
@@ -206,7 +208,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: SIZES.touchTarget / 2,
-    backgroundColor: THEME.surface.selected,
+    backgroundColor: '#292530',
     marginLeft: SIZES.xs,
   },
   progressTrack: {

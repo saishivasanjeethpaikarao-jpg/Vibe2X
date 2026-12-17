@@ -91,7 +91,8 @@ export const SIZES = {
    * never trapped under the tab bar + mini player.
    */
   bottomInset: 158,
-  miniPlayerClearance: 80,
+  miniPlayerGap: 8,
+  miniPlayerClearance: 84,
   touchTarget: 48,
   xs: 4,
   sm: 8,

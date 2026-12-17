@@ -4,7 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, Library, Clock } from 'lucide-react-native';
 import { VibeIcon } from '../components/brand/VibeGlyph';
-import { COLORS, SIZES } from '../constants/theme';
+import { COLORS, SIZES, THEME } from '../constants/theme';
 
 import HomeScreen from '../screens/Home';
 import SearchScreen from '../screens/Search';
@@ -28,7 +28,7 @@ export const TabNavigator = () => {
           { height: 64 + bottomPadding, paddingBottom: bottomPadding },
         ],
         tabBarBackground: LiquidTabBarBackground,
-        tabBarActiveTintColor: COLORS.accent.magenta,
+        tabBarActiveTintColor: THEME.accent.ionLight,
         tabBarInactiveTintColor: COLORS.text.secondary,
         tabBarShowLabel: true,
         tabBarLabelStyle: styles.tabBarLabel,

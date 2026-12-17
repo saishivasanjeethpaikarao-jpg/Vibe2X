@@ -10,12 +10,13 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { LocalFilesIcon, MoodIcon, VibeIcon } from '../components/brand/VibeGlyph';
+import { ChillIcon, FocusIcon, LocalFilesIcon, VibeIcon } from '../components/brand/VibeGlyph';
+import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { MusicArtwork } from '../components/common/MusicArtwork';
-import { ArrowDownToLine, ArrowUpRight, Heart, MoreHorizontal, Pause, Play, Search, Target, User } from 'lucide-react-native';
+import { ArrowDownToLine, ArrowUpRight, Heart, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { TrackRow } from '../components/lists/TrackRow';
@@ -37,12 +38,13 @@ const LOGO = require('../../assets/icon.png');
 const ACTIONS = [
   { id: 'liked', label: 'Liked', Icon: Heart, query: null },
   { id: 'discover', label: 'Discover', Icon: VibeIcon, query: 'discover new music' },
-  { id: 'chill', label: 'Chill', Icon: MoodIcon, query: 'chill relaxing songs' },
-  { id: 'focus', label: 'Focus', Icon: Target, query: 'focus instrumental concentration' },
+  { id: 'chill', label: 'Chill', Icon: ChillIcon, query: 'chill relaxing songs' },
+  { id: 'focus', label: 'Focus', Icon: FocusIcon, query: 'focus instrumental concentration' },
 ] as const;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { display, body } = useVibeTypography();
   const { tabBarHeight, contentBottom } = usePlayerClearance();
   const navigation = useNavigation();
   const {
@@ -149,7 +151,7 @@ export default function HomeScreen() {
       <View style={[styles.header, { paddingTop: insets.top + SIZES.md }]}>
         <View style={styles.brandRow}>
           <Image source={LOGO} style={styles.brandMark} accessibilityIgnoresInvertColors />
-          <Text style={styles.brandName}>Vibe2X</Text>
+          <Text style={[styles.brandName, display()]}>Vibe2X</Text>
         </View>
         <TouchableOpacity
           style={styles.avatar}
@@ -166,8 +168,8 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.greetingBlock}>
-          <Text style={styles.greeting}>{greetingForHour(localHour)}</Text>
-          {!!profile.name && <Text style={styles.name}>{profile.name}</Text>}
+          <Text style={[styles.greeting, body()]}>{greetingForHour(localHour)}</Text>
+          {!!profile.name && <Text style={[styles.name, display(profile.name)]}>{profile.name}</Text>}
         </View>
 
         <PressableScale
@@ -177,10 +179,10 @@ export default function HomeScreen() {
           contentStyle={styles.searchBar}
         >
           <Search color={THEME.text.secondary} size={20} />
-          <Text style={styles.searchText}>Songs, artists, albums, playlists</Text>
+          <Text style={[styles.searchText, body()]}>Songs, artists, albums, playlists</Text>
         </PressableScale>
 
-        <SectionHeader title={featured ? (currentTrack && isPlaying ? 'In rotation' : currentTrack || hasRecents ? 'Pick up where you left off' : 'Start listening') : 'Start listening'} />
+        <SectionHeader titleStyle={display()} title={featured ? (currentTrack && isPlaying ? 'In rotation' : currentTrack || hasRecents ? 'Pick up where you left off' : 'Start listening') : 'Start listening'} />
         {featured ? (
           <View style={styles.feature}>
             <View style={styles.featureFrame}>
@@ -191,8 +193,8 @@ export default function HomeScreen() {
             </View>
             <View style={styles.featureCopy}>
               <View style={styles.featureWords}>
-                <Text numberOfLines={2} style={styles.featureTitle}>{featured.title}</Text>
-                <Text numberOfLines={1} style={styles.featureArtist}>{featured.artist.name}</Text>
+                <Text numberOfLines={2} style={[styles.featureTitle, display(featured.title)]}>{featured.title}</Text>
+                <Text numberOfLines={1} style={[styles.featureArtist, body(featured.artist.name)]}>{featured.artist.name}</Text>
               </View>
               <PressableScale contentStyle={styles.featureMore} onPress={() => setAddingTrack(featured)} accessibilityRole="button"
                 accessibilityLabel={`More options for ${featured.title}`}><MoreHorizontal size={22} color={THEME.text.secondary} /></PressableScale>
@@ -206,8 +208,8 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.startCard}>
             <VibeIcon color={THEME.accent.ionLight} size={26} />
-            <Text style={styles.startTitle}>Find a song you love.</Text>
-            <Text style={styles.startCaption} accessibilityLiveRegion="polite">{starterState === 'error' ? 'Online picks are unavailable. You can still open your local music.' :
+            <Text style={[styles.startTitle, display()]}>Find a song you love.</Text>
+            <Text style={[styles.startCaption, body()]} accessibilityLiveRegion="polite">{starterState === 'error' ? 'Online picks are unavailable. You can still open your local music.' :
               starterState === 'loading' ? 'Looking for music. You can search or open your own files now.' :
               'Search for music, import a playlist, or play files already on your device.'}</Text>
             <PressableScale contentStyle={styles.startAction} onPress={openSearch} accessibilityRole="button"><Search size={17} color={THEME.text.inverse} />
@@ -228,6 +230,7 @@ export default function HomeScreen() {
         {pinnedPlaylists.length > 0 && (
           <>
             <SectionHeader
+              titleStyle={display()}
               title="Pinned playlists"
               actionLabel="Open Library"
               onAction={() => navigation.navigate('LibraryTab' as never)}
@@ -261,7 +264,7 @@ export default function HomeScreen() {
         )}
 
         {listTracks.filter((track) => track.id !== featured?.id).length > 0 && <>
-          <SectionHeader title={hasRecents ? 'Recently played' : 'More to try'}
+          <SectionHeader titleStyle={display()} title={hasRecents ? 'Recently played' : 'More to try'}
             actionLabel={hasRecents ? 'See history' : 'Search'} onAction={() => hasRecents ? navigation.navigate('HistoryTab' as never) : openSearch()} />
           <View style={styles.listContainer}>
             {listTracks.filter((track) => track.id !== featured?.id).map((track) => (
@@ -270,7 +273,7 @@ export default function HomeScreen() {
             ))}
           </View>
         </>}
-        <SectionHeader title="Play by mood" />
+        <SectionHeader titleStyle={display()} title="Play by mood" />
         <View style={styles.actionsRow}>
           {ACTIONS.map((action) => (
             <PressableScale
@@ -381,7 +384,7 @@ const styles = StyleSheet.create({
   featureArt: { width: '100%', aspectRatio: 1.46, maxHeight: 304 },
   featureMark: { position: 'absolute', right: 12, bottom: 12 },
   featureCopy: { flexDirection: 'row', alignItems: 'center', padding: SIZES.md, gap: SIZES.sm },
-  featureWords: { flex: 1 }, featureTitle: { ...TYPE.title, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
+  featureWords: { flex: 1 }, featureTitle: { ...TYPE.title, letterSpacing: -0.5, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
   featureMore: { width: 48, minHeight: 48, alignItems: 'center' },
   featurePlay: { width: 52, minHeight: 52, borderRadius: 26, alignItems: 'center', backgroundColor: THEME.text.primary },
   startCard: { backgroundColor: THEME.background.elevated, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, padding: SIZES.lg, gap: SIZES.sm },

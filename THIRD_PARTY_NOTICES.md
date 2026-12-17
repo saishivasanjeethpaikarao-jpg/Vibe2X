@@ -94,3 +94,7 @@ only to attribute Spotify-supplied playlist metadata and links back to the
 applicable Spotify playlist. Its inclusion does not imply affiliation or
 endorsement. Spotify audio, album artwork, client secrets, and OAuth tokens are
 not included in this repository.
+
+## Prototype fonts
+
+Vibe2X bundles the unmodified Sora Bold and Inter Regular static font files from the Expo Google Fonts distributions of [Sora](https://fonts.google.com/specimen/Sora) and [Inter](https://rsms.me/inter/). Their authors distribute them under the SIL Open Font License 1.1. The copyright and license texts ship alongside each font in `assets/fonts/`.
