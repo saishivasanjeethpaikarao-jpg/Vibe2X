@@ -15,6 +15,7 @@ import LegalCreditsScreen from '../screens/LegalCredits';
 import NowPlayingScreen from '../screens/NowPlaying';
 import QueueScreen from '../screens/QueueScreen';
 import ImportPlaylistScreen from '../screens/ImportPlaylist';
+import CollectionDetail from '../screens/CollectionDetail';
 import DownloadsStorageScreen from '../screens/DownloadsStorage';
 
 const Stack = createNativeStackNavigator();
@@ -54,6 +55,7 @@ export const RootNavigator = () => {
         <Stack.Screen name="TasteSetup" component={TasteSetupScreen} />
         <Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
         <Stack.Screen name="Main" component={TabNavigator} />
+        <Stack.Screen name="Collection" component={CollectionDetail} />
         <Stack.Screen name="Playlist" component={PlaylistDetailScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="DownloadsStorage" component={DownloadsStorageScreen} />

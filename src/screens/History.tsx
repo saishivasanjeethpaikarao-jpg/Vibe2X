@@ -1,7 +1,7 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { SectionList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
+import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { COLORS, SIZES, FONTS } from '../constants/theme';
 import { TrackRow } from '../components/lists/TrackRow';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
@@ -58,7 +58,7 @@ function groupByDay(entries: ListeningHistoryRow[]): Section[] {
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
+  const { tabBarHeight, contentBottom } = usePlayerClearance();
   const navigation = useNavigation();
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
   const { history, clearHistory } = useLibrary();
@@ -128,7 +128,7 @@ export default function HistoryScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           renderSectionHeader={renderSectionHeader}
-          contentContainerStyle={{ paddingBottom: SIZES.bottomInset }}
+          contentContainerStyle={{ paddingBottom: contentBottom }}
           showsVerticalScrollIndicator={false}
           stickySectionHeadersEnabled={false}
           initialNumToRender={12}

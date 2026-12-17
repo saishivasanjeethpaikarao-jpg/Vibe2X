@@ -34,7 +34,7 @@ export default function DownloadsStorageScreen() {
 
   return <View style={[styles.container, { paddingTop: insets.top + SIZES.sm }]}>
     <View style={styles.header}>
-      <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back to Settings"><ChevronLeft color={COLORS.text.primary} size={26} /></TouchableOpacity>
+      <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back"><ChevronLeft color={COLORS.text.primary} size={26} /></TouchableOpacity>
       <Text style={styles.title}>Downloads & Storage</Text>
     </View>
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + SIZES.xxl }}>
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary, paddingHorizontal: SIZES.md },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.lg },
   back: { width: 48, height: 48, justifyContent: 'center' },
-  title: { fontFamily: FONTS.bold, fontSize: 24, color: COLORS.text.primary },
+  title: { fontFamily: FONTS.bold, fontSize: 24, color: COLORS.text.primary, flexShrink: 1 },
   group: { backgroundColor: THEME.background.elevated, borderRadius: SIZES.radius.md, marginBottom: SIZES.lg, paddingHorizontal: SIZES.md },
   row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: SIZES.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: THEME.border.glass },
   copy: { flex: 1 },

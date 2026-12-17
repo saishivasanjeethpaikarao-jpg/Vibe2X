@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,9 +12,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronDown,
   Heart,
-  ListMusic,
   ListPlus,
   MonitorSpeaker,
+  MoreHorizontal,
   Pause,
   Play,
   Repeat,
@@ -26,6 +25,8 @@ import {
   SkipBack,
   SkipForward,
   Timer,
+  Share2,
+  X,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import Animated, {
@@ -38,8 +39,14 @@ import Animated, {
 } from 'react-native-reanimated';
 import { PanGestureHandler } from 'react-native-gesture-handler';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
+import { useIsFocused } from '@react-navigation/native';
+import { QueueIcon } from '../components/brand/VibeGlyph';
+import { TrackMark } from '../components/brand/TrackMark';
+import { TrackShareCard } from '../components/brand/TrackShareCard';
+import { ArtworkBloom } from '../components/liquid/ArtworkBloom';
 import { ArtworkAtmosphere } from '../components/liquid/ArtworkAtmosphere';
-import { GlassSurface } from '../components/liquid/GlassSurface';
+import { LiquidSheet } from '../components/liquid/LiquidSheet';
+import { MusicArtwork } from '../components/common/MusicArtwork';
 import { PressableScale } from '../components/liquid/PressableScale';
 import { PlaybackSourceSheet } from '../components/player/PlaybackSourceSheet';
 import { SeekBar } from '../components/player/SeekBar';
@@ -53,8 +60,9 @@ import { useSnackbar } from '../components/common/SnackbarContext';
 
 export default function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const navigation = useNavigation();
-  const { width } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const {
     currentTrack,
@@ -84,6 +92,7 @@ export default function NowPlayingScreen() {
   } = usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { show } = useSnackbar();
+  const [panel, setPanel] = useState<'tools' | 'card' | null>(null);
   const [showSource, setShowSource] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
@@ -124,17 +133,20 @@ export default function NowPlayingScreen() {
   const transitioning = transitionState === 'resolving' || transitionState === 'preparing' || transitionState === 'buffering';
   const busy = transitionFeedback === 'preparing' || transitionFeedback === 'long';
   const pendingMessage = transitionFeedback === 'long' ? 'Taking a little longer…' : 'Getting your next vibe…';
-  const artworkSize = Math.min(width - SIZES.lg * 2, 420);
+  const usable = height - insets.top - insets.bottom;
+  const artworkSize = Math.max(120, Math.min(width - SIZES.lg * 2, 350, (usable - 320) / Math.max(1, fontScale)));
 
   return (
     <View style={styles.container}>
-      <ArtworkAtmosphere artworkUrl={shownTrack.albumImageUrl} intensity="hero" />
+      <ArtworkAtmosphere artworkUrl={shownTrack.albumImageUrl} intensity="quiet" />
+      <ArtworkBloom active={isPlaying && isFocused} />
       <ScrollView
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + SIZES.sm, paddingBottom: insets.bottom + SIZES.lg },
         ]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
           <TouchableOpacity
@@ -172,11 +184,7 @@ export default function NowPlayingScreen() {
               artworkStyle,
             ]}
           >
-            <Image
-              source={{ uri: shownTrack.albumImageUrl }}
-              style={styles.artwork}
-              accessibilityLabel={`Artwork for ${shownTrack.title}`}
-            />
+            <MusicArtwork uri={shownTrack.albumImageUrl} style={styles.artwork} iconSize={58} />
           </Animated.View>
         </PanGestureHandler>
 
@@ -185,6 +193,7 @@ export default function NowPlayingScreen() {
             <Text style={styles.trackTitle} numberOfLines={2}>{shownTrack.title}</Text>
             <Text style={styles.trackArtist} numberOfLines={1}>{shownTrack.artist.name}</Text>
           </View>
+          <TrackMark trackId={shownTrack.id} large />
           <TouchableOpacity
             style={styles.iconButton}
             onPress={async () => {
@@ -288,36 +297,11 @@ export default function NowPlayingScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.seekShortcuts}>
-          <TouchableOpacity style={styles.seekButton} onPress={() => seekBy(-10)} accessibilityLabel="Seek back 10 seconds">
-            <RotateCcw color={THEME.text.secondary} size={20} />
-            <Text style={styles.seekLabel}>10 sec</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.seekButton} onPress={() => seekBy(10)} accessibilityLabel="Seek forward 10 seconds">
-            <RotateCw color={THEME.text.secondary} size={20} />
-            <Text style={styles.seekLabel}>10 sec</Text>
-          </TouchableOpacity>
+        <View style={styles.utilities}>
+          <UtilityButton label="Queue" Icon={QueueIcon} onPress={() => (navigation as any).navigate('Queue')} />
+          <UtilityButton label="Tools" Icon={MoreHorizontal} active={Boolean(sleepTimerExpiration) || !canPlayCurrent} onPress={() => setPanel('tools')} />
+          <UtilityButton label="Share card" Icon={Share2} onPress={() => setPanel('card')} />
         </View>
-
-        <GlassSurface strength="strong" style={styles.utilities}>
-          <UtilityButton
-            label="Source"
-            Icon={MonitorSpeaker}
-            active={!canPlayCurrent}
-            onPress={() => setShowSource(true)}
-          />
-          <UtilityButton
-            label="Timer"
-            Icon={Timer}
-            active={Boolean(sleepTimerExpiration)}
-            onPress={() => setShowSleepTimer(true)}
-          />
-          <UtilityButton
-            label="Queue"
-            Icon={ListMusic}
-            onPress={() => (navigation as any).navigate('Queue')}
-          />
-        </GlassSurface>
 
         {upcoming.length > 0 && (
           <PressableScale
@@ -337,6 +321,24 @@ export default function NowPlayingScreen() {
       </ScrollView>
 
       <AddToPlaylistSheet track={addingTrack} onClose={() => setAddingTrack(null)} />
+      <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} accessibilityLabel={panel === 'card' ? 'Track card' : 'Player tools'}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelContent}>
+        <View style={styles.panelHeader}>
+          <Text style={styles.toolsTitle} accessibilityRole="header">{panel === 'card' ? 'Track card' : 'Player tools'}</Text>
+          <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Close player panel" onPress={() => setPanel(null)}><X color={THEME.text.secondary} size={22} /></TouchableOpacity>
+        </View>
+        {panel === 'card' ? <TrackShareCard key={shownTrack.id} track={shownTrack} /> : <>
+        <View style={styles.toolsRow}>
+          <UtilityButton label="Playback source" Icon={MonitorSpeaker} active={!canPlayCurrent} onPress={() => { setPanel(null); setShowSource(true); }} />
+          <UtilityButton label="Sleep timer" Icon={Timer} active={Boolean(sleepTimerExpiration)} onPress={() => { setPanel(null); setShowSleepTimer(true); }} />
+        </View>
+        <View style={styles.toolsRow}>
+          <UtilityButton label="Back 10 sec" Icon={RotateCcw} onPress={() => seekBy(-10)} />
+          <UtilityButton label="Forward 10 sec" Icon={RotateCw} onPress={() => seekBy(10)} />
+        </View>
+        </>}
+        </ScrollView>
+      </LiquidSheet>
       <PlaybackSourceSheet visible={showSource} onClose={() => setShowSource(false)} />
       <SleepTimerSheet
         visible={showSleepTimer}
@@ -357,7 +359,7 @@ function UtilityButton({
   onPress,
 }: {
   label: string;
-  Icon: typeof MonitorSpeaker;
+  Icon: React.ComponentType<{ color: string; size: number }>;
   active?: boolean;
   onPress: () => void;
 }) {
@@ -372,7 +374,7 @@ function UtilityButton({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary },
   content: { flexGrow: 1, paddingHorizontal: SIZES.lg },
-  header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.lg },
+  header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.md },
   headerButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, alignItems: 'center', paddingHorizontal: SIZES.sm },
   sourceLabel: { ...TYPE.caption, textTransform: 'uppercase', letterSpacing: 1.2, color: THEME.text.secondary },
@@ -387,10 +389,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.36,
     shadowRadius: 22,
     elevation: 11,
-    marginBottom: SIZES.xl,
+    marginBottom: SIZES.md,
   },
   artwork: { width: '100%', height: '100%' },
-  trackInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.lg },
+  trackInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.md },
   trackCopy: { flex: 1, paddingRight: SIZES.sm },
   trackTitle: { ...TYPE.title, fontFamily: FONTS.bold, color: THEME.text.primary, letterSpacing: -0.35 },
   trackArtist: { marginTop: SIZES.xs, fontFamily: FONTS.regular, fontSize: 16, color: THEME.text.secondary },
@@ -403,21 +405,15 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: THEME.text.primary,
+    backgroundColor: THEME.accent.ionLight,
   },
-  seekShortcuts: { flexDirection: 'row', justifyContent: 'center', gap: SIZES.xxl, marginTop: SIZES.sm },
-  seekButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: SIZES.xs, paddingHorizontal: SIZES.sm },
-  seekLabel: { fontFamily: FONTS.medium, fontSize: 12, color: THEME.text.secondary },
-  utilities: {
-    minHeight: 76,
-    marginTop: SIZES.md,
-    borderRadius: SIZES.radius.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-  },
-  utilityButton: { minWidth: 76, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
-  utilityLabel: { marginTop: 4, fontFamily: FONTS.medium, fontSize: 11, color: THEME.text.secondary },
+  panelContent: { paddingBottom: SIZES.sm }, panelHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  toolsTitle: { ...TYPE.section, color: THEME.text.primary, paddingHorizontal: SIZES.sm },
+  toolsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', gap: SIZES.sm },
+  utilities: { marginTop: SIZES.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
+  utilityButton: { minWidth: 76, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
+  utilityLabel: { marginTop: 4, ...TYPE.caption, color: THEME.text.secondary, textAlign: 'center' },
   utilityLabelActive: { color: THEME.accent.secondary },
   errorBanner: {
     marginTop: SIZES.sm,

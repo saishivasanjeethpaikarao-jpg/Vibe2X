@@ -15,6 +15,7 @@ import { useLibrary } from '../hooks/useLibrary';
 import { useNavigation } from '@react-navigation/native';
 import DraggableFlatList, { RenderItemParams } from 'react-native-draggable-flatlist';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { TrackMark } from '../components/brand/TrackMark';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
@@ -109,6 +110,7 @@ export default function QueueScreen() {
             <Text style={styles.trackTitle} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.trackArtist} numberOfLines={1}>{settings.offlineMode && !offlineMediaService.isAvailable(track) ? `${track.artist.name} • Streaming only` : track.artist.name}</Text>
           </View>
+          <TrackMark trackId={track.id} />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.dragHandle}
@@ -157,7 +159,7 @@ export default function QueueScreen() {
         activeOpacity={1}
         onPress={() => navigation.goBack()}
         accessibilityRole="button"
-        accessibilityLabel="Close queue"
+        accessibilityLabel="Dismiss queue backdrop"
       />
 
       <View style={styles.content}>
@@ -240,7 +242,7 @@ export default function QueueScreen() {
           </Text>
         )}
         {isPreparingAuto && autoCount === 0 && (
-          <Text style={styles.sectionLabel}>Preparing Auto Continue…</Text>
+          <Text style={styles.sectionLabel}>Preparing Smart Continue…</Text>
         )}
 
         {upcomingEntries.length === 0 ? (
@@ -249,7 +251,7 @@ export default function QueueScreen() {
             <Text style={styles.emptyTitle}>{isPreparingAuto ? 'Finding what plays next' : 'Your queue is empty'}</Text>
             <Text style={styles.emptySubtitle}>
               {settings.autoplayRelated
-                ? 'Auto Continue is finding music from your current track.'
+                ? 'Smart Continue is finding music from your current track.'
                 : 'Search for songs to add to your queue.'}
             </Text>
             <TouchableOpacity

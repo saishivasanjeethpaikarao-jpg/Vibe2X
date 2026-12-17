@@ -1,16 +1,18 @@
-﻿import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { MoreVertical, ListPlus } from 'lucide-react-native';
+import { MoreVertical } from 'lucide-react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Track } from '../../core/types';
 import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
+import { MusicArtwork } from '../common/MusicArtwork';
+import { QueueIcon } from '../brand/VibeGlyph';
+import { TrackMark } from '../brand/TrackMark';
 import { useSnackbar } from '../common/SnackbarContext';
 import { addFromQueueSwipe } from './queueSwipe';
 
@@ -43,7 +45,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
 
   const renderLeftActions = () => (
     <View style={styles.swipeAction}>
-      <ListPlus color={COLORS.text.primary} size={24} />
+      <QueueIcon color={COLORS.text.primary} size={24} />
     </View>
   );
 
@@ -63,7 +65,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
       accessibilityLabel={`${track.title} by ${track.artist.name}`}
       accessibilityState={{ selected: Boolean(isPlaying), busy: Boolean(isLoading) }}
     >
-      <Image source={{ uri: track.albumImageUrl }} style={styles.image} />
+      <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={18} />
       {isPlaying && <View style={styles.playingIndicator} />}
 
       <View style={styles.infoContainer}>
@@ -75,6 +77,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
         </Text>
       </View>
 
+      <TrackMark trackId={track.id} />
       {isLoading ? (
         <View style={styles.moreButton}>
           <ActivityIndicator size="small" color={COLORS.text.secondary} />

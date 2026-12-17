@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View } from 'react-native';
-import { COLORS, SIZES, FONTS } from '../../constants/theme';
+import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
 import { useProgress } from '../../hooks/usePlayer';
 
 /** Seconds -> m:ss, for the progress labels. */
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   },
   barFill: {
     height: '100%',
-    backgroundColor: COLORS.text.primary,
+    backgroundColor: THEME.accent.ionLight,
     borderRadius: 2,
   },
   dot: {
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: COLORS.text.primary,
+    backgroundColor: THEME.accent.ionLight,
     marginLeft: -6,
   },
   /** Slight grow while dragging, so the thumb reads as grabbed. */

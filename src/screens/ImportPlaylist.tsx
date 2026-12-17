@@ -404,6 +404,7 @@ export default function ImportPlaylistScreen() {
         <TouchableOpacity
           style={styles.iconButton}
           onPress={() => (isWorking ? cancelActive() : navigation.goBack())}
+          accessibilityRole="button"
           accessibilityLabel={isWorking ? 'Cancel import' : 'Go back'}
         >
           {isWorking ? (

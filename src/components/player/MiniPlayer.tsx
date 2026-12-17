@@ -5,6 +5,8 @@ import { Track } from '../../core/types';
 import { usePlayer, useProgress } from '../../hooks/usePlayer';
 import { PlaybackSourceSheet } from './PlaybackSourceSheet';
 import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
+import { MusicArtwork } from '../common/MusicArtwork';
+import { TrackMark } from '../brand/TrackMark';
 import { GlassSurface } from '../liquid/GlassSurface';
 import { PressableScale } from '../liquid/PressableScale';
 
@@ -79,7 +81,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
             style={styles.openPlayerButton}
             contentStyle={styles.openPlayerContent}
           >
-            <Image source={{ uri: displayedTrack.albumImageUrl }} style={styles.image} />
+            <View>
+              <MusicArtwork uri={displayedTrack.albumImageUrl} style={styles.image} iconSize={17} />
+              <View style={styles.inlineMark}><TrackMark trackId={displayedTrack.id} /></View>
+            </View>
             <View style={styles.infoContainer}>
               <Text style={styles.title} numberOfLines={1}>{displayedTrack.title}</Text>
               <Text style={styles.artist} numberOfLines={1} accessibilityLiveRegion="polite">
@@ -162,6 +167,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  inlineMark: { position: 'absolute', right: -3, bottom: -3, transform: [{ scale: 0.73 }] },
   image: {
     width: 40,
     height: 40,

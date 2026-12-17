@@ -14,11 +14,13 @@ export const THEME = {
     raised: '#15131A',
     interactive: '#1B1822',
     selected: 'rgba(112, 0, 255, 0.18)',
+    signal: '#20142F',
   },
   border: {
     glass: 'rgba(255, 255, 255, 0.09)',
     subtle: 'rgba(255, 255, 255, 0.06)',
     focus: 'rgba(208, 0, 255, 0.64)',
+    signal: '#4A3262',
   },
   text: {
     primary: '#F8F7FA',
@@ -29,6 +31,7 @@ export const THEME = {
   accent: {
     primary: '#7000FF',
     secondary: '#D000FF',
+    ionLight: '#E3C3FF',
     softPrimary: 'rgba(112, 0, 255, 0.16)',
     softSecondary: 'rgba(208, 0, 255, 0.14)',
     danger: '#FF5B6E',
@@ -88,6 +91,7 @@ export const SIZES = {
    * never trapped under the tab bar + mini player.
    */
   bottomInset: 158,
+  miniPlayerClearance: 80,
   touchTarget: 48,
   xs: 4,
   sm: 8,

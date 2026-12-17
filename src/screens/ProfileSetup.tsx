@@ -63,6 +63,7 @@ export default function ProfileSetupScreen() {
             value={name}
             onChangeText={setName}
             placeholder="Your name"
+            accessibilityLabel="Your name"
             placeholderTextColor={COLORS.text.secondary}
             autoCapitalize="words"
             autoCorrect={false}
@@ -81,6 +82,8 @@ export default function ProfileSetupScreen() {
                   style={[styles.genderPill, active && styles.genderPillActive]}
                   activeOpacity={0.8}
                   onPress={() => setGender(option.value)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                 >
                   <Text style={[styles.genderText, active && styles.genderTextActive]}>
                     {option.label}
@@ -92,7 +95,7 @@ export default function ProfileSetupScreen() {
         </View>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + SIZES.xl }]}>
-          <TouchableOpacity style={styles.button} activeOpacity={0.8} onPress={finish}>
+          <TouchableOpacity style={styles.button} activeOpacity={0.8} onPress={finish} accessibilityRole="button">
             <Text style={styles.buttonText}>
               {name.trim() ? `Continue as ${name.trim()}` : 'Continue'}
             </Text>

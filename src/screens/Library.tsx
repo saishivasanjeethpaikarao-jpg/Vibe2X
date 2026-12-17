@@ -1,18 +1,22 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  ScrollView,
   FlatList,
   TouchableOpacity,
   TextInput,
   Image,
   Keyboard,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { LocalFilesIcon } from '../components/brand/VibeGlyph';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { Plus, X, Trash2, Pin, Download } from 'lucide-react-native';
+import { usePlayerClearance } from '../components/player/usePlayerClearance';
+import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
+import type { CollectionParams } from './CollectionDetail';
+import { libraryCollections, LibraryArtist, LibraryAlbum } from './libraryCollections';
+import { Plus, X, Trash2, Pin, Download, ChevronRight, LibraryBig } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
 import { Pill } from '../components/common/Pill';
 import { GlassCard } from '../components/common/GlassCard';
@@ -24,13 +28,16 @@ import { StatusBarScrim } from '../components/common/StatusBarScrim';
 import { Playlist, Track } from '../core/types';
 import { usePlayer } from '../hooks/usePlayer';
 import { useLibrary } from '../hooks/useLibrary';
-import { useNavigation } from '@react-navigation/native';
+import { MusicArtwork } from '../components/common/MusicArtwork';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 type LibraryStackParams = {
   Playlist: { playlistId: string };
   ImportPlaylist: { url?: string } | undefined;
   NowPlaying: undefined;
+  DownloadsStorage: undefined;
+  Collection: CollectionParams;
 };
 const SPOTIFY_LOGO = require('../../assets/spotify-full-logo-white.png');
 
@@ -38,17 +45,20 @@ const FILTERS = ['Playlists', 'Artists', 'Albums', 'Local Files'];
 
 type LibraryItem =
   | { kind: 'playlist'; playlist: Playlist }
-  | { kind: 'artist'; artist: { name: string; image: string; count: number } }
-  | { kind: 'album'; album: { name: string; artist: string; image: string; count: number } }
+  | { kind: 'artist'; artist: LibraryArtist }
+  | { kind: 'album'; album: LibraryAlbum }
   | { kind: 'local'; track: Track }
   | { kind: 'scan' }
   | { kind: 'empty'; message: string };
 
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
+  const { tabBarHeight, contentBottom } = usePlayerClearance();
+  const { completed } = useOfflineDownloads();
+  const { params } = useRoute<RouteProp<{ LibraryTab: { section?: string; sectionRequest?: number } }, 'LibraryTab'>>();
   const navigation = useNavigation<NativeStackNavigationProp<LibraryStackParams>>();
   const [activeFilter, setActiveFilter] = useState('Playlists');
+  useEffect(() => { if (params?.section && FILTERS.includes(params.section)) setActiveFilter(params.section); }, [params?.section, params?.sectionRequest]);
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next } = usePlayer();
   const {
     playlists,
@@ -61,20 +71,23 @@ export default function LibraryScreen() {
     createPlaylist,
   } = useLibrary();
 
-  const [showImport, setShowImport] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [hasScanned, setHasScanned] = useState(false);
+  const [scanError, setScanError] = useState(false);
 
   const scanLocalMusic = async () => {
+    if (isScanning) return;
     setIsScanning(true);
+    setScanError(false);
     try {
       const tracks = await MusicService.getLocalTracks();
       setLocalTracks(tracks);
       setHasScanned(true);
-    } catch (e) {
-      console.warn(e);
+    } catch {
+      setScanError(true);
     } finally {
       setIsScanning(false);
     }
@@ -103,36 +116,10 @@ export default function LibraryScreen() {
   );
 
   /** Artists and albums are derived from what is actually in the library. */
-  const derived = useMemo(() => {
-    const tracks = [...liked, ...playlists.flatMap((p) => p.tracks), ...recentlyPlayed];
-
-    const artists = new Map<string, { name: string; image: string; count: number }>();
-    const albums = new Map<string, { name: string; artist: string; image: string; count: number }>();
-
-    for (const t of tracks) {
-      const a = artists.get(t.artist.name);
-      if (a) a.count++;
-      else artists.set(t.artist.name, { name: t.artist.name, image: t.albumImageUrl, count: 1 });
-
-      if (t.album) {
-        const al = albums.get(t.album);
-        if (al) al.count++;
-        else
-          albums.set(t.album, {
-            name: t.album,
-            artist: t.artist.name,
-            image: t.albumImageUrl,
-            count: 1,
-          });
-      }
-    }
-
-    return {
-      artists: [...artists.values()].sort((x, y) => y.count - x.count),
-      albums: [...albums.values()].sort((x, y) => y.count - x.count),
-    };
-  }, [liked, playlists, recentlyPlayed]);
-
+  const derived = useMemo(
+    () => libraryCollections([...liked, ...playlists.flatMap((playlist) => playlist.tracks), ...recentlyPlayed]),
+    [liked, playlists, recentlyPlayed],
+  );
 
   const onPlayPlaylist = (playlist: Playlist) => {
     if (!playlist.tracks.length) return;
@@ -146,7 +133,7 @@ export default function LibraryScreen() {
 
     const playlist = createPlaylist(name);
     setNewPlaylistName('');
-    setShowImport(false);
+    setShowCreate(false);
     Keyboard.dismiss();
     navigation.navigate('Playlist', { playlistId: playlist.id });
   };
@@ -190,33 +177,46 @@ export default function LibraryScreen() {
             case 'empty': return `empty:${activeFilter}`;
           }
         }}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: insets.top + SIZES.lg, paddingBottom: SIZES.bottomInset }
+          { paddingTop: insets.top + SIZES.lg, paddingBottom: contentBottom }
         ]}
         ListHeaderComponent={(
           <>
             <View style={styles.header}>
-              <View>
-                <Text style={styles.headerTitle} accessibilityRole="header">Your Library</Text>
-                <Text style={styles.headerSubtitle}>Playlists, saved music, and local audio</Text>
+              <View style={styles.headerCopy}>
+                <Text style={styles.kicker}>COLLECTION</Text>
+                <Text style={styles.headerTitle} accessibilityRole="header">Library</Text>
+                <Text style={styles.headerSubtitle}>Playlists and albums, yours to keep.</Text>
               </View>
-              <TouchableOpacity
-                style={styles.addButton}
-                onPress={() => setShowImport((value) => !value)}
-                accessibilityRole="button"
-                accessibilityLabel={showImport ? 'Close playlist actions' : 'Create or import playlist'}
-              >
-                {showImport ? (
-                  <X color={COLORS.text.primary} size={24} />
-                ) : (
-                  <Plus color={COLORS.text.primary} size={24} />
-                )}
+            </View>
+            <View style={styles.shortcuts}>
+              <TouchableOpacity style={styles.shortcut} accessibilityRole="button" accessibilityLabel="Open downloads and storage" onPress={() => navigation.navigate('DownloadsStorage')}>
+                <LinearGradient pointerEvents="none" colors={['#241A32', THEME.background.elevated]} style={StyleSheet.absoluteFill} />
+                <View style={styles.shortcutBody}><Download color={THEME.accent.ionLight} size={22} /><Text style={styles.shortcutTitle}>Downloads</Text>
+                <Text style={styles.shortcutCaption}>{completed.length} downloaded</Text></View>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.shortcut} accessibilityRole="button" accessibilityLabel="Browse files on this device" onPress={() => setActiveFilter('Local Files')}>
+                <LinearGradient pointerEvents="none" colors={['#20182C', THEME.background.elevated]} style={StyleSheet.absoluteFill} />
+                <View style={styles.shortcutBody}><LocalFilesIcon color={THEME.accent.ionLight} size={22} /><Text style={styles.shortcutTitle}>Local files</Text>
+                <Text style={styles.shortcutCaption}>On this device</Text></View>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.actionRow}>
+              <TouchableOpacity style={styles.action} accessibilityRole="button" accessibilityState={{ expanded: showCreate }}
+                onPress={() => setShowCreate((value) => !value)}>
+                {showCreate ? <X color={THEME.text.primary} size={17} /> : <Plus color={THEME.text.primary} size={17} />}
+                <Text style={styles.actionTitle}>{showCreate ? 'Close' : 'New playlist'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.action} accessibilityRole="button" accessibilityLabel="Import playlist from YouTube or Spotify"
+                onPress={() => { setShowCreate(false); navigation.navigate('ImportPlaylist'); }}>
+                <Download color={THEME.text.primary} size={17} /><Text style={styles.actionTitle}>Import</Text>
               </TouchableOpacity>
             </View>
 
-            {showImport && (
+            {showCreate && (
               <GlassCard intensity={20} style={styles.importCard}>
                 <Text style={styles.importTitle}>New playlist</Text>
                 <View style={styles.importRow}>
@@ -245,29 +245,12 @@ export default function LibraryScreen() {
                   </TouchableOpacity>
                 </View>
 
-                <View style={styles.panelDivider} />
-
-                <TouchableOpacity
-                  style={styles.importAction}
-                  onPress={() => {
-                    setShowImport(false);
-                    navigation.navigate('ImportPlaylist');
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Import playlist from YouTube or Spotify"
-                >
-                  <Download color={COLORS.text.primary} size={20} />
-                  <View style={styles.importActionCopy}>
-                    <Text style={styles.importActionTitle}>Import Playlist</Text>
-                    <Text style={styles.importActionSubtitle}>YouTube, YouTube Music, or Spotify</Text>
-                  </View>
-                </TouchableOpacity>
               </GlassCard>
             )}
 
             <View style={styles.filtersContainer}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {FILTERS.map((filter) => (
+              <View style={styles.filterWrap}>
+                {FILTERS.filter((filter) => filter !== 'Local Files' || activeFilter === 'Local Files').map((filter) => (
                   <Pill
                     key={filter}
                     label={filter}
@@ -275,7 +258,11 @@ export default function LibraryScreen() {
                     onPress={() => setActiveFilter(filter)}
                   />
                 ))}
-              </ScrollView>
+              </View>
+            </View>
+            <View style={styles.collectionHeader}>
+              <LibraryBig size={17} color={THEME.text.secondary} />
+              <Text style={styles.collectionHeading} accessibilityRole="header">{activeFilter}</Text>
             </View>
           </>
         )}
@@ -338,31 +325,19 @@ export default function LibraryScreen() {
             );
           }
 
-          if (item.kind === 'artist') {
-            const artist = item.artist;
+          if (item.kind === 'artist' || item.kind === 'album') {
+            const collection = item.kind === 'artist' ? item.artist : item.album;
+            const artist = item.kind === 'album' ? item.album.artist : undefined;
             return (
-              <View style={styles.playlistRow}>
-                <Image source={{ uri: artist.image }} style={styles.artistImage} />
+              <TouchableOpacity style={styles.playlistRow} accessibilityRole="button" accessibilityLabel={`Open ${item.kind} ${collection.name}`}
+                onPress={() => navigation.navigate('Collection', { kind: item.kind, origin: 'library', name: collection.name, artwork: collection.image, artist })}>
+                <MusicArtwork uri={collection.image} style={item.kind === 'artist' ? styles.artistImage : styles.playlistImage} iconSize={22} />
                 <View style={styles.playlistInfo}>
-                  <Text style={styles.playlistTitle}>{artist.name}</Text>
-                  <Text style={styles.playlistSubtitle}>
-                    Artist • {artist.count} {artist.count === 1 ? 'song' : 'songs'}
-                  </Text>
+                  <Text style={styles.playlistTitle}>{collection.name}</Text>
+                  <Text style={styles.playlistSubtitle}>{artist ? `${artist} · ` : ''}{collection.count} {collection.count === 1 ? 'track' : 'tracks'}</Text>
                 </View>
-              </View>
-            );
-          }
-
-          if (item.kind === 'album') {
-            const album = item.album;
-            return (
-              <View style={styles.playlistRow}>
-                <Image source={{ uri: album.image }} style={styles.playlistImage} />
-                <View style={styles.playlistInfo}>
-                  <Text style={styles.playlistTitle}>{album.name}</Text>
-                  <Text style={styles.playlistSubtitle}>Album • {album.artist}</Text>
-                </View>
-              </View>
+                <ChevronRight size={20} color={THEME.text.secondary} />
+              </TouchableOpacity>
             );
           }
 
@@ -378,14 +353,19 @@ export default function LibraryScreen() {
 
           if (item.kind === 'scan') {
             return (
+              <View>
               <TouchableOpacity
                 style={styles.scanButton}
                 onPress={scanLocalMusic}
+                disabled={isScanning}
+                accessibilityState={{ disabled: isScanning, busy: isScanning }}
                 accessibilityRole="button"
                 accessibilityLabel={isScanning ? 'Scanning local music' : 'Scan local music'}
               >
                 <Text style={styles.scanButtonText}>{isScanning ? 'Scanning…' : 'Scan local music'}</Text>
               </TouchableOpacity>
+              {scanError && <Text style={styles.emptyHint} accessibilityLiveRegion="polite">Couldn't scan this device. Check audio access and try again.</Text>}
+              </View>
             );
           }
 
@@ -421,6 +401,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: SIZES.md,
   },
+  headerCopy: { flex: 1 }, kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.accent.ionLight, marginBottom: 4 },
+  shortcuts: { flexDirection: 'row', gap: SIZES.sm, marginBottom: SIZES.sm },
+  shortcut: { flex: 1, minHeight: 100, padding: SIZES.md, gap: SIZES.xs, borderRadius: SIZES.radius.md, backgroundColor: THEME.background.elevated, overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
+  shortcutBody: { zIndex: 1, gap: SIZES.xs },
+  shortcutTitle: { ...TYPE.section, color: THEME.text.primary, marginTop: SIZES.xs }, shortcutCaption: { ...TYPE.caption, color: THEME.text.secondary },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm, marginBottom: SIZES.md },
+  action: { minHeight: 48, paddingHorizontal: SIZES.md, alignItems: 'center', justifyContent: 'center', gap: SIZES.xs,
+    flexDirection: 'row', borderRadius: 14, backgroundColor: THEME.surface.interactive },
+  actionTitle: { ...TYPE.caption, color: THEME.text.primary }, filterWrap: { flexDirection: 'row', flexWrap: 'wrap', rowGap: SIZES.xs },
+  collectionHeader: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: SIZES.sm }, collectionHeading: { ...TYPE.section, color: THEME.text.primary },
   headerTitle: {
     ...TYPE.display,
     fontFamily: FONTS.bold,
@@ -432,19 +423,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.text.secondary,
   },
-  addButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: THEME.surface.interactive,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.border.glass,
-  },
-  filtersContainer: {
-    marginBottom: SIZES.xl,
-  },
+  filtersContainer: { marginBottom: SIZES.md },
   playlistActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -542,11 +521,6 @@ const styles = StyleSheet.create({
   importButtonDisabled: {
     opacity: 0.4,
   },
-  panelDivider: {
-    height: 1,
-    backgroundColor: COLORS.glassBorder,
-    marginVertical: SIZES.md,
-  },
   scanButton: {
     minHeight: 52,
     marginVertical: SIZES.md,
@@ -569,26 +543,6 @@ const styles = StyleSheet.create({
   spotifyLogo: {
     width: 70,
     height: 20,
-  },
-  importAction: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SIZES.md,
-  },
-  importActionCopy: {
-    flex: 1,
-  },
-  importActionTitle: {
-    fontFamily: FONTS.medium,
-    fontSize: 15,
-    color: COLORS.text.primary,
-  },
-  importActionSubtitle: {
-    fontFamily: FONTS.regular,
-    fontSize: 12,
-    color: COLORS.text.secondary,
-    marginTop: 2,
   },
   importButtonText: {
     fontFamily: FONTS.medium,

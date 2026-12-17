@@ -6,7 +6,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import type { LucideIcon } from 'lucide-react-native';
+import type { VibeGlyphProps } from '../brand/VibeGlyph';
 import { MOTION, THEME } from '../../constants/theme';
 import { GlassSurface } from './GlassSurface';
 
@@ -19,7 +19,7 @@ export function LiquidTabIcon({
   color,
   focused,
 }: {
-  Icon: LucideIcon;
+  Icon: React.ComponentType<VibeGlyphProps>;
   color: string;
   focused: boolean;
 }) {

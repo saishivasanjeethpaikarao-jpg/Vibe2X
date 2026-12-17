@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Home, Search, Library, Clock } from 'lucide-react-native';
+import { Search, Library, Clock } from 'lucide-react-native';
+import { VibeIcon } from '../components/brand/VibeGlyph';
 import { COLORS, SIZES } from '../constants/theme';
 
 import HomeScreen from '../screens/Home';
@@ -19,6 +20,7 @@ export const TabNavigator = () => {
 
   return (
     <Tab.Navigator
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarStyle: [
@@ -38,7 +40,7 @@ export const TabNavigator = () => {
         options={{
           tabBarLabel: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <LiquidTabIcon Icon={Home} color={color} focused={focused} />
+            <LiquidTabIcon Icon={VibeIcon} color={color} focused={focused} />
           ),
         }}
       />

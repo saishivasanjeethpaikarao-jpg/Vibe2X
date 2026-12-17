@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -11,8 +11,13 @@ import {
   Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { Search as SearchIcon, X, Clock3 } from 'lucide-react-native';
+import { usePlayerClearance } from '../components/player/usePlayerClearance';
+import { LinearGradient } from 'expo-linear-gradient';
+import { MoodIcon, VibeIcon } from '../components/brand/VibeGlyph';
+import { MusicArtwork } from '../components/common/MusicArtwork';
+import { useLibrary } from '../hooks/useLibrary';
+import { LANGUAGE_CHOICES } from '../core/musicPreferences';
+import { Search as SearchIcon, X, Clock3, ChevronRight, Radio, Sparkles, Music2, AudioLines, Zap, Guitar, Headphones } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
 import { Pill } from '../components/common/Pill';
 import { GlassCard } from '../components/common/GlassCard';
@@ -24,10 +29,15 @@ import { BROWSE_CATEGORIES } from '../data/catalog';
 import { SearchFilter, Track } from '../core/types';
 import { useSearch } from '../hooks/useSearch';
 import { usePlayer } from '../hooks/usePlayer';
-import { MusicService } from '../services/MusicService';
 import { LibraryService } from '../services/LibraryService';
 import { singleSearchTrackContext } from './searchPlayback';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+
+const BROWSE_ICONS: Record<string, React.ComponentType<{ color: string; size: number }>> = {
+  c1: Radio, c2: Sparkles, c3: MoodIcon, c4: Music2, c5: AudioLines, c6: Headphones, c7: Zap, c8: Guitar,
+};
+const MOODS = [{ label: 'Chill', query: 'chill relaxing songs' }, { label: 'Focus', query: 'focus instrumental music' },
+  { label: 'Energy', query: 'high energy songs' }];
 
 const FILTERS: SearchFilter[] = ['All', 'Songs', 'Artists', 'Albums', 'Playlists'];
 
@@ -41,7 +51,20 @@ type SearchSection = {
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
+  const { tabBarHeight, contentBottom } = usePlayerClearance();
+  const input = useRef<TextInput>(null);
+  const lastFocusRequest = useRef<number>(0);
+  const { params } = useRoute<RouteProp<{ SearchTab: { focusRequest?: number } }, 'SearchTab'>>();
+  const { settings } = useLibrary();
+  const languageChoices = useMemo(() => [...new Set([...settings.musicPreferences.languages.filter((name) => name !== 'Other'), ...LANGUAGE_CHOICES.filter((name) => name !== 'Other')])], [settings.musicPreferences.languages]);
+  useFocusEffect(useCallback(() => {
+    const request = params?.focusRequest;
+    if (!request || request === lastFocusRequest.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (input.current) { input.current.focus(); lastFocusRequest.current = request; }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [params?.focusRequest]));
   const navigation = useNavigation();
   const {
     query,
@@ -49,6 +72,7 @@ export default function SearchScreen() {
     filter,
     setFilter,
     results,
+    suggestions,
     isSearching,
     error,
     searchNow,
@@ -58,7 +82,7 @@ export default function SearchScreen() {
   } = useSearch();
 
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
-  const [expandingId, setExpandingId] = useState<string | null>(null);
+  const [categoryArtwork, setCategoryArtwork] = useState<Record<string, string>>({});
   const [isFocused, setIsFocused] = useState(false);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
@@ -86,49 +110,19 @@ export default function SearchScreen() {
     [playTrack, results.query, results.tracks]
   );
 
-  /** Tapping an album/playlist expands it and plays it as a queue. */
-  const onOpenCollection = useCallback(
-    async (
-      id: string,
-      browseId: string,
-      name: string,
-      kind: 'album' | 'playlist'
-    ) => {
-      Keyboard.dismiss();
-      setExpandingId(id);
-    try {
-      const page =
-        kind === 'album'
-          ? await MusicService.getAlbum(browseId)
-          : await MusicService.getPlaylist(browseId);
+  useEffect(() => {
+    const category = BROWSE_CATEGORIES.find((item) => item.query === results.query);
+    if (!category) return;
+    const artwork = results.albums.find((item) => item.coverImageUrl)?.coverImageUrl
+      ?? results.tracks.find((item) => item.albumImageUrl)?.albumImageUrl;
+    if (artwork) setCategoryArtwork((prev) => prev[category.id] === artwork ? prev : { ...prev, [category.id]: artwork });
+  }, [results]);
 
-      if (page.tracks.length) {
-        playTrack(page.tracks[0], { tracks: page.tracks, label: name });
-      }
-    } catch {
-      // The inline error row below already covers failed lookups.
-      } finally {
-        setExpandingId(null);
-      }
-    },
-    [playTrack]
-  );
-
-  const onOpenArtist = useCallback(
-    async (id: string, browseId: string, name: string) => {
-      Keyboard.dismiss();
-      setExpandingId(id);
-    try {
-      const tracks = await MusicService.getArtistTracks(browseId);
-      if (tracks.length) playTrack(tracks[0], { tracks, label: name });
-      } catch {
-        /* handled by the error row */
-      } finally {
-        setExpandingId(null);
-      }
-    },
-    [playTrack]
-  );
+  const openCollection = useCallback((track: Track, kind: 'artist' | 'album' | 'playlist') => {
+    Keyboard.dismiss();
+    (navigation as any).navigate('Collection', { origin: 'search', kind, browseId: track.sourceId, name: track.title,
+      artwork: track.albumImageUrl, artist: kind === 'album' ? track.artist.name : undefined });
+  }, [navigation]);
 
   // Synthetic Track objects for non-track results. Memoized because a new
   // object literal per render would defeat TrackRow’s memoization.
@@ -177,19 +171,6 @@ export default function SearchScreen() {
     [results.playlists]
   );
 
-  const openArtistRow = useCallback(
-    (track: Track) => onOpenArtist(track.id, track.sourceId, track.title),
-    [onOpenArtist]
-  );
-  const openAlbumRow = useCallback(
-    (track: Track) => onOpenCollection(track.id, track.sourceId, track.title, 'album'),
-    [onOpenCollection]
-  );
-  const openPlaylistRow = useCallback(
-    (track: Track) => onOpenCollection(track.id, track.sourceId, track.title, 'playlist'),
-    [onOpenCollection]
-  );
-
   /** Track whose "add to playlist" sheet is open. */
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
 
@@ -214,17 +195,20 @@ export default function SearchScreen() {
         keyExtractor={(item) => item.key}
         keyboardShouldPersistTaps="handled"
         stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: insets.top + SIZES.lg, paddingBottom: SIZES.bottomInset },
+          { paddingTop: insets.top + SIZES.lg, paddingBottom: contentBottom },
         ]}
         ListHeaderComponent={(
           <>
+            <View style={styles.kickerRow}><VibeIcon size={17} color={THEME.accent.ionLight} /><Text style={styles.kicker}>DISCOVERY</Text></View>
             <Text style={styles.headerTitle} accessibilityRole="header">Search</Text>
 
             <View style={[styles.searchContainer, isFocused && styles.searchFocused]}>
               <SearchIcon color={COLORS.text.secondary} size={20} />
               <TextInput
+                ref={input}
                 style={styles.searchInput}
                 placeholder="Songs, artists, albums..."
                 placeholderTextColor={COLORS.text.secondary}
@@ -249,18 +233,11 @@ export default function SearchScreen() {
               ) : null}
             </View>
 
-            <View style={styles.filtersContainer}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {FILTERS.map((f) => (
-                  <Pill
-                    key={f}
-                    label={f}
-                    isActive={filter === f}
-                    onPress={() => setFilter(f)}
-                  />
-                ))}
-              </ScrollView>
-            </View>
+            {!isBrowsing && <View style={styles.filtersContainer}>
+              <View style={styles.filterWrap}>
+                {FILTERS.map((f) => <Pill key={f} label={f} isActive={filter === f} onPress={() => setFilter(f)} />)}
+              </View>
+            </View>}
 
             {isBrowsing ? (
               <>
@@ -285,27 +262,41 @@ export default function SearchScreen() {
                     ))}
                   </View>
                 )}
-                <Text style={styles.sectionTitle}>Browse Vibe2X</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Languages</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {languageChoices.map((name) => <Pill key={name} label={name} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }} />)}
+                </ScrollView>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Moods</Text>
+                <View style={styles.moods}>
+                  {MOODS.map(({ label, query: moodQuery }, index) =>
+                    <TouchableOpacity key={label} style={styles.mood} accessibilityRole="button" onPress={() => { Keyboard.dismiss(); searchNow(moodQuery, 'All'); }}>
+                      <LinearGradient pointerEvents="none" colors={[['#281B3A', '#20162D', '#2B1933'][index], THEME.background.elevated]} style={StyleSheet.absoluteFill} />
+                      <View style={styles.moodBody}><MoodIcon size={20} color={THEME.accent.ionLight} /><Text style={styles.moodLabel}>{label}</Text></View>
+                    </TouchableOpacity>)}
+                </View>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Browse music</Text>
                 <View style={styles.categoriesGrid}>
-                  {BROWSE_CATEGORIES.map((category) => (
-                    <TouchableOpacity
-                      key={category.id}
-                      style={styles.categoryCardWrapper}
-                      activeOpacity={0.8}
-                      onPress={() => searchNow(category.query)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Browse ${category.name}`}
-                    >
-                      <GlassCard intensity={20} style={styles.categoryCard}>
-                        <View style={[styles.categoryGlow, { backgroundColor: category.color }]} />
-                        <Text style={styles.categoryName}>{category.name}</Text>
-                      </GlassCard>
-                    </TouchableOpacity>
-                  ))}
+                  {BROWSE_CATEGORIES.map((category) => {
+                    const Icon = BROWSE_ICONS[category.id] ?? VibeIcon;
+                    return <TouchableOpacity key={category.id} style={styles.categoryCard} activeOpacity={0.82}
+                      onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
+                      accessibilityRole="button" accessibilityLabel={`Browse ${category.name}`}>
+                      <View style={styles.categoryIcon}>
+                        {categoryArtwork[category.id] ? <MusicArtwork style={styles.categoryArt} uri={categoryArtwork[category.id]} iconSize={18} />
+                          : <Icon color={THEME.text.secondary} size={22} />}
+                      </View>
+                      <Text style={styles.categoryName}>{category.name}</Text>
+                      <ChevronRight size={16} color={THEME.text.secondary} />
+                    </TouchableOpacity>;
+                  })}
                 </View>
               </>
             ) : (
               <>
+                {isFocused && suggestions.length > 0 && <View style={styles.suggestions}>
+                  {suggestions.slice(0, 3).map((value) => <TouchableOpacity key={value} style={styles.recentQuery} accessibilityRole="button"
+                    onPress={() => { Keyboard.dismiss(); searchNow(value); }}><SearchIcon color={THEME.text.secondary} size={16} /><Text style={styles.recentText}>{value}</Text></TouchableOpacity>)}
+                </View>}
                 {error && (
                   <TouchableOpacity
                     activeOpacity={0.8}
@@ -352,19 +343,13 @@ export default function SearchScreen() {
             );
           }
 
-          const onPress =
-            section.kind === 'artist'
-              ? openArtistRow
-              : section.kind === 'album'
-                ? openAlbumRow
-                : openPlaylistRow;
-          return (
-            <TrackRow
-              track={row}
-              onPress={onPress}
-              isLoading={expandingId === row.id}
-            />
-          );
+          const kind = section.kind;
+          return <TouchableOpacity style={styles.entity} onPress={() => openCollection(row, kind)} accessibilityRole="button" accessibilityLabel={`Open ${kind} ${row.title}`}>
+            <MusicArtwork uri={row.albumImageUrl} style={[styles.entityArtwork, kind === 'artist' && styles.artistArtwork]} iconSize={18} />
+            <View style={styles.entityCopy}><Text style={styles.entityTitle} numberOfLines={2}>{row.title}</Text>
+              <Text style={styles.entityMeta} numberOfLines={1}>{kind}{row.artist.name ? ` · ${row.artist.name}` : ''}</Text></View>
+            <ChevronRight size={19} color={THEME.text.secondary} />
+          </TouchableOpacity>;
         }}
       />
 
@@ -401,7 +386,7 @@ const styles = StyleSheet.create({
     ...TYPE.display,
     fontFamily: FONTS.bold,
     color: THEME.text.primary,
-    marginBottom: SIZES.lg,
+    marginBottom: SIZES.md,
   },
   searchContainer: {
     flexDirection: 'row',
@@ -411,8 +396,8 @@ const styles = StyleSheet.create({
     borderColor: THEME.border.glass,
     borderRadius: SIZES.radius.md,
     paddingHorizontal: SIZES.md,
-    height: 56,
-    marginBottom: SIZES.lg,
+    minHeight: 54,
+    marginBottom: SIZES.md,
   },
   searchFocused: {
     borderColor: THEME.border.focus,
@@ -433,9 +418,15 @@ const styles = StyleSheet.create({
     color: COLORS.text.primary,
     marginLeft: SIZES.sm,
   },
-  filtersContainer: {
-    marginBottom: SIZES.xl,
-  },
+  kickerRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginBottom: SIZES.xs },
+  kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.accent.ionLight },
+  moods: { flexDirection: 'row', gap: SIZES.sm },
+  mood: { flex: 1, minHeight: 58, paddingHorizontal: SIZES.xs, alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
+  moodBody: { zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  moodLabel: { ...TYPE.caption, color: THEME.text.primary },
+  filtersContainer: { marginBottom: SIZES.sm },
+  filterWrap: { flexDirection: 'row', flexWrap: 'wrap', rowGap: SIZES.sm },
+  suggestions: { marginBottom: SIZES.md, paddingHorizontal: SIZES.sm },
   sectionTitle: {
     ...TYPE.section,
     fontFamily: FONTS.medium,
@@ -443,37 +434,16 @@ const styles = StyleSheet.create({
     marginTop: SIZES.sm,
     marginBottom: SIZES.md,
   },
-  categoriesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  categoryCardWrapper: {
-    width: '48%',
-    marginBottom: SIZES.md,
-  },
-  categoryCard: {
-    minHeight: 112,
-    padding: SIZES.md,
-    justifyContent: 'flex-start',
-    alignItems: 'flex-start',
-    overflow: 'hidden',
-  },
-  categoryGlow: {
-    position: 'absolute',
-    right: -20,
-    bottom: -20,
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    opacity: 0.3,
-    // Add a blur filter if running on web, otherwise rely on opacity
-  },
-  categoryName: {
-    fontFamily: FONTS.medium,
-    fontSize: 17,
-    color: THEME.text.primary,
-  },
+  categoriesGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm },
+  categoryCard: { width: '49%', minHeight: 68, padding: SIZES.sm, borderRadius: 14,
+    flexDirection: 'row', alignItems: 'center', gap: SIZES.xs, backgroundColor: THEME.background.elevated,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
+  categoryIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  categoryArt: { width: 34, height: 34, borderRadius: 7 },
+  categoryName: { ...TYPE.caption, color: THEME.text.primary, flex: 1 },
+  entity: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: SIZES.md, paddingVertical: SIZES.xs },
+  entityArtwork: { width: 48, height: 48, borderRadius: 9 }, artistArtwork: { borderRadius: 24 }, entityCopy: { flex: 1 },
+  entityTitle: { ...TYPE.body, color: THEME.text.primary }, entityMeta: { ...TYPE.caption, color: THEME.text.secondary, textTransform: 'capitalize' },
   sectionFooter: {
     marginBottom: SIZES.lg,
   },
