@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: SIZES.touchTarget / 2,
-    backgroundColor: '#272727',
+    backgroundColor: THEME.surface.interactive,
     marginLeft: SIZES.xs,
   },
   progressTrack: {

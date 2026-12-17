@@ -257,6 +257,9 @@ export default function LibraryScreen() {
                 ))}
               </View>
             </View>
+            {activeFilter === 'Playlists' && allPlaylists.length <= 1 && (
+              <Text style={styles.collectionEmpty}>Your own playlists land here. Tap New playlist to make the first one.</Text>
+            )}
             <View style={styles.collectionHeader}>
               <LibraryBig size={17} color={THEME.text.secondary} />
               <Text style={styles.collectionHeading} accessibilityRole="header">{activeFilter}</Text>
@@ -294,7 +297,7 @@ export default function LibraryScreen() {
                     <Text style={styles.playlistSubtitle}>
                       {playlist.id === 'liked'
                         ? `${playlist.tracks.length} songs`
-                        : `Playlist • ${playlist.creator} • ${playlist.tracks.length}`}
+                        : ['Playlist', playlist.creator, String(playlist.tracks.length)].filter(Boolean).join(' • ')}
                     </Text>
                   )}
                 </View>
@@ -408,6 +411,7 @@ const styles = StyleSheet.create({
   action: { minHeight: 48, paddingHorizontal: SIZES.md, alignItems: 'center', justifyContent: 'center', gap: SIZES.xs,
     flexDirection: 'row', borderRadius: 14, backgroundColor: THEME.surface.interactive },
   actionTitle: { ...TYPE.caption, color: THEME.text.primary }, filterWrap: { flexDirection: 'row', flexWrap: 'wrap', rowGap: SIZES.xs },
+  collectionEmpty: { marginTop: SIZES.md, marginBottom: SIZES.sm, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, color: THEME.text.secondary },
   collectionHeader: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: SIZES.sm }, collectionHeading: { ...TYPE.section, color: THEME.text.primary },
   headerTitle: {
     ...TYPE.display,

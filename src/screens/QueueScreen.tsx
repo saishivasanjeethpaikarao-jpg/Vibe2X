@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.44)',
+    backgroundColor: THEME.background.primary,
   },
   content: {
     height: '92%',

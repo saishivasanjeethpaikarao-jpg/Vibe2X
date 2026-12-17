@@ -19,7 +19,7 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ChevronDown, ChevronLeft, Check, ExternalLink, FileText, FolderOpen, Link2, Play, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, FONTS, SIZES } from '../constants/theme';
+import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { AppError, messageFor } from '../core/errors';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { useLibrary } from '../hooks/useLibrary';
@@ -856,15 +856,15 @@ const styles = StyleSheet.create({
   successIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.text.primary, alignItems: 'center', justifyContent: 'center', marginBottom: SIZES.lg },
   methods: { gap: SIZES.md },
   methodCard: { backgroundColor: COLORS.surfaceRaised, borderRadius: SIZES.radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder, padding: SIZES.md },
-  youtubeCard: { backgroundColor: '#141414' },
-  spotifyCard: { backgroundColor: '#141414' },
+  youtubeCard: { backgroundColor: THEME.background.elevated },
+  spotifyCard: { backgroundColor: THEME.background.elevated },
   otherCard: { backgroundColor: COLORS.surfaceRaised },
   methodHeading: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginBottom: SIZES.md },
   methodHeadingText: { flex: 1 },
   methodTitle: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.text.primary },
   methodKind: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.text.secondary, marginTop: 2 },
   methodBody: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 21, color: COLORS.text.secondary, marginBottom: SIZES.md },
-  youtubeMark: { width: 42, height: 32, borderRadius: 9, backgroundColor: '#303030', alignItems: 'center', justifyContent: 'center' },
+  youtubeMark: { width: 42, height: 32, borderRadius: 9, backgroundColor: THEME.surface.selected, alignItems: 'center', justifyContent: 'center' },
   spotifyBrand: { width: 76, height: 26, marginRight: 2 },
   otherMark: { width: 42, height: 42, borderRadius: SIZES.radius.sm, backgroundColor: COLORS.surfaceLight, alignItems: 'center', justifyContent: 'center' },
   linkState: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.text.primary, marginTop: SIZES.sm },

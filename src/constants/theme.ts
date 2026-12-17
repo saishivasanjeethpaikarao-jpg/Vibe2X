@@ -1,26 +1,9 @@
 import { Easing } from 'react-native-reanimated';
-import { vibeAccent } from './vibeAccent';
 import { vibePalette } from './vibeTheme';
 
-/** Flat neutral base: no gradients, color comes from artwork plus one accent. */
-const BASE = {
-  background: '#0B0B0C',
-  card: '#151517',
-  raised: '#191919',
-  selected: '#242424',
-  textPrimary: '#F4F2EF',
-  textSecondary: '#8B8B90',
-  textInverse: '#0B0B0C',
-  accent: vibeAccent,
-  chipFill: '#F4F2EF',
-  chipText: '#0B0B0C',
-  borderSignal: '#414141',
-} as const;
-
-/** A review variant replaces the whole surface, never a single token. */
-const palette = vibePalette ?? BASE;
-
 /** Liquid Vibe semantic tokens. */
+const palette = vibePalette;
+
 export const THEME = {
   background: {
     primary: palette.background,

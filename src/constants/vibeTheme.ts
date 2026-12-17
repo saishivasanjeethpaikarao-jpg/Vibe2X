@@ -83,5 +83,8 @@ const runtimeName = typeof globalThis === 'object'
   : undefined;
 const requested = (typeof runtimeName === 'string' ? runtimeName : process.env.EXPO_PUBLIC_VIBE_THEME) as VibeThemeName | undefined;
 
-export const vibePalette: VibePalette | null =
-  requested && requested in VIBE_PALETTES ? VIBE_PALETTES[requested] : null;
+/** The chosen direction for this pass: Acid Lime with Cobalt on the selected chip. */
+export const DEFAULT_THEME: VibeThemeName = 'acid-cobalt';
+
+export const vibePalette: VibePalette =
+  requested && requested in VIBE_PALETTES ? VIBE_PALETTES[requested] : VIBE_PALETTES[DEFAULT_THEME];
