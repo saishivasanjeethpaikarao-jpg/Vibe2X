@@ -433,8 +433,13 @@ const styles = StyleSheet.create({
   pickArt: { width: 36, height: 36, backgroundColor: THEME.surface.selected, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
   pickText: { ...TYPE.caption, color: THEME.text.primary, flex: 1, paddingRight: 2 },
   feature: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, overflow: 'hidden', backgroundColor: THEME.background.elevated },
-  featureFrame: { width: 112, backgroundColor: THEME.surface.raised },
-  featureArt: { width: '100%', height: '100%', minHeight: 112 },
+  // The artwork frame stretches to the card's height instead of taking a
+  // percentage of it: on Android a percentage height inside an auto-height row
+  // resolved against the scroll view's viewport, which drew a 112pt-wide strip
+  // down the whole card. A stretched frame and a flexing artwork have no
+  // percentage in the chain, so both platforms agree.
+  featureFrame: { width: 112, minHeight: 112, alignSelf: 'stretch', backgroundColor: THEME.surface.raised },
+  featureArt: { flex: 1 },
   featureMark: { position: 'absolute', right: 6, bottom: 6 },
   featureCopy: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: SIZES.sm },
   featureActions: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 2 },
