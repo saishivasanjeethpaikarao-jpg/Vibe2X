@@ -54,7 +54,8 @@ export default function SearchScreen() {
   const { tabBarHeight, contentBottom } = usePlayerClearance();
   const input = useRef<TextInput>(null);
   const lastFocusRequest = useRef<number>(0);
-  const { params } = useRoute<RouteProp<{ SearchTab: { focusRequest?: number } }, 'SearchTab'>>();
+  const lastQueryRequest = useRef<number>(0);
+  const { params } = useRoute<RouteProp<{ SearchTab: { focusRequest?: number; queryRequest?: number; initialQuery?: string } }, 'SearchTab'>>();
   const { settings } = useLibrary();
   const languageChoices = useMemo(() => [...new Set([...settings.musicPreferences.languages.filter((name) => name !== 'Other'), ...LANGUAGE_CHOICES.filter((name) => name !== 'Other')])], [settings.musicPreferences.languages]);
   useFocusEffect(useCallback(() => {
@@ -80,6 +81,15 @@ export default function SearchScreen() {
     clear,
     hasResults,
   } = useSearch();
+
+  useFocusEffect(useCallback(() => {
+    const queryRequest = params?.queryRequest;
+    const queryValue = params?.initialQuery;
+    if (!queryValue || !queryRequest || lastQueryRequest.current === queryRequest) return;
+    lastQueryRequest.current = queryRequest;
+    Keyboard.dismiss();
+    searchNow(queryValue, 'All');
+  }, [params?.initialQuery, params?.queryRequest, searchNow]));
 
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
   const [categoryArtwork, setCategoryArtwork] = useState<Record<string, string>>({});

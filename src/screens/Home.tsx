@@ -15,7 +15,7 @@ import { TrackMark } from '../components/brand/TrackMark';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { MusicArtwork } from '../components/common/MusicArtwork';
-import { ArrowDownToLine, ArrowUpRight, Heart, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
+import { ArrowDownToLine, ArrowUpRight, Clock, Heart, Languages, Library, ListMusic, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { TrackRow } from '../components/lists/TrackRow';
@@ -30,6 +30,7 @@ import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
+import { HOME_PICK_FILTERS, homeQuickPicks, HomePick, HomePickFilter } from './homeQuickPicks';
 import { greetingForHour } from '../core/greeting';
 
 const LOGO = require('../../assets/icon.png');
@@ -54,8 +55,10 @@ export default function HomeScreen() {
     next,
     addToQueue,
   } = usePlayer();
-  const { recentlyPlayed, playlists, profile } = useLibrary();
+  const { recentlyPlayed, playlists, profile, settings } = useLibrary();
   const { show: showSnackbar } = useSnackbar();
+  const [pickFilter, setPickFilter] = useState<HomePickFilter>('All');
+  const quickPicks = useMemo(() => homeQuickPicks(playlists, settings.musicPreferences.languages, pickFilter), [playlists, settings.musicPreferences.languages, pickFilter]);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [starter, setStarter] = useState<Track[]>([]);
   const [starterState, setStarterState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
@@ -139,6 +142,25 @@ export default function HomeScreen() {
 
   const featured = currentTrack ?? listTracks[0];
   const openSearch = () => (navigation as any).navigate('SearchTab', { focusRequest: Date.now() });
+  const openLocalFiles = () => (navigation as any).navigate('LibraryTab', { section: 'Local Files', sectionRequest: Date.now() });
+  const openPick = (pick: HomePick) => {
+    if (pick.kind === 'liked' || pick.kind === 'playlist') {
+      (navigation as any).navigate('Playlist', { playlistId: pick.kind === 'liked' ? 'liked' : pick.playlist.id });
+      return;
+    }
+    if (pick.kind === 'language') {
+      (navigation as any).navigate('SearchTab', { queryRequest: Date.now(), initialQuery: `${pick.title} songs` });
+      return;
+    }
+    switch (pick.target) {
+      case 'preferences': navigation.navigate('MusicPreferences' as never); break;
+      case 'library': (navigation as any).navigate('LibraryTab', { section: 'Playlists', sectionRequest: Date.now() }); break;
+      case 'local': openLocalFiles(); break;
+      case 'import': navigation.navigate('ImportPlaylist' as never); break;
+      case 'history': navigation.navigate('HistoryTab' as never); break;
+      case 'search': openSearch(); break;
+    }
+  };
   const selectFeatured = () => {
     if (!featured) return;
     if (currentTrack?.id === featured.id) togglePlayPause();
@@ -181,18 +203,19 @@ export default function HomeScreen() {
           <Text style={[styles.searchText, body()]}>Songs, artists, albums, playlists</Text>
         </PressableScale>
 
-        <SectionHeader titleStyle={display()} title={featured ? (currentTrack && isPlaying ? 'In rotation' : currentTrack || hasRecents ? 'Pick up where you left off' : 'Start listening') : 'Start listening'} />
+        <Text accessibilityRole="header" style={[styles.homeHeading, display()]}>{featured ? (currentTrack && isPlaying ? 'In rotation' : currentTrack || hasRecents ? 'Pick up where you left off' : 'Start listening') : 'Start listening'}</Text>
         {featured ? (
           <View style={styles.feature}>
             <View style={styles.featureFrame}>
               <MusicArtwork uri={featured.albumImageUrl} style={styles.featureArt} iconSize={54} />
-              <View style={styles.featureMark}><TrackMark trackId={featured.id} large /></View>
+              <View style={styles.featureMark}><TrackMark trackId={featured.id} /></View>
             </View>
             <View style={styles.featureCopy}>
               <View style={styles.featureWords}>
                 <Text numberOfLines={2} style={[styles.featureTitle, display(featured.title)]}>{featured.title}</Text>
                 <Text numberOfLines={1} style={[styles.featureArtist, body(featured.artist.name)]}>{featured.artist.name}</Text>
               </View>
+              <View style={styles.featureActions}>
               <PressableScale contentStyle={styles.featureMore} onPress={() => setAddingTrack(featured)} accessibilityRole="button"
                 accessibilityLabel={`More options for ${featured.title}`}><MoreHorizontal size={22} color={THEME.text.secondary} /></PressableScale>
               <PressableScale contentStyle={styles.featurePlay} onPress={selectFeatured} accessibilityRole="button"
@@ -200,6 +223,7 @@ export default function HomeScreen() {
                 {currentTrack?.id === featured.id && isPlaying ? <Pause size={22} color={THEME.text.inverse} fill={THEME.text.inverse} /> :
                   <Play size={22} color={THEME.text.inverse} fill={THEME.text.inverse} />}
               </PressableScale>
+              </View>
             </View>
           </View>
         ) : (
@@ -213,15 +237,36 @@ export default function HomeScreen() {
               <Text style={styles.startActionText}>Find music</Text><ArrowUpRight size={17} color={THEME.text.inverse} /></PressableScale>
           </View>
         )}
+        <Text accessibilityRole="header" style={[styles.pickHeading, display()]}>Quick picks</Text>
+        <View style={styles.pickFilters}>
+          {HOME_PICK_FILTERS.map((filter) => <TouchableOpacity key={filter} accessibilityRole="button" accessibilityState={{ selected: pickFilter === filter }}
+            accessibilityLabel={`Quick picks: ${filter}`} onPress={() => setPickFilter(filter)}
+            style={[styles.pickChip, pickFilter === filter && styles.pickChipActive]}>
+            <Text style={[styles.pickChipText, body(), pickFilter === filter && styles.pickChipTextActive]}>{filter}</Text>
+          </TouchableOpacity>)}
+        </View>
+        <View style={styles.pickGrid}>
+          {quickPicks.map((pick) => {
+            const ShortcutIcon = pick.kind !== 'shortcut' ? ListMusic : { preferences: Languages, library: Library,
+              local: LocalFilesIcon, import: ArrowDownToLine, history: Clock, search: Search }[pick.target];
+            const CoverIcon = pick.kind === 'liked' ? Heart : pick.kind === 'language' ? Languages : ShortcutIcon;
+            const uri = pick.kind === 'playlist' && pick.playlist.coverImageUrl !== 'liked_songs_gradient' ? pick.playlist.coverImageUrl : undefined;
+            return <TouchableOpacity key={pick.id} accessibilityRole="button" accessibilityLabel={pick.title} onPress={() => openPick(pick)} style={styles.pickTile}>
+              {uri ? <MusicArtwork uri={uri} style={styles.pickArt} iconSize={17} /> :
+                <View style={styles.pickArt}><CoverIcon size={17} color={THEME.text.secondary} /></View>}
+              <Text numberOfLines={2} style={[styles.pickText, body(pick.title)]}>{pick.title}</Text>
+            </TouchableOpacity>;
+          })}
+        </View>
         <View style={styles.quickLinks}>
-          <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
-            onPress={() => (navigation as any).navigate('LibraryTab', { section: 'Local Files', sectionRequest: Date.now() })}>
+          {!quickPicks.some((pick) => pick.id === 'pick-local') && <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
+            onPress={openLocalFiles}>
             <LocalFilesIcon size={18} color={THEME.text.secondary} /><Text style={styles.quickText}>Local files</Text>
-          </PressableScale>
-          <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
+          </PressableScale>}
+          {!quickPicks.some((pick) => pick.id === 'pick-import') && <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
             onPress={() => navigation.navigate('ImportPlaylist' as never)}>
             <ArrowDownToLine size={18} color={THEME.text.secondary} /><Text style={styles.quickText}>Import playlist</Text>
-          </PressableScale>
+          </PressableScale>}
         </View>
 
         {pinnedPlaylists.length > 0 && (
@@ -312,7 +357,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary },
   header: {
-    minHeight: 76,
+    minHeight: 65,
     paddingHorizontal: SIZES.md,
     paddingBottom: SIZES.sm,
     flexDirection: 'row',
@@ -335,11 +380,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scrollContent: { paddingHorizontal: SIZES.md },
-  greetingBlock: { marginTop: SIZES.md, marginBottom: SIZES.lg },
+  greetingBlock: { marginTop: SIZES.xs, marginBottom: SIZES.sm },
   greeting: { ...TYPE.body, fontFamily: FONTS.regular, color: THEME.text.secondary },
   name: { ...TYPE.display, fontFamily: FONTS.bold, color: THEME.text.primary, marginTop: 2 },
   searchBar: {
-    minHeight: 56,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SIZES.md,
@@ -376,14 +421,25 @@ const styles = StyleSheet.create({
   pinnedTitle: { marginTop: SIZES.sm, fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.primary },
   pinnedMeta: { marginTop: 2, fontFamily: FONTS.regular, fontSize: 12, color: THEME.text.secondary },
   listContainer: { marginBottom: SIZES.xl },
-  feature: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, overflow: 'hidden', backgroundColor: THEME.background.elevated },
-  featureFrame: { backgroundColor: THEME.surface.raised },
-  featureArt: { width: '100%', aspectRatio: 1.46, maxHeight: 304 },
-  featureMark: { position: 'absolute', right: 12, bottom: 12 },
-  featureCopy: { flexDirection: 'row', alignItems: 'center', padding: SIZES.md, gap: SIZES.sm },
-  featureWords: { flex: 1 }, featureTitle: { ...TYPE.title, letterSpacing: -0.5, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
+  homeHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: 14, marginBottom: 7 },
+  pickHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: 13, marginBottom: SIZES.xs },
+  pickFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 7 },
+  pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
+  pickChipActive: { backgroundColor: THEME.text.primary, borderColor: THEME.text.primary },
+  pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.text.inverse },
+  pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 6 },
+  pickTile: { width: '49%', minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: SIZES.xs, gap: SIZES.sm, backgroundColor: THEME.background.elevated, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
+  pickArt: { width: 36, height: 36, backgroundColor: THEME.surface.selected, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
+  pickText: { ...TYPE.caption, color: THEME.text.primary, flex: 1, paddingRight: 2 },
+  feature: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, overflow: 'hidden', backgroundColor: THEME.background.elevated },
+  featureFrame: { width: 112, backgroundColor: THEME.surface.raised },
+  featureArt: { width: '100%', height: '100%', minHeight: 112 },
+  featureMark: { position: 'absolute', right: 6, bottom: 6 },
+  featureCopy: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: SIZES.sm },
+  featureActions: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 2 },
+  featureWords: { minWidth: 0 }, featureTitle: { ...TYPE.section, letterSpacing: -0.3, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
   featureMore: { width: 48, minHeight: 48, alignItems: 'center' },
-  featurePlay: { width: 52, minHeight: 52, borderRadius: 26, alignItems: 'center', backgroundColor: THEME.accent.action },
+  featurePlay: { width: 48, minHeight: 48, borderRadius: 24, alignItems: 'center', backgroundColor: THEME.accent.action },
   startCard: { backgroundColor: THEME.background.elevated, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, padding: SIZES.lg, gap: SIZES.sm },
   startTitle: { ...TYPE.title, color: THEME.text.primary }, startCaption: { ...TYPE.body, color: THEME.text.secondary },
   startAction: { minHeight: 48, alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: SIZES.md, marginTop: SIZES.sm, alignItems: 'center', flexDirection: 'row', gap: SIZES.sm, backgroundColor: THEME.text.primary },
