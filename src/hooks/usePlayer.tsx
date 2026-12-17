@@ -805,16 +805,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       refreshAfterNext.current = true;
     }
     const session = autoSession.current;
-    if (!queueRef.current.peekNext() && !queueRef.current.hasNext) await fillAuto();
-    if (session !== autoSession.current || intent !== nextIntent.current) return;
+    // Advance from the queue we already hold. The network top-up must never sit
+    // between a system transport press and the track changing, and a press must
+    // never end in a silent no-op.
     const nextTrack = queueRef.current.next(false);
     bumpQueue();
     persistQueue();
 
     if (!nextTrack) {
       refreshAfterNext.current = false;
+      // Nothing after this track: restart it, which is visible, and refill the
+      // queue in the background so the next press has somewhere to go.
+      void playbackEngine.seekTo(0);
+      if (!queueRef.current.hasNext) void fillAuto();
       return;
     }
+    if (session !== autoSession.current || intent !== nextIntent.current) return;
+    if (!queueRef.current.hasNext) void fillAuto();
     // Consecutive presses in one JS turn coalesce into the latest selection.
     Promise.resolve().then(() => {
       if (intent === nextIntent.current) void loadCurrent({ autoPlay: true, intentAt });
