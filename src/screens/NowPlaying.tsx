@@ -39,13 +39,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { PanGestureHandler } from 'react-native-gesture-handler';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
-import { useIsFocused } from '@react-navigation/native';
 import { QueueIcon } from '../components/brand/VibeGlyph';
 import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
 import { TrackShareCard } from '../components/brand/TrackShareCard';
-import { ArtworkBloom } from '../components/liquid/ArtworkBloom';
-import { ArtworkAtmosphere } from '../components/liquid/ArtworkAtmosphere';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
 import { MusicArtwork } from '../components/common/MusicArtwork';
 import { PressableScale } from '../components/liquid/PressableScale';
@@ -61,7 +58,6 @@ import { useSnackbar } from '../components/common/SnackbarContext';
 
 export default function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
-  const isFocused = useIsFocused();
   const { display, body } = useVibeTypography();
   const navigation = useNavigation();
   const { width, height, fontScale } = useWindowDimensions();
@@ -140,8 +136,6 @@ export default function NowPlayingScreen() {
 
   return (
     <View style={styles.container}>
-      <ArtworkAtmosphere artworkUrl={shownTrack.albumImageUrl} intensity="quiet" />
-      <ArtworkBloom active={isPlaying && isFocused} />
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -407,7 +401,7 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: THEME.accent.ionLight,
+    backgroundColor: THEME.accent.action,
   },
   panelContent: { paddingBottom: SIZES.sm }, panelHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   toolsTitle: { ...TYPE.section, color: THEME.text.primary, paddingHorizontal: SIZES.sm },

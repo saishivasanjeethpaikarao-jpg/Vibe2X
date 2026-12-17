@@ -1,45 +1,47 @@
 import { Easing } from 'react-native-reanimated';
+import { vibeAccent } from './vibeAccent';
 
 /** Liquid Vibe semantic tokens. */
 export const THEME = {
   background: {
-    primary: '#070708',
-    elevated: '#0D0D11',
+    primary: '#0B0B0C',
+    elevated: '#151517',
     amoled: '#000000',
-    scrim: 'rgba(7, 7, 8, 0.78)',
+    scrim: 'rgba(0, 0, 0, 0.78)',
   },
   surface: {
-    glass: 'rgba(24, 22, 30, 0.62)',
-    glassStrong: 'rgba(24, 22, 30, 0.84)',
-    raised: '#15131A',
-    interactive: '#1B1822',
-    selected: 'rgba(112, 0, 255, 0.18)',
-    signal: '#20142F',
+    glass: '#151517',
+    glassStrong: '#151517',
+    raised: '#151517',
+    interactive: '#191919',
+    selected: '#242424',
+    signal: '#151517',
   },
   border: {
     glass: 'rgba(255, 255, 255, 0.09)',
     subtle: 'rgba(255, 255, 255, 0.06)',
-    focus: 'rgba(208, 0, 255, 0.64)',
-    signal: '#4A3262',
+    focus: '#A4A4A4',
+    signal: '#414141',
   },
   text: {
-    primary: '#F8F7FA',
-    secondary: '#A7A3AD',
-    disabled: '#69666F',
-    inverse: '#09070C',
+    primary: '#F4F2EF',
+    secondary: '#8B8B90',
+    disabled: '#898989',
+    inverse: '#0B0B0C',
   },
   accent: {
-    primary: '#7000FF',
-    secondary: '#D000FF',
-    ionLight: '#E3C3FF',
-    softPrimary: 'rgba(112, 0, 255, 0.16)',
-    softSecondary: 'rgba(208, 0, 255, 0.14)',
-    danger: '#FF5B6E',
-    softDanger: 'rgba(255, 91, 110, 0.15)',
+    action: vibeAccent,
+    primary: '#F4F2EF',
+    secondary: '#F4F2EF',
+    ionLight: '#F4F2EF',
+    softPrimary: '#181818',
+    softSecondary: '#242424',
+    danger: '#F4F2EF',
+    softDanger: '#1B1B1B',
   },
   player: {
-    progressTrack: 'rgba(248, 247, 250, 0.18)',
-    progressFill: '#F8F7FA',
+    progressTrack: 'rgba(248, 248, 248, 0.24)',
+    progressFill: '#F4F2EF',
   },
 } as const;
 

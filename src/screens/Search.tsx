@@ -267,14 +267,13 @@ export default function SearchScreen() {
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageStripContent} keyboardShouldPersistTaps="handled">
                     {languageChoices.map((name) => <Pill key={name} label={name} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }} />)}
                   </ScrollView>
-                  <LinearGradient pointerEvents="none" colors={['rgba(7,7,8,0)', THEME.background.primary]}
+                  <LinearGradient pointerEvents="none" colors={['rgba(11,11,12,0)', THEME.background.primary]}
                     start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.languageFade} />
                 </View>
                 <Text style={styles.sectionTitle} accessibilityRole="header">Moods</Text>
                 <View style={styles.moods}>
-                  {MOODS.map(({ label, query: moodQuery, Icon }, index) =>
+                  {MOODS.map(({ label, query: moodQuery, Icon }) =>
                     <TouchableOpacity key={label} style={styles.mood} accessibilityRole="button" onPress={() => { Keyboard.dismiss(); searchNow(moodQuery, 'All'); }}>
-                      <LinearGradient pointerEvents="none" colors={[['#281B3A', '#20162D', '#2B1933'][index], THEME.background.elevated]} style={StyleSheet.absoluteFill} />
                       <View style={styles.moodBody}><Icon size={20} color={THEME.accent.ionLight} /><Text style={styles.moodLabel}>{label}</Text></View>
                     </TouchableOpacity>)}
                 </View>
@@ -423,11 +422,11 @@ const styles = StyleSheet.create({
     marginLeft: SIZES.sm,
   },
   kickerRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginBottom: SIZES.xs },
-  kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.accent.ionLight },
+  kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.text.secondary },
   languageStrip: { position: 'relative' }, languageStripContent: { paddingRight: 28 },
   languageFade: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 36 },
   moods: { flexDirection: 'row', gap: SIZES.sm },
-  mood: { flex: 1, minHeight: 58, paddingHorizontal: SIZES.xs, alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
+  mood: { flex: 1, minHeight: 58, paddingHorizontal: SIZES.xs, alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal, backgroundColor: THEME.surface.raised },
   moodBody: { zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
   moodLabel: { ...TYPE.caption, color: THEME.text.primary },
   filtersContainer: { marginBottom: SIZES.sm },

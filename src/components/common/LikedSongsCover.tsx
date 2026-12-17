@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Heart } from 'lucide-react-native';
 import { THEME, SIZES } from '../../constants/theme';
 
@@ -12,10 +11,7 @@ interface LikedSongsCoverProps {
 
 export function LikedSongsCover({ size, style, empty = false }: LikedSongsCoverProps) {
   return (
-    <LinearGradient
-      colors={[THEME.surface.raised, THEME.accent.primary]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
+    <View
       style={[
         styles.container,
         {
@@ -32,13 +28,14 @@ export function LikedSongsCover({ size, style, empty = false }: LikedSongsCoverP
         color={THEME.text.primary}
         fill={empty ? 'transparent' : THEME.text.primary}
       />
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     justifyContent: 'center',
+    backgroundColor: THEME.surface.raised,
     alignItems: 'center',
     overflow: 'hidden',
   },

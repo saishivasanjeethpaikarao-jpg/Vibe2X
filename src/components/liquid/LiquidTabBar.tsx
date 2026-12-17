@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.border.glass,
-    backgroundColor: '#0D0D10',
+    backgroundColor: THEME.background.primary,
   },
   iconWrap: {
     width: 46,

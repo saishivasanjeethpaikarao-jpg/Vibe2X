@@ -5,7 +5,7 @@ import { VibeGlyph } from './VibeGlyph';
 
 export const TrackMark = React.memo(function TrackMark({ trackId, large = false }: { trackId: string; large?: boolean }) {
   return <View style={[styles.frame, large && styles.large]} pointerEvents="none" accessible={false}>
-    <VibeGlyph name="track" seed={trackId} color={THEME.accent.ionLight} size={large ? 26 : 16} strokeWidth={large ? 1.8 : 1.65} />
+    <VibeGlyph name="track" seed={trackId} color={THEME.accent.action} size={large ? 26 : 16} strokeWidth={large ? 1.8 : 1.65} />
   </View>;
 });
 

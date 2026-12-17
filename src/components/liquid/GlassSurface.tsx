@@ -1,6 +1,5 @@
 import React from 'react';
-import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { SHADOWS, THEME } from '../../constants/theme';
 
 type Props = {
@@ -11,48 +10,14 @@ type Props = {
   accessibilityLabel?: string;
 };
 
-/** Progressive material: native blur where reliable, designed solid fallback on Android. */
-export const GlassSurface = React.memo(function GlassSurface({
-  children,
-  style,
-  strength = 'soft',
-  blurIntensity = 34,
-  accessibilityLabel,
-}: Props) {
-  const materialStyle = [
-    styles.base,
-    strength === 'strong' && styles.strong,
-    strength === 'floating' && [styles.floating, SHADOWS.floating],
-    style,
-  ];
-
-  if (Platform.OS === 'android') {
-    return (
-      <View style={materialStyle} accessibilityLabel={accessibilityLabel}>
-        {children}
-      </View>
-    );
-  }
-
-  return (
-    <BlurView
-      tint="dark"
-      intensity={blurIntensity}
-      style={materialStyle}
-      accessibilityLabel={accessibilityLabel}
-    >
-      {children}
-    </BlurView>
-  );
+/** This palette uses solid tonal layers; art cannot bleed into controls. */
+export const GlassSurface = React.memo(function GlassSurface({ children, style, strength = 'soft', accessibilityLabel }: Props) {
+  return <View accessibilityLabel={accessibilityLabel} style={[
+    styles.base, strength !== 'soft' && styles.strong, strength === 'floating' && SHADOWS.floating, style,
+  ]}>{children}</View>;
 });
 
 const styles = StyleSheet.create({
-  base: {
-    overflow: 'hidden',
-    backgroundColor: THEME.surface.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.border.glass,
-  },
+  base: { overflow: 'hidden', backgroundColor: THEME.surface.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
   strong: { backgroundColor: THEME.surface.glassStrong },
-  floating: { backgroundColor: THEME.surface.glassStrong },
 });

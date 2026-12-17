@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { ChillIcon, FocusIcon, LocalFilesIcon, VibeIcon } from '../components/brand/VibeGlyph';
 import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
@@ -187,8 +186,6 @@ export default function HomeScreen() {
           <View style={styles.feature}>
             <View style={styles.featureFrame}>
               <MusicArtwork uri={featured.albumImageUrl} style={styles.featureArt} iconSize={54} />
-              <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(7,7,8,.07)', 'rgba(7,7,8,.48)']}
-                locations={[0, 0.6, 1]} style={StyleSheet.absoluteFill} />
               <View style={styles.featureMark}><TrackMark trackId={featured.id} large /></View>
             </View>
             <View style={styles.featureCopy}>
@@ -386,7 +383,7 @@ const styles = StyleSheet.create({
   featureCopy: { flexDirection: 'row', alignItems: 'center', padding: SIZES.md, gap: SIZES.sm },
   featureWords: { flex: 1 }, featureTitle: { ...TYPE.title, letterSpacing: -0.5, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
   featureMore: { width: 48, minHeight: 48, alignItems: 'center' },
-  featurePlay: { width: 52, minHeight: 52, borderRadius: 26, alignItems: 'center', backgroundColor: THEME.text.primary },
+  featurePlay: { width: 52, minHeight: 52, borderRadius: 26, alignItems: 'center', backgroundColor: THEME.accent.action },
   startCard: { backgroundColor: THEME.background.elevated, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, padding: SIZES.lg, gap: SIZES.sm },
   startTitle: { ...TYPE.title, color: THEME.text.primary }, startCaption: { ...TYPE.body, color: THEME.text.secondary },
   startAction: { minHeight: 48, alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: SIZES.md, marginTop: SIZES.sm, alignItems: 'center', flexDirection: 'row', gap: SIZES.sm, backgroundColor: THEME.text.primary },

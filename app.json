@@ -66,6 +66,6 @@
       "expo-secure-store",
       "expo-web-browser"
     ],
-    "backgroundColor": "#050707"
+    "backgroundColor": "#000000"
   }
 }

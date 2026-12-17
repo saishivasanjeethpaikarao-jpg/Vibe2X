@@ -9,7 +9,6 @@ import {
   Image,
   Keyboard,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { LocalFilesIcon } from '../components/brand/VibeGlyph';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
@@ -194,12 +193,10 @@ export default function LibraryScreen() {
             </View>
             <View style={styles.shortcuts}>
               <TouchableOpacity style={styles.shortcut} accessibilityRole="button" accessibilityLabel="Open downloads and storage" onPress={() => navigation.navigate('DownloadsStorage')}>
-                <LinearGradient pointerEvents="none" colors={['#241A32', THEME.background.elevated]} style={StyleSheet.absoluteFill} />
                 <View style={styles.shortcutBody}><Download color={THEME.accent.ionLight} size={22} /><Text style={styles.shortcutTitle}>Downloads</Text>
                 <Text style={styles.shortcutCaption}>{completed.length} downloaded</Text></View>
               </TouchableOpacity>
               <TouchableOpacity style={styles.shortcut} accessibilityRole="button" accessibilityLabel="Browse files on this device" onPress={() => setActiveFilter('Local Files')}>
-                <LinearGradient pointerEvents="none" colors={['#20182C', THEME.background.elevated]} style={StyleSheet.absoluteFill} />
                 <View style={styles.shortcutBody}><LocalFilesIcon color={THEME.accent.ionLight} size={22} /><Text style={styles.shortcutTitle}>Local files</Text>
                 <Text style={styles.shortcutCaption}>On this device</Text></View>
               </TouchableOpacity>
@@ -401,7 +398,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: SIZES.md,
   },
-  headerCopy: { flex: 1 }, kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.accent.ionLight, marginBottom: 4 },
+  headerCopy: { flex: 1 }, kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.text.secondary, marginBottom: 4 },
   shortcuts: { flexDirection: 'row', gap: SIZES.sm, marginBottom: SIZES.sm },
   shortcut: { flex: 1, minHeight: 100, padding: SIZES.md, gap: SIZES.xs, borderRadius: SIZES.radius.md, backgroundColor: THEME.background.elevated, overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
@@ -448,7 +445,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceLight,
   },
   likedSongsGradient: {
-    backgroundColor: THEME.accent.primary,
+    backgroundColor: THEME.surface.raised,
   },
   playlistInfo: {
     flex: 1,

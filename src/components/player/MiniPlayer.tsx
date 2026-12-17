@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   container: {
     borderRadius: SIZES.radius.md,
     overflow: 'hidden',
-    backgroundColor: '#131217',
+    backgroundColor: THEME.background.elevated,
   },
   content: {
     flexDirection: 'row',
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: SIZES.touchTarget / 2,
-    backgroundColor: '#292530',
+    backgroundColor: '#272727',
     marginLeft: SIZES.xs,
   },
   progressTrack: {

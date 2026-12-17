@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -20,7 +20,6 @@ import { GlassCard } from '../components/common/GlassCard';
 import { Track } from '../core/types';
 import { usePlayer } from '../hooks/usePlayer';
 import { useLibrary } from '../hooks/useLibrary';
-import { ArtworkAtmosphere } from '../components/liquid/ArtworkAtmosphere';
 import { LikedSongsCover } from '../components/common/LikedSongsCover';
 import { downloadManager } from '../offline/runtime';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
@@ -249,7 +248,6 @@ export default function PlaylistDetailScreen() {
 
   return (
     <View style={styles.container}>
-      <ArtworkAtmosphere artworkUrl={artworkUrl} intensity="quiet" />
       <FlatList
         data={tracks}
         keyExtractor={(item) => item.id}
