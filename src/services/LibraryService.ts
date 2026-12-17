@@ -75,6 +75,7 @@ class LibraryServiceImpl {
   private playlists: Playlist[] = [];
   private recents: Track[] = [];
   private history: HistoryEntry[] = [];
+  private importedTracks: Track[] = [];
 
   getBackup(): string {
     return JSON.stringify({
@@ -119,6 +120,7 @@ class LibraryServiceImpl {
       readJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
       readJson<HistoryEntry[]>(STORAGE_KEYS.history, []),
       readJson<string[]>(STORAGE_KEYS.searchHistory, []),
+      readJson<Track[]>(STORAGE_KEYS.localImports, []),
     ]);
 
     this.liked = Array.isArray(liked) ? liked : [];
@@ -159,6 +161,32 @@ class LibraryServiceImpl {
   }
 
   // ---- liked songs ------------------------------------------------------
+
+  // ---- imported device files -------------------------------------------
+
+  /** Files the user picked from storage and kept inside the app. */
+  getImportedTracks(): Track[] {
+    return [...this.importedTracks];
+  }
+
+  async addImportedTracks(tracks: Track[]): Promise<Track[]> {
+    if (!tracks.length) return this.getImportedTracks();
+    const byId = new Map(this.importedTracks.map((track) => [track.id, track]));
+    for (const track of tracks) byId.set(track.id, stripStream(track));
+    this.importedTracks = [...byId.values()];
+    await writeJson(STORAGE_KEYS.localImports, this.importedTracks);
+    this.notifyChanged();
+    return this.getImportedTracks();
+  }
+
+  async removeImportedTrack(id: string): Promise<boolean> {
+    const next = this.importedTracks.filter((track) => track.id !== id);
+    if (next.length === this.importedTracks.length) return false;
+    this.importedTracks = next;
+    await writeJson(STORAGE_KEYS.localImports, this.importedTracks);
+    this.notifyChanged();
+    return true;
+  }
 
   getLiked(): Track[] {
     return [...this.liked];

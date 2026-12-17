@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
+vi.mock('expo-file-system/legacy', () => ({
+  documentDirectory: 'file:///app/',
+  copyAsync: vi.fn(),
+  makeDirectoryAsync: vi.fn(),
+}));
+
+const addImportedTracks = vi.fn(async (tracks: unknown[]) => tracks);
+vi.mock('../../../services/LibraryService', () => ({ LibraryService: { addImportedTracks: (t: unknown[]) => addImportedTracks(t) } }));
+
+const { importAudioFiles } = await import('../importer');
+const { importedTrackId, isAudioFile, titleFromFileName, trackFromImportedFile } = await import('../importFiles');
+
+describe('device file import', () => {
+  it('turns a file name into a clean title without inventing an artist', () => {
+    expect(titleFromFileName('01 - Clair de lune.mp3')).toBe('Clair de lune');
+    expect(titleFromFileName('03_Because.mp3')).toBe('Because');
+    expect(titleFromFileName('untitled.m4a')).toBe('untitled');
+    const track = trackFromImportedFile({ uri: 'file:///tmp/a.mp3', name: '01 - Clair de lune.mp3' }, 'file:///app/imported-audio/01 - Clair de lune.mp3');
+    expect(track.title).toBe('Clair de lune');
+    expect(track.artist.name).toBe('Unknown artist');
+    expect(track.provider).toBe('local');
+    expect(track.audioUrl).toBe('file:///app/imported-audio/01 - Clair de lune.mp3');
+  });
+
+  it('only accepts audio files and gives the same file a stable id', () => {
+    expect(isAudioFile('song.MP3')).toBe(true);
+    expect(isAudioFile('song.flac')).toBe(true);
+    expect(isAudioFile('cover.jpg')).toBe(false);
+    expect(isAudioFile('mystery', 'audio/mpeg')).toBe(true);
+    expect(importedTrackId('file:///a/b.mp3')).toBe(importedTrackId('file:///a/b.mp3'));
+    expect(importedTrackId('file:///a/b.mp3')).not.toBe(importedTrackId('file:///a/c.mp3'));
+  });
+
+  it('copies picked audio into app storage and skips everything else', async () => {
+    addImportedTracks.mockClear();
+    const pick = vi.fn(async () => ({
+      canceled: false as const,
+      assets: [
+        { uri: 'file:///cache/a.mp3', name: 'a.mp3', size: 10, mimeType: 'audio/mpeg' },
+        { uri: 'file:///cache/notes.txt', name: 'notes.txt', size: 1, mimeType: 'text/plain' },
+      ],
+    }));
+    const copy = vi.fn(async () => undefined);
+    const ensure = vi.fn(async () => undefined);
+    const outcome = await importAudioFiles(pick as never, copy as never, ensure as never);
+    expect(outcome.imported).toHaveLength(1);
+    expect(outcome.skipped).toBe(1);
+    expect(ensure).toHaveBeenCalledWith('file:///app/imported-audio/', { intermediates: true });
+    expect(copy).toHaveBeenCalledWith({ from: 'file:///cache/a.mp3', to: 'file:///app/imported-audio/a.mp3' });
+    expect(addImportedTracks).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a cancelled picker without touching storage', async () => {
+    addImportedTracks.mockClear();
+    const copy = vi.fn(async () => undefined);
+    const outcome = await importAudioFiles((async () => ({ canceled: true as const, assets: null })) as never, copy as never, (async () => undefined) as never);
+    expect(outcome).toMatchObject({ imported: [], skipped: 0, cancelled: true });
+    expect(copy).not.toHaveBeenCalled();
+    expect(addImportedTracks).not.toHaveBeenCalled();
+  });
+});

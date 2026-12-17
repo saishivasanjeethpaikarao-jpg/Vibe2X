@@ -1,0 +1,59 @@
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Track } from '../../core/types';
+import { LibraryService } from '../../services/LibraryService';
+import { isAudioFile, PickedAudioFile, trackFromImportedFile } from './importFiles';
+
+/** App-private folder. Files here survive restarts and are removed with the app. */
+export const IMPORT_DIRECTORY = `${FileSystem.documentDirectory}imported-audio/`;
+
+export type ImportOutcome = {
+  imported: Track[];
+  skipped: number;
+  cancelled: boolean;
+};
+
+const safeName = (name: string) => name.replace(/[^A-Za-z0-9._ -]/g, '_').slice(-120);
+
+/**
+ * Copies the picked files into app storage and records them in the library.
+ * The copy is what makes them playable offline after the original is moved,
+ * and it is why this is a real download rather than a pointer.
+ */
+export async function importAudioFiles(
+  pick: typeof DocumentPicker.getDocumentAsync = DocumentPicker.getDocumentAsync,
+  copy: typeof FileSystem.copyAsync = FileSystem.copyAsync,
+  ensureDirectory: typeof FileSystem.makeDirectoryAsync = FileSystem.makeDirectoryAsync,
+): Promise<ImportOutcome> {
+  const picked = await pick({ type: 'audio/*', multiple: true, copyToCacheDirectory: true });
+  if (picked.canceled) return { imported: [], skipped: 0, cancelled: true };
+
+  await ensureDirectory(IMPORT_DIRECTORY, { intermediates: true }).catch(() => undefined);
+
+  const imported: Track[] = [];
+  let skipped = 0;
+
+  for (const asset of picked.assets) {
+    if (!isAudioFile(asset.name, asset.mimeType ?? undefined)) {
+      skipped += 1;
+      continue;
+    }
+    const target = `${IMPORT_DIRECTORY}${safeName(asset.name)}`;
+    try {
+      await copy({ from: asset.uri, to: target });
+    } catch {
+      skipped += 1;
+      continue;
+    }
+    const file: PickedAudioFile = {
+      uri: asset.uri,
+      name: asset.name,
+      size: asset.size ?? undefined,
+      mimeType: asset.mimeType ?? undefined,
+    };
+    imported.push(trackFromImportedFile(file, target));
+  }
+
+  if (imported.length) await LibraryService.addImportedTracks(imported);
+  return { imported, skipped, cancelled: false };
+}

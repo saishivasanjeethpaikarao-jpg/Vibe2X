@@ -100,4 +100,5 @@ export const STORAGE_KEYS = {
   cache: 'cache',
   history: 'history',
   offlineDownloads: 'offline-downloads',
+  localImports: 'local-imports',
 } as const;
