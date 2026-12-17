@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -51,6 +51,8 @@ import { SeekBar } from '../components/player/SeekBar';
 import { SleepTimerSheet } from '../components/player/SleepTimerSheet';
 import { COLORS, FONTS, SIZES, THEME, TYPE } from '../constants/theme';
 import { Track } from '../core/types';
+import { useArtworkTint } from '../hooks/useArtworkTint';
+import { TINT_OPACITY } from '../theme/artworkTint';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { confirmLocalMutation } from '../core/confirmedMutation';
@@ -125,6 +127,21 @@ export default function NowPlayingScreen() {
 
   const artworkStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));
   const shownTrack = currentTrack ?? (transitionFeedback !== 'hidden' ? pendingTrack : null);
+  const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
+  const [tintColor, setTintColor] = useState<string | null>(artworkTint);
+  const tintOpacity = useSharedValue(0);
+  const tintStyle = useAnimatedStyle(() => ({ opacity: tintOpacity.value }));
+  useEffect(() => {
+    if (artworkTint === tintColor) return;
+    // Fade through the ground rather than cutting. Opacity only, so it stays on
+    // the UI thread and costs nothing per frame on a low-end device.
+    tintOpacity.value = withTiming(0, { duration: 140 }, (finished) => {
+      if (finished) runOnJS(setTintColor)(artworkTint);
+    });
+  }, [artworkTint, tintColor, tintOpacity]);
+  useEffect(() => {
+    if (tintColor) tintOpacity.value = withTiming(TINT_OPACITY, { duration: 260 });
+  }, [tintColor, tintOpacity]);
   if (!shownTrack) return null;
 
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
@@ -136,6 +153,12 @@ export default function NowPlayingScreen() {
 
   return (
     <View style={styles.container}>
+      <Animated.View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[StyleSheet.absoluteFill, { backgroundColor: tintColor ?? 'transparent' }, tintStyle]}
+      />
       <ScrollView
         contentContainerStyle={[
           styles.content,
