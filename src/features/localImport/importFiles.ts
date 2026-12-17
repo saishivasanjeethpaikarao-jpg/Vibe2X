@@ -34,7 +34,7 @@ export function importedTrackId(uri: string): string {
   return `local:import:${(hash >>> 0).toString(36)}`;
 }
 
-export function trackFromImportedFile(file: PickedAudioFile, storedUri: string): Track {
+export function trackFromImportedFile(file: PickedAudioFile, storedUri: string, artworkUri?: string | null): Track {
   const title = titleFromFileName(file.name);
   return {
     id: importedTrackId(storedUri),
@@ -44,7 +44,8 @@ export function trackFromImportedFile(file: PickedAudioFile, storedUri: string):
     // The file name is the only metadata we actually have; guessing an artist
     // from it would be invention, so the album line stays honest.
     artist: { id: 'unknown', name: 'Unknown artist' },
-    albumImageUrl: '',
+    // Cover art read out of the file at import time, when the file carries one.
+    albumImageUrl: artworkUri ?? '',
     audioUrl: storedUri,
     duration: 0,
   };

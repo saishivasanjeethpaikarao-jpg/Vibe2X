@@ -2,6 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Track } from '../../core/types';
 import { LibraryService } from '../../services/LibraryService';
+import { extractArtwork } from './artworkExtraction';
 import { isAudioFile, PickedAudioFile, trackFromImportedFile } from './importFiles';
 
 /** App-private folder. Files here survive restarts and are removed with the app. */
@@ -19,6 +20,10 @@ export async function removeImportedTrack(
   const removed = await LibraryService.removeImportedTrack(id);
   if (removed && record?.audioUrl) {
     await del(record.audioUrl, { idempotent: true }).catch(() => undefined);
+    // The cover was written beside the audio, so it goes with it.
+    if (record.albumImageUrl?.startsWith(IMPORT_DIRECTORY)) {
+      await del(record.albumImageUrl, { idempotent: true }).catch(() => undefined);
+    }
   }
   return removed;
 }
@@ -40,6 +45,7 @@ export async function importAudioFiles(
   pick: typeof DocumentPicker.getDocumentAsync = DocumentPicker.getDocumentAsync,
   copy: typeof FileSystem.copyAsync = FileSystem.copyAsync,
   ensureDirectory: typeof FileSystem.makeDirectoryAsync = FileSystem.makeDirectoryAsync,
+  readArtwork: typeof extractArtwork = extractArtwork,
 ): Promise<ImportOutcome> {
   const picked = await pick({ type: 'audio/*', multiple: true, copyToCacheDirectory: true });
   if (picked.canceled) return { imported: [], skipped: 0, cancelled: true };
@@ -67,7 +73,10 @@ export async function importAudioFiles(
       size: asset.size ?? undefined,
       mimeType: asset.mimeType ?? undefined,
     };
-    imported.push(trackFromImportedFile(file, target));
+    // Artwork is read from the copy in app storage: the original may be gone
+    // by the time the library draws this track again.
+    const artworkUri = await readArtwork(target, asset.name, target).catch(() => null);
+    imported.push(trackFromImportedFile(file, target, artworkUri));
   }
 
   if (imported.length) await LibraryService.addImportedTracks(imported);
