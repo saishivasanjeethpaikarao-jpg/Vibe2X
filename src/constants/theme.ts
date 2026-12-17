@@ -1,47 +1,68 @@
 import { Easing } from 'react-native-reanimated';
 import { vibeAccent } from './vibeAccent';
+import { vibePalette } from './vibeTheme';
+
+/** Flat neutral base: no gradients, color comes from artwork plus one accent. */
+const BASE = {
+  background: '#0B0B0C',
+  card: '#151517',
+  raised: '#191919',
+  selected: '#242424',
+  textPrimary: '#F4F2EF',
+  textSecondary: '#8B8B90',
+  textInverse: '#0B0B0C',
+  accent: vibeAccent,
+  chipFill: '#F4F2EF',
+  chipText: '#0B0B0C',
+  borderSignal: '#414141',
+} as const;
+
+/** A review variant replaces the whole surface, never a single token. */
+const palette = vibePalette ?? BASE;
 
 /** Liquid Vibe semantic tokens. */
 export const THEME = {
   background: {
-    primary: '#0B0B0C',
-    elevated: '#151517',
+    primary: palette.background,
+    elevated: palette.card,
     amoled: '#000000',
     scrim: 'rgba(0, 0, 0, 0.78)',
   },
   surface: {
-    glass: '#151517',
-    glassStrong: '#151517',
-    raised: '#151517',
-    interactive: '#191919',
-    selected: '#242424',
-    signal: '#151517',
+    glass: palette.card,
+    glassStrong: palette.card,
+    raised: palette.card,
+    interactive: palette.raised,
+    selected: palette.selected,
+    signal: palette.card,
   },
   border: {
     glass: 'rgba(255, 255, 255, 0.09)',
     subtle: 'rgba(255, 255, 255, 0.06)',
     focus: '#A4A4A4',
-    signal: '#414141',
+    signal: palette.borderSignal,
   },
   text: {
-    primary: '#F4F2EF',
-    secondary: '#8B8B90',
-    disabled: '#898989',
-    inverse: '#0B0B0C',
+    primary: palette.textPrimary,
+    secondary: palette.textSecondary,
+    disabled: palette.textSecondary,
+    inverse: palette.textInverse,
   },
   accent: {
-    action: vibeAccent,
-    primary: '#F4F2EF',
-    secondary: '#F4F2EF',
-    ionLight: '#F4F2EF',
-    softPrimary: '#181818',
-    softSecondary: '#242424',
-    danger: '#F4F2EF',
-    softDanger: '#1B1B1B',
+    action: palette.accent,
+    primary: palette.textPrimary,
+    secondary: palette.textPrimary,
+    ionLight: palette.textPrimary,
+    softPrimary: palette.raised,
+    softSecondary: palette.selected,
+    danger: palette.textPrimary,
+    softDanger: palette.raised,
+    chipFill: palette.chipFill,
+    chipText: palette.chipText,
   },
   player: {
     progressTrack: 'rgba(248, 248, 248, 0.24)',
-    progressFill: '#F4F2EF',
+    progressFill: palette.textPrimary,
   },
 } as const;
 

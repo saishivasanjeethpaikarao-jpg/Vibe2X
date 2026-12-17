@@ -269,6 +269,28 @@ export default function HomeScreen() {
           </PressableScale>}
         </View>
 
+        <View style={styles.actionsRow} accessibilityLabel="Play by mood">
+          {ACTIONS.map((action) => (
+            <PressableScale
+              key={action.id}
+              style={styles.actionTouchable}
+              contentStyle={styles.actionContent}
+              onPress={() => runAction(action)}
+              accessibilityRole="button"
+              accessibilityLabel={`${action.label} music`}
+            >
+              <View style={styles.actionIcon}>
+                {pendingAction === action.id ? (
+                  <ActivityIndicator size="small" color={THEME.text.primary} />
+                ) : (
+                  <action.Icon color={THEME.text.primary} size={19} />
+                )}
+              </View>
+              <Text style={styles.actionText}>{action.label}</Text>
+            </PressableScale>
+          ))}
+        </View>
+
         {pinnedPlaylists.length > 0 && (
           <>
             <SectionHeader
@@ -315,28 +337,6 @@ export default function HomeScreen() {
             ))}
           </View>
         </>}
-        <SectionHeader titleStyle={display()} title="Play by mood" />
-        <View style={styles.actionsRow}>
-          {ACTIONS.map((action) => (
-            <PressableScale
-              key={action.id}
-              style={styles.actionTouchable}
-              contentStyle={styles.actionContent}
-              onPress={() => runAction(action)}
-              accessibilityRole="button"
-              accessibilityLabel={`${action.label} music`}
-            >
-              <View style={styles.actionIcon}>
-                {pendingAction === action.id ? (
-                  <ActivityIndicator size="small" color={THEME.text.primary} />
-                ) : (
-                  <action.Icon color={THEME.text.primary} size={19} />
-                )}
-              </View>
-              <Text style={styles.actionText}>{action.label}</Text>
-            </PressableScale>
-          ))}
-        </View>
 
       </ScrollView>
 
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border.glass,
   },
   searchText: { flex: 1, marginLeft: SIZES.sm, fontFamily: FONTS.regular, fontSize: 15, color: THEME.text.secondary },
-  actionsRow: { flexDirection: 'row', gap: SIZES.sm },
+  actionsRow: { flexDirection: 'row', gap: SIZES.sm, marginTop: SIZES.sm },
   actionTouchable: { flex: 1 },
   actionContent: {
     alignItems: 'center',
@@ -425,8 +425,8 @@ const styles = StyleSheet.create({
   pickHeading: { ...TYPE.section, color: THEME.text.primary, marginTop: 13, marginBottom: SIZES.xs },
   pickFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 7 },
   pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
-  pickChipActive: { backgroundColor: THEME.text.primary, borderColor: THEME.text.primary },
-  pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.text.inverse },
+  pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
+  pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
   pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 6 },
   pickTile: { width: '49%', minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: SIZES.xs, gap: SIZES.sm, backgroundColor: THEME.background.elevated, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
   pickArt: { width: 36, height: 36, backgroundColor: THEME.surface.selected, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },

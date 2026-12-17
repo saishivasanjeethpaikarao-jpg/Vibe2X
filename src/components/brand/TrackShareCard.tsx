@@ -29,7 +29,7 @@ function artworkParts(track: Track) {
 
 function webSvg(track: Track) {
   const { mark, title, titleSize, artist } = artworkParts(track);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1290" viewBox="0 0 360 430"><rect width="360" height="430" rx="25" fill="#151517"/><rect x="16" y="16" width="328" height="398" rx="19" fill="none" stroke="#444444"/><text x="28" y="59" fill="#F4F2EF" font-family="sans-serif" font-size="17" font-weight="700" letter-spacing="3">VIBE2X</text><g transform="translate(27 94) scale(5.6)"><path d="${mark}" fill="none" stroke="${THEME.accent.action}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M28 248H332" stroke="#444444"/>${title.map((value, index) => `<text x="28" y="${289 + index * 34}" fill="#F4F2EF" font-family="sans-serif" font-size="${titleSize}" font-weight="700">${xml(value)}</text>`).join('')}<text x="28" y="360" fill="#8B8B90" font-family="sans-serif" font-size="16">${xml(artist)}</text><text x="28" y="389" fill="#8B8B90" font-family="sans-serif" font-size="10" letter-spacing="2">TRACK MARK</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1290" viewBox="0 0 360 430"><rect width="360" height="430" rx="25" fill="${THEME.background.elevated}"/><rect x="16" y="16" width="328" height="398" rx="19" fill="none" stroke="${THEME.border.signal}"/><text x="28" y="59" fill="${THEME.text.primary}" font-family="sans-serif" font-size="17" font-weight="700" letter-spacing="3">VIBE2X</text><g transform="translate(27 94) scale(5.6)"><path d="${mark}" fill="none" stroke="${THEME.accent.action}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M28 248H332" stroke="${THEME.border.signal}"/>${title.map((value, index) => `<text x="28" y="${289 + index * 34}" fill="${THEME.text.primary}" font-family="sans-serif" font-size="${titleSize}" font-weight="700">${xml(value)}</text>`).join('')}<text x="28" y="360" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="16">${xml(artist)}</text><text x="28" y="389" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="10" letter-spacing="2">TRACK MARK</text></svg>`;
 }
 
 async function saveOnWeb(track: Track) {
@@ -72,14 +72,14 @@ export function TrackShareCard({ track }: { track: Track }) {
   return <View style={styles.content}>
     <View style={styles.card} accessible accessibilityLabel={`Track card for ${track.title} by ${track.artist.name}`}>
       <Svg ref={svgRef} width="100%" height="100%" viewBox={`0 0 ${SIGNATURE.width} ${SIGNATURE.height}`}>
-        <Rect width={360} height={430} rx={25} fill="#151517" />
-        <Rect x={16} y={16} width={328} height={398} rx={19} fill="none" stroke="#444444" />
-        <SvgText fontFamily="sans-serif" x={28} y={59} fill="#F4F2EF" fontSize={17} fontWeight="700" letterSpacing={3}>VIBE2X</SvgText>
+        <Rect width={360} height={430} rx={25} fill="${THEME.background.elevated}" />
+        <Rect x={16} y={16} width={328} height={398} rx={19} fill="none" stroke="${THEME.border.signal}" />
+        <SvgText fontFamily="sans-serif" x={28} y={59} fill="${THEME.text.primary}" fontSize={17} fontWeight="700" letterSpacing={3}>VIBE2X</SvgText>
         <G translateX={SIGNATURE.markX} translateY={SIGNATURE.markY} scale={SIGNATURE.markScale}><Path d={mark} fill="none" stroke={THEME.accent.action} strokeWidth={1.45} strokeLinecap="round" strokeLinejoin="round" /></G>
-        <Path d="M28 248H332" stroke="#444444" />
-        {title.map((line, index) => <SvgText fontFamily="sans-serif" key={index} x={28} y={289 + index * 34} fill="#F4F2EF" fontSize={titleSize} fontWeight="700">{line}</SvgText>)}
-        <SvgText fontFamily="sans-serif" x={28} y={360} fill="#8B8B90" fontSize={16}>{artist}</SvgText>
-        <SvgText fontFamily="sans-serif" x={28} y={389} fill="#8B8B90" fontSize={10} letterSpacing={2}>TRACK MARK</SvgText>
+        <Path d="M28 248H332" stroke="${THEME.border.signal}" />
+        {title.map((line, index) => <SvgText fontFamily="sans-serif" key={index} x={28} y={289 + index * 34} fill="${THEME.text.primary}" fontSize={titleSize} fontWeight="700">{line}</SvgText>)}
+        <SvgText fontFamily="sans-serif" x={28} y={360} fill="${THEME.text.secondary}" fontSize={16}>{artist}</SvgText>
+        <SvgText fontFamily="sans-serif" x={28} y={389} fill="${THEME.text.secondary}" fontSize={10} letterSpacing={2}>TRACK MARK</SvgText>
       </Svg>
     </View>
     {error && <Text style={styles.error} accessibilityLiveRegion="polite">Couldn’t export this image. Try again.</Text>}
