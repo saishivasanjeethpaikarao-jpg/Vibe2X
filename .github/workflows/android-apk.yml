@@ -1,0 +1,103 @@
+name: Android APK
+
+# Builds a debug APK on every push to any branch and publishes it as a GitHub
+# Release, so the app can be installed on a phone straight from the browser
+# without a local Android toolchain.
+#
+# The debug key is fine here: a debug-signed APK installs on any device, and
+# the signed release workflow (android-release.yml) still owns stable vX.Y.Z
+# releases.
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+# softprops/action-gh-release writes a tag and a release with this token.
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Assemble debug APK and publish it
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          # Full history so the release notes can list what changed.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.1
+          cache: npm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Install dependencies
+        # postinstall runs patch-package and then scripts/verify-patches.mjs,
+        # which exits non-zero when the expo-audio transport patch is missing.
+        # That failure stops the job here rather than shipping a broken APK.
+        run: npm ci
+
+      - name: Generate clean Android project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Name the APK
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "APK=vibe2x-${version}-debug-${{ github.run_number }}.apk" >> "$GITHUB_ENV"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "vibe2x-${version}-debug-${{ github.run_number }}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibe2x-apk-${{ github.run_number }}
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write release notes
+        run: |
+          {
+            echo "Debug build of Vibe2X ${APP_VERSION} from \`${GITHUB_SHA}\` on \`${GITHUB_REF_NAME}\`."
+            echo
+            echo "**Install:** tap the APK below, then allow installing from this source when Android asks."
+            echo
+            echo "### What changed"
+            echo
+            git log --no-merges --pretty='- %s (%h)' -n 25
+          } > release-notes.md
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          # Run number keeps every build's tag unique.
+          tag_name: android-v${{ env.APP_VERSION }}-${{ github.run_number }}
+          name: Vibe2X ${{ env.APP_VERSION }} Android build ${{ github.run_number }}
+          body_path: release-notes.md
+          files: ${{ env.APK }}
+          # A debug build must never become the "Latest" release over a signed one.
+          prerelease: true
+          make_latest: 'false'
