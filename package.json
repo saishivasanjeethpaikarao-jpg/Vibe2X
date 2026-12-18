@@ -58,5 +58,14 @@
   },
   "private": true,
   "license": "GPL-3.0-or-later",
-  "author": "Sanyam Jain"
+  "author": "Sanyam Jain",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
+      }
+    }
+  }
 }

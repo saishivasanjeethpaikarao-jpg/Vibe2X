@@ -4,7 +4,7 @@
  * missing native behaviour - that is how lock-screen next/previous shipped
  * dead. This runs after patch-package and stops the install instead.
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const CHECKS = [
@@ -28,7 +28,37 @@ const CHECKS = [
   },
 ];
 
+/**
+ * expo-audio ships a prebuilt AAR in local-maven-repo and Expo autolinking
+ * prefers it unless the module is listed under buildFromSource. With the AAR in
+ * play, Gradle never compiles the patched Kotlin: the patch applies, this guard
+ * passes, and the phone still runs the stock module. That is exactly how two
+ * builds shipped without transport controls.
+ *
+ * The prebuilt artifact is removed here so the only way to build is from the
+ * patched sources. If the autolinking setting below is ever lost, the Gradle
+ * build fails loudly instead of silently shipping the stock module.
+ */
+const prebuilt = resolve(process.cwd(), 'node_modules/expo-audio/local-maven-repo');
+if (existsSync(prebuilt)) {
+  rmSync(prebuilt, { recursive: true, force: true });
+  console.log('[verify-patches] removed the prebuilt expo-audio AAR so Gradle builds the patched source');
+}
+
 let failed = false;
+
+try {
+  const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
+  const buildFromSource = pkg?.expo?.autolinking?.android?.buildFromSource ?? [];
+  if (!Array.isArray(buildFromSource) || !buildFromSource.includes('expo-audio')) {
+    console.error('[verify-patches] package.json is missing expo.autolinking.android.buildFromSource: ["expo-audio"].');
+    console.error('[verify-patches] Without it Expo autolinking uses the stock expo-audio AAR and none of the native transport patch is compiled.');
+    failed = true;
+  }
+} catch (error) {
+  console.error(`[verify-patches] could not read package.json: ${error.message}`);
+  failed = true;
+}
 for (const check of CHECKS) {
   const path = resolve(process.cwd(), check.file);
   if (!existsSync(path)) {

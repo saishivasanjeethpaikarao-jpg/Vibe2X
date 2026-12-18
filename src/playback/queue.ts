@@ -335,7 +335,10 @@ export class Queue {
     const byId = new Map(this.order.slice(this.position + 1).map((index) => [this.tracks[index].id, index]));
     const before = this.order.slice(this.position + 1).map((index) => this.tracks[index].id);
     const after = [...manualIds, ...contextIds, ...autoIds];
-    this.order.splice(this.position + 1, after.length, ...after.map((id) => byId.get(id)!));
+    // An id that is no longer in the remaining order (a track removed between
+    // reads) must not be spliced in as undefined: that renders as a crash.
+    const resolved = after.map((id) => byId.get(id)).filter((index): index is number => index !== undefined);
+    this.order.splice(this.position + 1, after.length, ...resolved);
     return promote || before.some((id, index) => id !== after[index]);
   }
 

@@ -107,6 +107,13 @@ export default function NowPlayingScreen() {
   const swipeBusy = useSharedValue(false);
   const swipeGuard = useRef(createSwipeGuard()).current;
 
+  const commitSwipe = useCallback((direction: 1 | -1) => {
+    // Runs on the JS thread, once per gesture: the guard is the last word on
+    // whether this swipe is allowed to move the queue.
+    if (!swipeGuard.tryAcquire()) return;
+    if (direction === 1) next(); else previous();
+  }, [next, previous, swipeGuard]);
+
   const handleSwipeEnd = useCallback((translationX: number, velocityX: number) => {
     const settle = () => { translateX.value = withSpring(0, { damping: 18, stiffness: 210 }); };
     // A second end event for the same gesture, or a fast second swipe while the
@@ -115,20 +122,24 @@ export default function NowPlayingScreen() {
     const direction = swipeDirection(translationX, velocityX);
     if (direction === 0) { settle(); return; }
     if (reducedMotion) {
-      if (!swipeGuard.tryAcquire()) return;
-      if (direction === 1) next(); else previous();
+      commitSwipe(direction);
       translateX.value = 0;
       return;
     }
-    if (!swipeGuard.tryAcquire()) { settle(); return; }
+    if (swipeGuard.isHeld()) { settle(); return; }
     swipeBusy.value = true;
     translateX.value = withTiming(direction === 1 ? -width : width, { duration: 180 }, (finished) => {
-      if (!finished) { swipeBusy.value = false; return; }
-      if (direction === 1) next(); else previous();
+      // This callback runs on the UI thread. Calling a React function here
+      // crashes the app, so the queue advance is handed back through runOnJS.
+      if (!finished) {
+        swipeBusy.value = false;
+        return;
+      }
+      runOnJS(commitSwipe)(direction);
       translateX.value = direction === 1 ? width : -width;
       translateX.value = withSpring(0, { damping: 19, stiffness: 220 }, () => { swipeBusy.value = false; });
     });
-  }, [next, previous, reducedMotion, swipeBusy, swipeGuard, translateX, width]);
+  }, [commitSwipe, reducedMotion, swipeBusy, swipeGuard, translateX, width]);
 
   const swipe = useMemo(() => Gesture.Pan()
     .activeOffsetX([-12, 12])
@@ -153,7 +164,9 @@ export default function NowPlayingScreen() {
   useEffect(() => {
     const uris = [currentTrack, ...upcoming.slice(0, 2)]
       .map((track) => track?.albumImageUrl)
-      .filter((uri): uri is string => !!uri && /^(https?:|file:)/.test(uri));
+      // Remote covers only: a local file is already on disk, and a native
+      // prefetch failure would not be catchable from JS.
+      .filter((uri): uri is string => !!uri && /^https?:/i.test(uri));
     for (const uri of uris) void Image.prefetch(uri).catch(() => undefined);
   }, [currentTrack?.id, upcomingArtwork]);
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
