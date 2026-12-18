@@ -44,7 +44,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '6'
+          APK_VERSION_CODE: '7'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -244,15 +244,10 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 6 ]]; then
-              echo '### What changed in Build 6'
-              echo '- CSV and Spotify playlist imports now ask you to review matches before saving to your library. A song with a conflicting language is never marked a strong match, and strong matches need corroboration beyond title and artist.'
-              echo '- One strong result is preselected for review. If there are multiple candidates, pick the one you want. Unmatched or skipped rows stay visible until you finish reviewing.'
-              echo
-              echo '### Included from Build 5'
-              echo '- History shows current and best listening streaks, most-played tracks over 30 days, top artists and languages. For You suggestions explain why each track was picked.'
-              echo '- Queue adds a now-playing card, counts and a Keep it going section based on listening history. Clear Up Next asks before removing tracks.'
-              echo '- Dates use day-first formatting, tabs leave room for the mini player, and the History list no longer clips against the title.'
+            if [[ "$GITHUB_RUN_NUMBER" == 7 ]]; then
+              echo '### What changed in Build 7'
+              echo '- If a track fails, Vibe2X tries again twice without interrupting you, then moves to the next song. When three tracks in a row fail, it shows one connection notice.'
+              echo '- Home adds On repeat above Quick picks, with play counts for songs you listened to at least twice in the last 30 days.'
               echo
             fi
             echo '### Commit history'
