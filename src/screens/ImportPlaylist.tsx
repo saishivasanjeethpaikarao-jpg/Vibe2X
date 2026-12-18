@@ -342,9 +342,9 @@ export default function ImportPlaylistScreen() {
 
   // Every row with a candidate goes through review. Strong matches arrive
   // preselected, but nothing reaches the library until it is confirmed here.
-  const reviewItems = matches.filter((match) => match.alternatives.length > 0);
-  const reviewUndecided = reviewItems.filter((match) => !match.reviewed);
-  const reviewChosen = reviewItems.filter((match) => match.reviewed && match.selectedTrack).length;
+  const reviewItems = matches;
+  const reviewUndecided = matches.filter((match) => match.alternatives.length > 0 && !match.reviewed);
+  const reviewChosen = matches.filter((match) => match.reviewed && match.selectedTrack).length;
   const notFoundItems = matches.filter((match) => match.confidence === 'NO_MATCH' && match.failureReason !== 'NETWORK_TIMEOUT' && match.failureReason !== 'PROVIDER_ERROR');
   const temporaryItems = matches.filter((match) => match.failureReason === 'NETWORK_TIMEOUT' || match.failureReason === 'PROVIDER_ERROR');
   const isWorking = phase === 'picking' || phase === 'fetching' || phase === 'matching';
@@ -378,9 +378,17 @@ export default function ImportPlaylistScreen() {
         {match.source.artists.join(', ') || 'No artist in the file'}
         {match.source.album ? ` · ${match.source.album}` : ''}
       </Text>
-      <Text style={styles.confidence}>
-        {match.confidence === 'HIGH' ? 'Strong match' : match.confidence === 'MEDIUM' ? 'Possible match' : 'Weak match'}
-      </Text>
+      {match.alternatives.length === 0 ? (
+        <Text style={styles.reviewMissing}>
+          {match.failureReason === 'NETWORK_TIMEOUT' || match.failureReason === 'PROVIDER_ERROR'
+            ? 'Could not be checked right now. Retry before saving.'
+            : 'No Vibe2X result for this row. It is skipped.'}
+        </Text>
+      ) : (
+        <Text style={styles.confidence}>
+          {match.confidence === 'HIGH' ? 'Strong match' : match.confidence === 'MEDIUM' ? 'Possible match' : 'Weak match'}
+        </Text>
+      )}
       {match.alternatives.map((candidate) => {
         const selected = match.selectedTrack?.id === candidate.track.id && match.reviewed;
         return (
@@ -397,25 +405,30 @@ export default function ImportPlaylistScreen() {
                 {candidate.track.title}
               </Text>
               <Text style={styles.alternativeArtist} numberOfLines={1}>
-                {candidate.track.artist.name}
-                {candidate.track.language ? ` · ${candidate.track.language}` : ''}
-                {candidate.track.album ? ` · ${candidate.track.album}` : ''} · {Math.round(candidate.score * 100)}%
+                {candidate.track.artist.name} · {Math.round(candidate.score * 100)}%
               </Text>
+              {Boolean(candidate.track.language || candidate.track.album) && (
+                <Text style={styles.alternativeMeta} numberOfLines={1}>
+                  {[candidate.track.language, candidate.track.album].filter(Boolean).join(' · ')}
+                </Text>
+              )}
             </View>
             {selected && <Check color={COLORS.accent.magenta} size={20} />}
           </TouchableOpacity>
         );
       })}
-      <TouchableOpacity
-        style={styles.skipButton}
-        onPress={() => setMatchChoice(match.source.key, null)}
-        accessibilityRole="radio"
-        accessibilityState={{ selected: match.reviewed && !match.selectedTrack }}
-      >
-        <Text style={styles.skipButtonText}>
-          {match.reviewed && !match.selectedTrack ? 'Skipped' : 'Skip this track'}
-        </Text>
-      </TouchableOpacity>
+      {match.alternatives.length > 0 && (
+        <TouchableOpacity
+          style={styles.skipButton}
+          onPress={() => setMatchChoice(match.source.key, null)}
+          accessibilityRole="radio"
+          accessibilityState={{ selected: match.reviewed && !match.selectedTrack }}
+        >
+          <Text style={styles.skipButtonText}>
+            {match.reviewed && !match.selectedTrack ? 'Skipped' : 'Skip this track'}
+          </Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -458,8 +471,7 @@ export default function ImportPlaylistScreen() {
             <View>
               <Text style={styles.title}>Check every song</Text>
               <Text style={styles.body}>
-                This is what the import will add, row by row. The file line is on top and the Vibe2X result it
-                matched is below it. Nothing is written to your library until you finish.
+                The file line is on top, the Vibe2X result below it. Nothing is added until you finish.
               </Text>
               <Text style={styles.reviewProgress} accessibilityLiveRegion="polite">
                 {reviewChosen} chosen · {reviewUndecided.length} left to check · {reviewItems.length} in this file
@@ -473,16 +485,16 @@ export default function ImportPlaylistScreen() {
           }
           ListFooterComponent={
             <TouchableOpacity
-              style={[styles.primaryButton, reviewUndecided.length ? styles.buttonDisabled : null]}
+              style={[styles.primaryButton, reviewUndecided.length || !reviewChosen ? styles.buttonDisabled : null]}
               onPress={() => setPhase('preview')}
-              disabled={reviewUndecided.length > 0}
+              disabled={reviewUndecided.length > 0 || reviewChosen === 0}
             >
               <Text style={styles.primaryButtonText}>
                 {reviewUndecided.length
                   ? `${reviewUndecided.length} left to check`
                   : reviewChosen
                     ? `Continue · ${reviewChosen} song${reviewChosen === 1 ? '' : 's'}`
-                    : 'Continue'}
+                    : 'Choose at least one song'}
               </Text>
             </TouchableOpacity>
           }
@@ -894,6 +906,8 @@ const styles = StyleSheet.create({
   alternativeText: { flex: 1, marginRight: SIZES.sm },
   alternativeTitle: { color: COLORS.text.primary, fontFamily: FONTS.medium, fontSize: 14 },
   alternativeArtist: { color: COLORS.text.secondary, fontFamily: FONTS.regular, fontSize: 12, marginTop: 2 },
+  alternativeMeta: { color: COLORS.text.muted, fontFamily: FONTS.regular, fontSize: 11, marginTop: 2 },
+  reviewMissing: { color: COLORS.text.secondary, fontFamily: FONTS.regular, fontSize: 12, marginTop: SIZES.sm, marginBottom: SIZES.sm },
   skipButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   skipButtonText: { color: COLORS.text.secondary, fontFamily: FONTS.medium, fontSize: 13 },
   successBlock: { alignItems: 'stretch', paddingTop: SIZES.xl },
