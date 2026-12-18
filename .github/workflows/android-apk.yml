@@ -43,9 +43,12 @@ jobs:
       - name: Install dependencies and verify the native patch
         run: npm ci
 
+      - name: Test playback completion handling
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts
+
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '12'
+          APK_VERSION_CODE: '13'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -251,10 +254,9 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 12 ]]; then
-              echo '### What changed in Build 12'
-              echo '- Playback ignores premature completion events that could advance the queue a few seconds into a track.'
-              echo '- Settings has a Playback section with Last playback problem. It shows Nothing recorded yet until the app records a problem.'
+            if [[ "$GITHUB_RUN_NUMBER" == 13 ]]; then
+              echo '### What changed in Build 13'
+              echo '- Playback ignores premature completion events without suppressing the real end of the track. This keeps the queue from skipping too early or going silent after the song finishes.'
               echo
             fi
             echo '### Commit history'
