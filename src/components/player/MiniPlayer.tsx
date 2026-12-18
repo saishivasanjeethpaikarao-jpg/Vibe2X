@@ -87,7 +87,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
             contentStyle={styles.openPlayerContent}
           >
             <View>
-              <MusicArtwork uri={displayedTrack.albumImageUrl} style={styles.image} iconSize={17} />
+              <MusicArtwork uri={displayedTrack.albumImageUrl} style={styles.image} iconSize={17} label={displayedTrack.title} />
               <View style={styles.inlineMark}><TrackMark trackId={displayedTrack.id} /></View>
             </View>
             <View style={styles.infoContainer}>

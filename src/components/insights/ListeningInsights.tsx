@@ -122,7 +122,7 @@ export function ListeningInsights({
                 accessibilityRole="button"
                 accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
               >
-                <MusicArtwork uri={row.artworkUri} style={[styles.artistArt, styles.artistArtRound]} iconSize={24} />
+                <MusicArtwork uri={row.artworkUri} style={[styles.artistArt, styles.artistArtRound]} iconSize={24} label={row.title} />
                 <Text style={styles.artistName} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
                 <Text style={styles.count}>{row.plays} plays</Text>
               </TouchableOpacity>
@@ -145,7 +145,7 @@ export function ListeningInsights({
                 activeOpacity={0.7}
               >
                 <Text style={styles.playedRank}>{index + 1}</Text>
-                <MusicArtwork uri={row.artworkUri} style={styles.playedArt} iconSize={16} />
+                <MusicArtwork uri={row.artworkUri} style={styles.playedArt} iconSize={16} label={row.title} />
                 <View style={styles.playedCopy}>
                   <Text style={styles.playedTitle} numberOfLines={1}>{row.title}</Text>
                   <Text style={styles.playedArtist} numberOfLines={1}>{row.subtitle}</Text>
@@ -170,7 +170,7 @@ export function ListeningInsights({
                 accessibilityRole="button"
                 accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
               >
-                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} />
+                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} label={row.title} />
                 <Text style={styles.tileTitle} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
                 <Text style={styles.count}>{row.plays} plays</Text>
               </TouchableOpacity>
@@ -192,7 +192,7 @@ export function ListeningInsights({
                 accessibilityRole="button"
                 accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
               >
-                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} />
+                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} label={row.title} />
                 <Text style={styles.tileTitle} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
                 <Text style={styles.count}>{row.plays} plays</Text>
               </TouchableOpacity>
@@ -219,7 +219,7 @@ export function ListeningInsights({
                 accessibilityLabel={`Play ${suggestion.track.title}. ${suggestion.reason}`}
               >
                 <View>
-                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestionArt} iconSize={26} />
+                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestionArt} iconSize={26} label={suggestion.track.title} />
                   <View style={styles.suggestionPlay}><Play size={13} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
                 </View>
                 <Text style={styles.suggestionTitle} numberOfLines={1} ellipsizeMode="tail">{suggestion.track.title}</Text>

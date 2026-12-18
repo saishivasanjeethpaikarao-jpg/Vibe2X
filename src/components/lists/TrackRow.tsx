@@ -65,7 +65,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
       accessibilityLabel={`${track.title} by ${track.artist.name}`}
       accessibilityState={{ selected: Boolean(isPlaying), busy: Boolean(isLoading) }}
     >
-      <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={18} />
+      <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={18} label={track.title} />
       {isPlaying && <View style={styles.playingIndicator} />}
 
       <View style={styles.infoContainer}>

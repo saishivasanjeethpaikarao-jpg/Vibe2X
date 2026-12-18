@@ -210,7 +210,7 @@ export default function HomeScreen() {
         {featured ? (
           <View style={styles.feature}>
             <View style={styles.featureFrame}>
-              <MusicArtwork uri={featured.albumImageUrl} style={styles.featureArt} iconSize={54} />
+              <MusicArtwork uri={featured.albumImageUrl} style={styles.featureArt} iconSize={54} label={featured.title} />
               <View style={styles.featureMark}><TrackMark trackId={featured.id} /></View>
             </View>
             <View style={styles.featureCopy}>
@@ -257,7 +257,7 @@ export default function HomeScreen() {
                 style={styles.repeatTile}
                 contentStyle={styles.repeatTileContent}
               >
-                <MusicArtwork uri={track.albumImageUrl} style={styles.repeatArt} iconSize={22} />
+                <MusicArtwork uri={track.albumImageUrl} style={styles.repeatArt} iconSize={22} label={track.title} />
                 <Text numberOfLines={2} style={[styles.repeatTitle, body(track.title)]}>{track.title}</Text>
                 <Text numberOfLines={1} style={styles.repeatPlays}>{plays} plays</Text>
               </PressableScale>
@@ -286,7 +286,7 @@ export default function HomeScreen() {
             const CoverIcon = pick.kind === 'liked' ? Heart : pick.kind === 'language' ? Languages : ShortcutIcon;
             const uri = pick.kind === 'playlist' && pick.playlist.coverImageUrl !== 'liked_songs_gradient' ? pick.playlist.coverImageUrl : undefined;
             return <PressableScale key={pick.id} accessibilityRole="button" accessibilityLabel={pick.title} onPress={() => openPick(pick)} style={styles.pickTile} contentStyle={styles.pickTileContent}>
-              {uri ? <MusicArtwork uri={uri} style={styles.pickArt} iconSize={17} /> :
+              {uri ? <MusicArtwork uri={uri} style={styles.pickArt} iconSize={17} label={pick.title} /> :
                 <View style={styles.pickArt}><CoverIcon size={17} color={THEME.text.secondary} /></View>}
               <Text numberOfLines={2} style={[styles.pickText, body(pick.title)]}>{pick.title}</Text>
             </PressableScale>;

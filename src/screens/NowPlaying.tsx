@@ -242,7 +242,7 @@ export default function NowPlayingScreen() {
               artworkStyle,
             ]}
           >
-            <MusicArtwork uri={shownTrack.albumImageUrl} style={styles.artwork} iconSize={58} />
+            <MusicArtwork uri={shownTrack.albumImageUrl} style={styles.artwork} iconSize={58} label={shownTrack.title} />
           </Animated.View>
         </GestureDetector>
 

@@ -68,7 +68,6 @@ export default function HistorySectionScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: contentBottom }]}
         ListHeaderComponent={
           <View>
-            <Text style={styles.title}>{historySectionTitle(section)}</Text>
             <Text style={styles.blurb}>{historySectionBlurb(section)}</Text>
             <Text style={styles.window}>Last 30 days · {rows.length} {rows.length === 1 ? 'entry' : 'entries'}</Text>
           </View>
@@ -91,6 +90,7 @@ export default function HistorySectionScreen() {
               uri={item.artworkUri}
               style={[styles.art, section === 'artists' && styles.artRound]}
               iconSize={20}
+              label={item.title}
             />
             <View style={styles.copy}>
               <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="tail">{item.title}</Text>
@@ -124,8 +124,7 @@ const styles = StyleSheet.create({
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   topBarTitle: { ...TYPE.section, color: THEME.text.primary, fontFamily: FONTS.medium },
   content: { paddingHorizontal: SIZES.md },
-  title: { ...TYPE.title, color: THEME.text.primary, marginTop: SIZES.sm },
-  blurb: { ...TYPE.body, color: THEME.text.secondary, marginTop: 6, lineHeight: 20 },
+  blurb: { ...TYPE.body, color: THEME.text.secondary, marginTop: SIZES.sm, lineHeight: 20 },
   window: { ...TYPE.caption, color: THEME.text.secondary, marginTop: SIZES.sm, marginBottom: SIZES.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingVertical: SIZES.sm, minHeight: 64 },
   rank: { ...TYPE.caption, color: THEME.text.secondary, width: 18, textAlign: 'center' },
