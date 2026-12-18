@@ -38,3 +38,77 @@ export async function pickPlaylistFile(
     throw error;
   }
 }
+
+/**
+ * The whole export in one go.
+ *
+ * Exportify hands back one CSV per playlist plus Liked Songs, so the picker
+ * accepts every file at once and they are merged into a single import: one
+ * review, one save, instead of the same flow repeated playlist by playlist.
+ */
+export async function pickPlaylistFiles(
+  pick: Pick = DocumentPicker.getDocumentAsync,
+  read: Read = (uri) => new File(uri).text()
+): Promise<SourcePlaylist | null> {
+  const result = await pick({ type: '*/*', copyToCacheDirectory: true, multiple: true });
+  if (result.canceled) return null;
+  const assets = result.assets ?? [];
+  if (!assets.length) return null;
+
+  const parsed: SourcePlaylist[] = [];
+  let firstError: unknown = null;
+  for (const asset of assets) {
+    try {
+      if (asset.size && asset.size > 5_000_000) {
+        throw appErrorWithMessage('invalid_playlist', 'This playlist file is too large. Use an export smaller than 5 MB.');
+      }
+      const contents = asset.file ? await asset.file.text() : await read(asset.uri);
+      parsed.push(parsePlaylistFile(asset.name, contents, { mimeType: asset.mimeType }));
+    } catch (error) {
+      firstError = firstError ?? error;
+    }
+  }
+  if (!parsed.length) {
+    if (firstError) throw firstError;
+    return null;
+  }
+
+  const seen = new Set<string>();
+  const tracks: SourcePlaylist['tracks'] = [];
+  let duplicateCount = 0;
+  let unavailableCount = 0;
+  for (const playlist of parsed) {
+    unavailableCount += playlist.unavailableCount;
+    duplicateCount += playlist.duplicateCount;
+    for (const track of playlist.tracks) {
+      const key = `${track.title.toLocaleLowerCase()}|${track.artists.join('|').toLocaleLowerCase()}|${(track.album ?? '').toLocaleLowerCase()}`;
+      if (seen.has(key)) {
+        duplicateCount++;
+        continue;
+      }
+      seen.add(key);
+      tracks.push({ ...track, position: tracks.length });
+    }
+  }
+  if (!tracks.length) {
+    if (firstError) throw firstError;
+    return parsed[0];
+  }
+
+  const name =
+    parsed.length === 1
+      ? parsed[0].name
+      : `Spotify export · ${parsed.length} files`;
+  return {
+    source: 'file',
+    sourcePlaylistId: parsed.map((playlist) => playlist.sourcePlaylistId).join('+'),
+    sourcePlaylistUrl: '',
+    name,
+    description: parsed.length === 1 ? parsed[0].description : `Merged from ${parsed.length} exported files`,
+    creator: parsed[0].creator,
+    tracks,
+    unavailableCount,
+    duplicateCount,
+    declaredTrackCount: tracks.length + duplicateCount,
+  };
+}

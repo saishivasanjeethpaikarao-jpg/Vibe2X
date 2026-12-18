@@ -160,7 +160,8 @@ describe('import gate', () => {
   it('names the missing setting when there is no client ID', () => {
     const gate = importGate(false, null);
     expect(gate.state).toBe('unconfigured');
-    expect(gate.detail).toContain('EXPO_PUBLIC_SPOTIFY_CLIENT_ID');
+    expect(gate.detail).toMatch(/client ID set in the build environment/);
+    expect(gate.detail).toMatch(/export route/);
     expect(gate.offerExportFallback).toBe(true);
   });
 

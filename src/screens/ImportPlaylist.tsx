@@ -24,7 +24,7 @@ import { AppError, messageFor } from '../core/errors';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { useLibrary } from '../hooks/useLibrary';
 import { playlistImportEngine } from '../features/playlistImport/runtime';
-import { pickPlaylistFile } from '../features/playlistImport/filePicker';
+import { pickPlaylistFiles } from '../features/playlistImport/filePicker';
 import { parsePlaylistFile, PlaylistColumnMappingRequired } from '../features/playlistImport/fileSource';
 import { flushWrite, STORAGE_KEYS } from '../core/storage';
 import {
@@ -51,7 +51,7 @@ function reviewLabel(match: SpotifyTrackMatch): string {
 }
 
 import { SpotifyLibraryCard } from '../components/import/SpotifyLibraryCard';
-const SPOTIFY_EXPORT_URL = 'https://www.tunemymusic.com/transfer/spotify-to-file';
+const SPOTIFY_EXPORT_URL = 'https://exportify.app/';
 const TUNEMYMUSIC_URL = 'https://www.tunemymusic.com/';
 
 export default function ImportPlaylistScreen() {
@@ -192,7 +192,7 @@ export default function ImportPlaylistScreen() {
     setColumnIssue(null);
     setPhase('picking');
     try {
-      const fetched = await pickPlaylistFile();
+      const fetched = await pickPlaylistFiles();
       if (controller.signal.aborted) return;
       if (!fetched) { setPhase('idle'); return; }
       await matchFile(fetched, controller);
@@ -620,21 +620,22 @@ export default function ImportPlaylistScreen() {
                       <Text style={styles.methodKind}>Sign in, or export a file</Text>
                     </View>
                   </View>
-                  <SpotifyLibraryCard />
-                  <Text style={styles.methodBody}>Or move one playlist across with an export file.</Text>
+                  <Text style={styles.methodBody}>Exportify is free, open source, and has no track cap. It exports your Liked Songs and every playlist, all in one go.</Text>
                   {playlistImportEngine.detect(sharedUrl)?.source === 'spotify' && (
-                    <Text style={styles.externalNote}>Spotify link received. Export that playlist first, then choose the downloaded file here.</Text>
+                    <Text style={styles.externalNote}>Spotify link received. Export that playlist from Exportify, then choose the file here.</Text>
                   )}
-                  <ImportStep number="1" title="Export" detail="Open TuneMyMusic and export your Spotify playlist to CSV or TXT." />
-                  <ImportStep number="2" title="Download" detail="Save the exported playlist file to your device." />
-                  <ImportStep number="3" title="Import" detail="Come back to Vibe2X and choose the downloaded file." />
-                  <Text style={styles.externalNote}>TuneMyMusic is an external service that can export your playlist. It is not affiliated with Vibe2X.</Text>
-                  <TouchableOpacity style={styles.externalButton} onPress={() => void openExternal(SPOTIFY_EXPORT_URL)} accessibilityRole="link" accessibilityLabel="Open Spotify export guide in browser">
-                    <Text style={styles.externalButtonText}>Open Spotify export guide</Text><ExternalLink size={18} color={COLORS.text.primary} />
+                  <ImportStep number="1" title="Export everything" detail="Open Exportify, sign in with Spotify (read-only), then press Export All. It downloads one ZIP with a CSV per playlist plus your Liked Songs." />
+                  <ImportStep number="2" title="Unzip on your phone" detail="Open the ZIP in Files and extract it, so every CSV sits in one folder." />
+                  <ImportStep number="3" title="Import all of it" detail="Come back here and select every CSV at once. They arrive as one import with one review, not one playlist at a time." />
+                  <Text style={styles.externalNote}>Exportify runs in your browser and keeps nothing. Since Spotify's 2026 rule change, playlists you do not own may not be readable there; copy one to your own account first if it is missing. Exportify is not affiliated with Vibe2X.</Text>
+                  <TouchableOpacity style={styles.externalButton} onPress={() => void openExternal(SPOTIFY_EXPORT_URL)} accessibilityRole="link" accessibilityLabel="Open Exportify in browser">
+                    <Text style={styles.externalButtonText}>Open Exportify</Text><ExternalLink size={18} color={COLORS.text.primary} />
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.fileButton} onPress={() => void chooseFile('spotify')} accessibilityRole="button" accessibilityLabel="Choose CSV or TXT file exported from Spotify">
-                    <FileText size={18} color={COLORS.background} /><Text style={styles.fileButtonText}>Choose CSV / TXT file</Text>
+                  <TouchableOpacity style={styles.fileButton} onPress={() => void chooseFile('spotify')} accessibilityRole="button" accessibilityLabel="Choose CSV or TXT files exported from Spotify">
+                    <FileText size={18} color={COLORS.background} /><Text style={styles.fileButtonText}>Choose CSV files (select all)</Text>
                   </TouchableOpacity>
+                  <Text style={[styles.methodKind, styles.signInDivider]}>Or connect Spotify directly</Text>
+                  <SpotifyLibraryCard />
                 </View>
 
                 <View style={[styles.methodCard, styles.otherCard]}>
@@ -869,6 +870,7 @@ const styles = StyleSheet.create({
   sourceLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginBottom: SIZES.md },
   sourceLinkText: { color: COLORS.text.secondary, fontFamily: FONTS.medium, fontSize: 14 },
   spotifyLogo: { width: 88, height: 24 },
+  signInDivider: { marginTop: SIZES.md, marginBottom: SIZES.sm },
   summaryList: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.hairline, marginBottom: SIZES.lg },
   summaryRow: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.hairline },
   summaryLabel: { color: COLORS.text.secondary, fontFamily: FONTS.regular, fontSize: 14 },

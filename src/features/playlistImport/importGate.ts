@@ -25,7 +25,7 @@ export function importGate(configured: boolean, account: SpotifyAccount | null):
       state: 'unconfigured',
       title: 'Spotify import is not set up in this build',
       detail:
-        'It needs a Spotify client ID set as EXPO_PUBLIC_SPOTIFY_CLIENT_ID when the app is built. The export file route below works without it.',
+        'It needs a Spotify client ID set in the build environment. Until then the export route above is the way in, and it needs nothing from us.',
       offerExportFallback: true,
     };
   }
