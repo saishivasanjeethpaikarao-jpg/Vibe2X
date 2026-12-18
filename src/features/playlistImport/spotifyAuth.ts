@@ -79,7 +79,7 @@ class SpotifyAuthServiceImpl {
       clientId: CLIENT_ID,
       redirectUri: REDIRECT_URI,
       responseType: AuthSession.ResponseType.Code,
-      scopes: ['playlist-read-private', 'playlist-read-collaborative'],
+      scopes: ['user-library-read', 'playlist-read-private', 'playlist-read-collaborative'],
       usePKCE: true,
     });
 

@@ -50,6 +50,7 @@ function reviewLabel(match: SpotifyTrackMatch): string {
   return 'Weak match · choose one';
 }
 
+import { SpotifyLibraryCard } from '../components/import/SpotifyLibraryCard';
 const SPOTIFY_EXPORT_URL = 'https://www.tunemymusic.com/transfer/spotify-to-file';
 const TUNEMYMUSIC_URL = 'https://www.tunemymusic.com/';
 
@@ -616,10 +617,11 @@ export default function ImportPlaylistScreen() {
                     <Image source={SPOTIFY_LOGO} style={styles.spotifyBrand} resizeMode="contain" />
                     <View style={styles.methodHeadingText}>
                       <Text style={styles.methodTitle}>Spotify</Text>
-                      <Text style={styles.methodKind}>Export → file → Vibe2X</Text>
+                      <Text style={styles.methodKind}>Sign in, or export a file</Text>
                     </View>
                   </View>
-                  <Text style={styles.methodBody}>Move your Spotify playlist into Vibe2X using a playlist export file.</Text>
+                  <SpotifyLibraryCard />
+                  <Text style={styles.methodBody}>Or move one playlist across with an export file.</Text>
                   {playlistImportEngine.detect(sharedUrl)?.source === 'spotify' && (
                     <Text style={styles.externalNote}>Spotify link received. Export that playlist first, then choose the downloaded file here.</Text>
                   )}
