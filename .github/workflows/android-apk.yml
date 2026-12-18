@@ -45,7 +45,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '11'
+          APK_VERSION_CODE: '12'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -251,10 +251,10 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 11 ]]; then
-              echo '### What changed in Build 11'
-              echo '- Playlist import accepts multiple CSV files. The Spotify card explains the export-and-import option; direct Spotify sign-in is not configured in this build.'
-              echo '- Includes the Home hero shelf, All / Songs / Playlists / Artists filters, and two-column Show all pages from Build 10.'
+            if [[ "$GITHUB_RUN_NUMBER" == 12 ]]; then
+              echo '### What changed in Build 12'
+              echo '- Playback ignores premature completion events that could advance the queue a few seconds into a track.'
+              echo '- Settings has a Playback section with Last playback problem. It shows Nothing recorded yet until the app records a problem.'
               echo
             fi
             echo '### Commit history'
