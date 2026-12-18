@@ -50,3 +50,48 @@ export function trackFromImportedFile(file: PickedAudioFile, storedUri: string, 
     duration: 0,
   };
 }
+
+const MIME_EXTENSION: Record<string, string> = {
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/flac': 'flac',
+  'audio/x-flac': 'flac', 'audio/ogg': 'ogg', 'audio/opus': 'opus',
+};
+
+/**
+ * The file name behind a URI handed to us by Android.
+ *
+ * A content provider often returns an opaque id with no extension at all
+ * (`content://media/external/audio/media/1234`), and those are real audio files
+ * we must not throw away. Returns null only when the name positively says this
+ * is something else.
+ */
+export function fileNameForUri(uri: string, mimeType?: string): string | null {
+  const withoutQuery = uri.split(/[?#]/)[0] ?? '';
+  const segment = decodeURIComponent(withoutQuery.split('/').pop() ?? '').trim();
+  const hasExtension = /\.[^./\\]+$/.test(segment);
+  if (segment && hasExtension) {
+    return isAudioFile(segment, mimeType) ? segment : null;
+  }
+  if (mimeType?.startsWith('audio/')) {
+    const extension = MIME_EXTENSION[mimeType] ?? 'audio';
+    return segment ? `${segment}.${extension}` : `opened-audio.${extension}`;
+  }
+  // No usable name and no type: the manifest only routes audio to us, so keep
+  // it under a stable name derived from the URI rather than dropping it.
+  let hash = 0;
+  for (let index = 0; index < uri.length; index += 1) hash = (hash * 31 + uri.charCodeAt(index)) | 0;
+  return `opened-audio-${(hash >>> 0).toString(36)}`;
+}
+
+/** Never overwrite an earlier import: the second file with a name gets a suffix. */
+export function uniqueFileName(name: string, taken: (candidate: string) => boolean): string {
+  if (!taken(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let copy = 2; copy < 1_000; copy += 1) {
+    const candidate = `${base} (${copy})${extension}`;
+    if (!taken(candidate)) return candidate;
+  }
+  return `${base} (${Date.now()})${extension}`;
+}

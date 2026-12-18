@@ -28,7 +28,7 @@ vi.mock('../../../services/LibraryService', () => ({
 }));
 
 const { importAudioFiles } = await import('../importer');
-const { importedTrackId, isAudioFile, titleFromFileName, trackFromImportedFile } = await import('../importFiles');
+const { importedTrackId, isAudioFile, titleFromFileName, trackFromImportedFile, fileNameForUri, uniqueFileName } = await import('../importFiles');
 
 describe('device file import', () => {
   it('turns a file name into a clean title without inventing an artist', () => {
@@ -85,5 +85,33 @@ describe('device file import', () => {
     expect(outcome).toMatchObject({ imported: [], skipped: 0, cancelled: true });
     expect(copy).not.toHaveBeenCalled();
     expect(addImportedTracks).not.toHaveBeenCalled();
+  });
+});
+
+describe('a file handed to us by Android', () => {
+  it('keeps a named audio file and rejects a named non-audio one', () => {
+    expect(fileNameForUri('content://media/external/audio/media/42/Clair%20de%20lune.mp3')).toBe('Clair de lune.mp3');
+    expect(fileNameForUri('file:///storage/emulated/0/Music/song.m4a')).toBe('song.m4a');
+    expect(fileNameForUri('content://media/external/images/media/7/photo.jpg')).toBeNull();
+    // Scheme filtering is the caller's job; this only reads the name.
+    expect(fileNameForUri('https://example.com/song.mp3')).toBe('song.mp3');
+  });
+
+  it('keeps an opaque content id and names it from the provider type', () => {
+    // A real picker result: no file name in the URI at all.
+    expect(fileNameForUri('content://media/external/audio/media/1234', 'audio/mpeg')).toBe('1234.mp3');
+    expect(fileNameForUri('content://media/external/audio/media/1234', 'audio/mp4')).toBe('1234.m4a');
+    // Even with no type, an audio intent still gets a stable name.
+    expect(fileNameForUri('content://media/external/audio/media/1234')).toMatch(/^opened-audio-[a-z0-9]+$/);
+  });
+
+  it('never lets a second file with the same name replace the first', () => {
+    const taken = new Set(['track.mp3']);
+    expect(uniqueFileName('track.mp3', (candidate) => taken.has(candidate))).toBe('track (2).mp3');
+    taken.add('track (2).mp3');
+    expect(uniqueFileName('track.mp3', (candidate) => taken.has(candidate))).toBe('track (3).mp3');
+    expect(uniqueFileName('fresh.mp3', (candidate) => taken.has(candidate))).toBe('fresh.mp3');
+    // A file with no extension still gets a readable suffix.
+    expect(uniqueFileName('opened-audio-abc', (candidate) => candidate === 'opened-audio-abc')).toBe('opened-audio-abc (2)');
   });
 });
