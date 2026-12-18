@@ -462,10 +462,12 @@ const styles = StyleSheet.create({
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
   repeatRow: { gap: SIZES.sm, paddingRight: SIZES.lg },
-  repeatTile: { width: 104 },
-  repeatTileContent: { width: 104 },
-  repeatArt: { width: 104, height: 104, borderRadius: SIZES.radius.md },
-  repeatTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 13, marginTop: SIZES.xs },
+  repeatTile: { width: 118 },
+  repeatTileContent: { width: 118 },
+  repeatArt: { width: 118, height: 118, borderRadius: SIZES.radius.md },
+  // Wide enough for one long title word (Samajavaragamana) at this size, so a
+  // song name never breaks mid-word.
+  repeatTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 16, marginTop: SIZES.xs },
   repeatPlays: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 11, marginTop: 2 },
   repeatEmpty: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
   pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm },
