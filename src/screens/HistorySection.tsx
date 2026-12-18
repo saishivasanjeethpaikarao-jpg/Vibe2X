@@ -5,7 +5,6 @@ import { ChevronLeft, Play } from 'lucide-react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MusicArtwork } from '../components/common/MusicArtwork';
 import { MiniPlayer } from '../components/player/MiniPlayer';
-import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { StatusBarScrim } from '../components/common/StatusBarScrim';
 import { THEME, SIZES, TYPE, FONTS } from '../constants/theme';
 import { Track } from '../core/types';
@@ -29,7 +28,9 @@ import {
 export default function HistorySectionScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { contentBottom } = usePlayerClearance();
+  // This is a stack screen, not a tab screen, so the clearance hook does not
+  // apply; the mini player plus the safe area is the whole clearance here.
+  const contentBottom = insets.bottom + 72 + SIZES.xl;
   const route = useRoute<RouteProp<{ HistorySection: { section: HistorySectionId } }, 'HistorySection'>>();
   const section = route.params?.section ?? 'tracks';
   const { history } = useLibrary();

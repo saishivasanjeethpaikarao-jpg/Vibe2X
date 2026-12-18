@@ -2,7 +2,10 @@
   "expo": {
     "name": "Vibe2X",
     "slug": "vibe2x",
-    "platforms": ["android", "ios"],
+    "platforms": [
+      "android",
+      "ios"
+    ],
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": [
@@ -53,6 +56,7 @@
       "./plugins/withCoreLibraryDesugaring",
       "./plugins/withAndroidAbis",
       "./plugins/withReleaseSigning",
+      "./plugins/withMusicApp",
       "expo-sqlite",
       "expo-sharing",
       [

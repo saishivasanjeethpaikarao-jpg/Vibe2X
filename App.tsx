@@ -12,10 +12,29 @@ import { LaunchExperience } from './src/components/liquid/LaunchExperience';
 import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
 import { UpdateGate } from './src/components/update/UpdateGate';
+import * as Linking from 'expo-linking';
+import { openAudioUri } from './src/features/localImport/openAudioUri';
 
 function AppShell() {
   const { isLoaded } = useLibrary();
   const { isReady: isPlayerReady } = usePlayer();
+  const { playTrack } = usePlayer();
+
+  // Android hands us an audio file as a VIEW intent. Play it instead of
+  // opening to Home and ignoring it.
+  useEffect(() => {
+    const handle = (url: string | null) => {
+      if (!url) return;
+      void openAudioUri(url)
+        .then((track) => {
+          if (track) playTrack(track, { tracks: [track], label: 'Opened file' });
+        })
+        .catch(() => undefined);
+    };
+    void Linking.getInitialURL().then(handle).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', (event) => handle(event.url));
+    return () => subscription.remove();
+  }, [playTrack]);
 
   return (
     <View style={styles.webWrapper}>
