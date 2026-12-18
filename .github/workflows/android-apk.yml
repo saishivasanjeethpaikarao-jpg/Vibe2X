@@ -42,6 +42,17 @@ jobs:
       - name: Install dependencies and verify the native patch
         run: npm ci
 
+      - name: Set the APK version code
+        env:
+          APK_VERSION_CODE: '3'
+        run: |
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const config = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            config.expo.android.versionCode = Number(process.env.APK_VERSION_CODE);
+            fs.writeFileSync("app.json", JSON.stringify(config, null, 2) + "\n");
+          '
+
       - name: Generate clean Android project
         run: npx expo prebuild --platform android --clean --no-install
 
@@ -155,6 +166,31 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: vibe2x-apk-${{ github.run_number }}
+      - name: Verify patched native transport in the downloaded APK
+        shell: bash
+        env:
+          APK: ${{ needs.apk.outputs.asset }}
+        run: |
+          set -euo pipefail
+          dex_list="$RUNNER_TEMP/vibe2x-dex-list.txt"
+          dex_strings="$RUNNER_TEMP/vibe2x-dex-strings.txt"
+          unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' > "$dex_list"
+          while IFS= read -r dex; do
+            printf 'Checking %s\n' "$dex"
+            unzip -p "$APK" "$dex" | LC_ALL=C strings -a
+          done < "$dex_list" > "$dex_strings"
+          {
+            echo '### Native transport strings from the downloaded APK'
+            grep -xF 'Vibe2XTransport' "$dex_strings" | sort -u
+            grep -xF 'expo.modules.audio.action.NEXT' "$dex_strings" | sort -u
+            grep -xF 'expo.modules.audio.action.PREVIOUS' "$dex_strings" | sort -u
+            if grep -xE 'Seek Backward|Seek Forward' "$dex_strings"; then
+              echo 'Stock expo-audio seek labels found. Refusing to publish.' >&2
+              exit 1
+            fi
+            echo 'Stock labels Seek Backward and Seek Forward: absent'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
