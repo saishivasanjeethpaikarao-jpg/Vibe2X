@@ -283,21 +283,11 @@ export default function SearchScreen() {
                 )}
                 <Text style={styles.sectionTitle} accessibilityRole="header">Languages</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
-                  {languageChoices.map((name) => (
+                  {languageChoices.filter((name) => languageArtwork.get(name.toLowerCase())).map((name) => (
                     <TouchableOpacity key={name} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
                       accessibilityLabel={`Search ${name} songs`} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }}>
                       <MusicArtwork uri={languageArtwork.get(name.toLowerCase())} style={styles.languageArt} iconSize={22} label={name} />
                       <Text style={styles.languageName} numberOfLines={1}>{name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-                <Text style={styles.sectionTitle} accessibilityRole="header">Browse music</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
-                  {BROWSE_CATEGORIES.map((category) => (
-                    <TouchableOpacity key={category.id} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
-                      accessibilityLabel={`Browse ${category.name}`} onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}>
-                      <MusicArtwork uri={categoryArtwork[category.id]} style={styles.languageArt} iconSize={22} label={category.name} />
-                      <Text style={styles.languageName} numberOfLines={2}>{category.name}</Text>
                     </TouchableOpacity>
                   ))}
                 </ScrollView>

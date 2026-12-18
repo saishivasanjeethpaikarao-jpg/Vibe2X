@@ -34,6 +34,7 @@ import { greetingForHour } from '../core/greeting';
 import { listeningStats, onRepeatTracks } from '../features/insights/listeningStats';
 import { logicalSongKey } from '../core/logicalSong';
 import { buildSuggestions } from '../features/insights/suggestions';
+import { shelfCards, shelfPlan } from '../features/home/shelves';
 
 const LOGO = require('../../assets/icon.png');
 
@@ -102,21 +103,31 @@ export default function HomeScreen() {
   );
   // An artist row puts the artist above the cards, not in them: a round avatar,
   // the name, then what that artist's listening looks like.
-  const artistShelves = useMemo(() => {
-    return stats.topArtists.slice(0, 2).map((artist) => {
-      const seen = new Set<string>();
-      const tracks: Track[] = [];
-      for (const entry of history) {
-        if (entry.track.artist?.name?.trim() !== artist.name) continue;
-        // One song is one card, however many uploads of it are in the log.
-        const key = logicalSongKey(entry.track);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        tracks.push(entry.track);
+  // Shelves come from the catalogue, seeded by what he listens to, so Home is
+  // not just the same handful of songs repeated under different headings.
+  const [catalogueShelves, setCatalogueShelves] = useState<{ id: string; title: string; cards: Track[] }[]>([]);
+  const ownedKeys = useMemo(
+    () => new Set([...history.map((entry) => logicalSongKey(entry.track)), ...liked.map((track) => logicalSongKey(track))]),
+    [history, liked],
+  );
+  useEffect(() => {
+    let cancelled = false;
+    const plan = shelfPlan({
+      languages: settings.musicPreferences.languages.filter((name) => name.trim().toLowerCase() !== 'other'),
+      artists: stats.topArtists.map((artist) => artist.name),
+    });
+    void Promise.all(plan.map(async (entry) => {
+      try {
+        const results = await MusicService.search(entry.query, { limit: 20 });
+        return { id: entry.id, title: entry.title, cards: shelfCards(results.tracks, { excludeKeys: ownedKeys }) };
+      } catch {
+        return { id: entry.id, title: entry.title, cards: [] as Track[] };
       }
-      return { name: artist.name, artworkUri: artist.artworkUri, tracks };
-    }).filter((shelf) => shelf.tracks.length > 0);
-  }, [stats, history]);
+    })).then((shelves) => {
+      if (!cancelled) setCatalogueShelves(shelves.filter((shelf) => shelf.cards.length > 0));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settings.musicPreferences.languages, stats, ownedKeys]);
 
   // A language is shown with the cover of the song played most in it, never a glyph.
   const languageTiles = useMemo(() => {
@@ -243,40 +254,6 @@ export default function HomeScreen() {
           <Text style={[styles.searchText, body()]}>Songs, artists, albums, playlists</Text>
         </PressableScale>
 
-        <Text accessibilityRole="header" style={[styles.homeHeading, display()]}>{featured ? (currentTrack && isPlaying ? 'In rotation' : currentTrack || hasRecents ? 'Pick up where you left off' : 'Start listening') : 'Start listening'}</Text>
-        {featured ? (
-          <View style={styles.feature}>
-            <View style={styles.featureFrame}>
-              <MusicArtwork uri={featured.albumImageUrl} style={styles.featureArt} iconSize={54} label={featured.title} />
-              <View style={styles.featureMark}><TrackMark trackId={featured.id} /></View>
-            </View>
-            <View style={styles.featureCopy}>
-              <View style={styles.featureWords}>
-                <Text numberOfLines={2} style={[styles.featureTitle, display(featured.title)]}>{featured.title}</Text>
-                <Text numberOfLines={1} style={[styles.featureArtist, body(featured.artist.name)]}>{featured.artist.name}</Text>
-              </View>
-              <View style={styles.featureActions}>
-              <PressableScale contentStyle={styles.featureMore} onPress={() => setAddingTrack(featured)} accessibilityRole="button"
-                accessibilityLabel={`More options for ${featured.title}`}><MoreHorizontal size={22} color={THEME.text.secondary} /></PressableScale>
-              <PressableScale contentStyle={styles.featurePlay} onPress={selectFeatured} accessibilityRole="button"
-                accessibilityLabel={currentTrack?.id === featured.id && isPlaying ? 'Pause current track' : `Play ${featured.title}`}>
-                {currentTrack?.id === featured.id && isPlaying ? <Pause size={22} color={THEME.text.inverse} fill={THEME.text.inverse} /> :
-                  <Play size={22} color={THEME.text.inverse} fill={THEME.text.inverse} />}
-              </PressableScale>
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.startCard}>
-            <VibeIcon color={THEME.accent.ionLight} size={26} />
-            <Text style={[styles.startTitle, display()]}>Find a song you love.</Text>
-            <Text style={[styles.startCaption, body()]} accessibilityLiveRegion="polite">{starterState === 'error' ? 'Online picks are unavailable. You can still open your local music.' :
-              starterState === 'loading' ? 'Looking for music. You can search or open your own files now.' :
-              'Search for music, import a playlist, or play files already on your device.'}</Text>
-            <PressableScale contentStyle={styles.startAction} onPress={openSearch} accessibilityRole="button"><Search size={17} color={THEME.text.inverse} />
-              <Text style={styles.startActionText}>Find music</Text><ArrowUpRight size={17} color={THEME.text.inverse} /></PressableScale>
-          </View>
-        )}
         {onRepeat.entries.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="On repeat" actionLabel="Open History"
@@ -292,21 +269,15 @@ export default function HomeScreen() {
           </>
         )}
 
-        {artistShelves.map((shelf) => (
-          <View key={shelf.name}>
-            <View style={styles.artistHead}>
-              <MusicArtwork uri={shelf.artworkUri} style={styles.artistHeadArt} iconSize={20} label={shelf.name} />
-              <View style={styles.artistHeadCopy}>
-                <Text style={styles.artistHeadTitle} numberOfLines={1}>More like {shelf.name}</Text>
-                <Text style={styles.artistHeadSub} numberOfLines={1}>From what you play</Text>
-              </View>
-            </View>
+        {catalogueShelves.map((shelf) => (
+          <View key={shelf.id}>
+            <SectionHeader titleStyle={display()} title={shelf.title} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
-              {shelf.tracks.map((track) => (
+              {shelf.cards.map((track) => (
                 <ShelfCard key={track.id} uri={track.albumImageUrl} label={track.title} kind="Song"
                   title={track.title} subtitle={track.artist.name}
                   accessibilityLabel={`Play ${track.title} by ${track.artist.name}`}
-                  onPress={() => playTrack(track, { tracks: shelf.tracks, label: `More like ${shelf.name}` })} />
+                  onPress={() => playTrack(track, { tracks: shelf.cards, label: shelf.title })} />
               ))}
             </ScrollView>
           </View>
@@ -371,6 +342,12 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
           </>
+        )}
+
+        {catalogueShelves.length === 0 && starterState === 'error' && (
+          <Text style={styles.catalogNotice} accessibilityLiveRegion="polite">
+            Online shelves are unavailable right now. Your own music below still plays.
+          </Text>
         )}
 
         <View style={styles.quickLinks}>
@@ -519,6 +496,7 @@ const styles = StyleSheet.create({
   pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
+  catalogNotice: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, paddingHorizontal: SIZES.md, paddingTop: SIZES.md },
   shelfRow: { gap: SIZES.sm + 4, paddingRight: SIZES.xl },
   shelfCard: { width: 148 },
   shelfCardContent: { width: 148 },
