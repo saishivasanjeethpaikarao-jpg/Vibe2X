@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { SectionList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, SectionList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { COLORS, SIZES, FONTS } from '../constants/theme';
@@ -7,7 +7,7 @@ import { TrackRow } from '../components/lists/TrackRow';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { MiniPlayer } from '../components/player/MiniPlayer';
 import { StatusBarScrim } from '../components/common/StatusBarScrim';
-import { GlassCard } from '../components/common/GlassCard';
+import { ListeningInsights } from '../components/insights/ListeningInsights';
 import { Track } from '../core/types';
 import { groupListeningHistory, ListeningHistoryRow } from '../core/listeningHistory';
 import { usePlayer } from '../hooks/usePlayer';
@@ -61,9 +61,38 @@ export default function HistoryScreen() {
   const { tabBarHeight, contentBottom } = usePlayerClearance();
   const navigation = useNavigation();
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
-  const { history, clearHistory } = useLibrary();
+  const { history, clearHistory, liked, playlists, settings } = useLibrary();
 
   const grouped = useMemo(() => groupListeningHistory(history), [history]);
+
+  /** Everything playable, so suggestions can draw on imports and playlists too. */
+  const library = useMemo(() => {
+    const byId = new Map<string, Track>();
+    for (const track of liked) byId.set(track.id, track);
+    for (const playlist of playlists) for (const track of playlist.tracks) byId.set(track.id, track);
+    return [...byId.values()];
+  }, [liked, playlists]);
+
+  const playFromHistory = useCallback(
+    (track: Track, list: Track[]) => playTrack(track, { tracks: list, label: 'History' }),
+    [playTrack],
+  );
+  const playFromSuggestions = useCallback(
+    (track: Track, list: Track[]) => playTrack(track, { tracks: list, label: 'For you' }),
+    [playTrack],
+  );
+
+  const insights = (
+    <ListeningInsights
+      history={history}
+      library={library}
+      liked={liked}
+      preferences={settings.musicPreferences}
+      currentTrack={currentTrack}
+      onPlayTrack={playFromHistory}
+      onPlaySuggestions={playFromSuggestions}
+    />
+  );
   const sections = useMemo(() => groupByDay(grouped), [grouped]);
 
   /** Playing from history queues the rest of the log behind it. */
@@ -114,14 +143,12 @@ export default function HistoryScreen() {
       </View>
 
       {grouped.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          <GlassCard intensity={20} style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No listening history yet.</Text>
-            <Text style={styles.emptyHint}>
-              Play something and it will show up here.
-            </Text>
-          </GlassCard>
-        </View>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: contentBottom }}
+          showsVerticalScrollIndicator={false}
+        >
+          {insights}
+        </ScrollView>
       ) : (
         <SectionList
           sections={sections}
@@ -131,6 +158,7 @@ export default function HistoryScreen() {
           contentContainerStyle={{ paddingBottom: contentBottom }}
           showsVerticalScrollIndicator={false}
           stickySectionHeadersEnabled={false}
+          ListHeaderComponent={insights}
           initialNumToRender={12}
           windowSize={9}
           removeClippedSubviews

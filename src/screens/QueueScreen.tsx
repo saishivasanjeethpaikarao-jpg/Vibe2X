@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -7,7 +8,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronDown, Music, Search, ListPlus, Sparkles, GripVertical, MoreVertical } from 'lucide-react-native';
+import { ChevronDown, Music, Search, ListPlus, Sparkles, GripVertical, MoreVertical, Pause, Play, Plus, SkipForward } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME } from '../constants/theme';
 import { Track } from '../core/types';
 import { usePlayer } from '../hooks/usePlayer';
@@ -19,6 +20,7 @@ import { TrackMark } from '../components/brand/TrackMark';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
+import { buildSuggestions } from '../features/insights/suggestions';
 import { upcomingDropTarget, QueueDragItem } from './queueDrag';
 
 type QueueItem = QueueDragItem;
@@ -26,19 +28,23 @@ type QueueItem = QueueDragItem;
 export default function QueueScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { createPlaylist, settings } = useLibrary();
+  const { createPlaylist, settings, liked, playlists, history } = useLibrary();
   const { show } = useSnackbar();
   const [selectedUpcoming, setSelectedUpcoming] = useState<Track | null>(null);
   const [dragging, setDragging] = useState(false);
   const frozenDragData = useRef<QueueItem[] | null>(null);
   const {
     currentTrack,
+    isPlaying,
+    togglePlayPause,
+    next,
     upcomingEntries,
     queueContext,
     jumpTo,
     removeUpcoming,
     playNext,
     clearQueue,
+    addToQueue,
     moveUpcoming,
     isPreparingAuto,
     pendingTrack,
@@ -56,6 +62,32 @@ export default function QueueScreen() {
     }));
   }, [upcomingEntries, queueContext]);
   const visibleQueueData = dragging ? frozenDragData.current ?? queueData : queueData;
+
+  /** Picks that follow from listening history, offered when the queue runs short. */
+  const library = useMemo(() => {
+    const byId = new Map<string, Track>();
+    for (const track of liked) byId.set(track.id, track);
+    for (const playlist of playlists) for (const track of playlist.tracks) byId.set(track.id, track);
+    return [...byId.values()];
+  }, [liked, playlists]);
+
+  const queuedIds = useMemo(
+    () => new Set([...(currentTrack ? [currentTrack.id] : []), ...upcomingEntries.map((entry) => entry.track.id)]),
+    [currentTrack, upcomingEntries],
+  );
+
+  const suggestions = useMemo(
+    () => buildSuggestions({
+      library,
+      history,
+      liked,
+      preferences: settings.musicPreferences,
+      current: currentTrack,
+      excludeIds: queuedIds,
+      limit: 4,
+    }),
+    [library, history, liked, settings.musicPreferences, currentTrack, queuedIds],
+  );
   const manualCount = upcomingEntries.filter((entry) => entry.origin === 'manual').length;
   const autoCount = upcomingEntries.filter((entry) => entry.origin === 'smartContinue').length;
 
@@ -152,6 +184,33 @@ export default function QueueScreen() {
     );
   };
 
+  const suggestionsFooter = suggestions.suggestions.length > 0 && upcomingEntries.length < 3 ? (
+    <View style={styles.suggestWrap}>
+      <View style={styles.suggestHeaderRow}>
+        <Sparkles size={14} color={COLORS.accent.violet} />
+        <Text style={styles.suggestTitle}>Keep it going</Text>
+      </View>
+      <Text style={styles.suggestBasis}>{suggestions.basis}</Text>
+      {suggestions.suggestions.map((suggestion) => (
+        <View key={suggestion.track.id} style={styles.suggestRow}>
+          <Image source={{ uri: suggestion.track.albumImageUrl }} style={styles.suggestArt} />
+          <View style={styles.suggestCopy}>
+            <Text style={styles.suggestTrack} numberOfLines={1}>{suggestion.track.title}</Text>
+            <Text style={styles.suggestReason} numberOfLines={1}>{suggestion.reason}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.suggestAdd}
+            onPress={() => { addToQueue(suggestion.track); show(`Added ${suggestion.track.title}`); }}
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${suggestion.track.title} to queue`}
+          >
+            <Plus size={18} color={COLORS.text.primary} />
+          </TouchableOpacity>
+        </View>
+      ))}
+    </View>
+  ) : null;
+
   return (
     <View style={styles.container}>
       <TouchableOpacity
@@ -211,6 +270,12 @@ export default function QueueScreen() {
           )}
         </View>
 
+        <Text style={styles.countsText}>
+          {upcomingEntries.length === 0
+            ? 'Nothing queued'
+            : `${upcomingEntries.length} up next${manualCount > 0 ? ` · ${manualCount} from you` : ''}${autoCount > 0 ? ` · ${autoCount} from Smart Continue` : ''}`}
+        </Text>
+
         {/* Now Playing */}
         {currentTrack && (
           <View style={styles.nowPlayingCard}>
@@ -227,6 +292,26 @@ export default function QueueScreen() {
                 <Text style={styles.nowPlayingArtist} numberOfLines={1}>
                   {currentTrack.artist.name}
                 </Text>
+              </View>
+              <View style={styles.heroControls}>
+                <TouchableOpacity
+                  style={styles.heroButton}
+                  onPress={togglePlayPause}
+                  accessibilityRole="button"
+                  accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying
+                    ? <Pause size={20} color={THEME.text.inverse} fill={THEME.text.inverse} />
+                    : <Play size={20} color={THEME.text.inverse} fill={THEME.text.inverse} />}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.heroGhost}
+                  onPress={next}
+                  accessibilityRole="button"
+                  accessibilityLabel="Next track"
+                >
+                  <SkipForward size={20} color={COLORS.text.primary} />
+                </TouchableOpacity>
               </View>
             </View>
           </View>
@@ -246,6 +331,7 @@ export default function QueueScreen() {
         )}
 
         {upcomingEntries.length === 0 ? (
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + SIZES.xxl }}>
           <View style={styles.emptyState}>
             <Music color={COLORS.text.muted} size={48} />
             <Text style={styles.emptyTitle}>{isPreparingAuto ? 'Finding what plays next' : 'Your queue is empty'}</Text>
@@ -268,6 +354,8 @@ export default function QueueScreen() {
               <Text style={styles.emptyButtonText}>Search</Text>
             </TouchableOpacity>
           </View>
+          {suggestionsFooter}
+          </ScrollView>
         ) : (
           <DraggableFlatList
             data={visibleQueueData ?? queueData}
@@ -277,6 +365,7 @@ export default function QueueScreen() {
             // wrapper, the inner flex:1 list can measure to zero in this sheet.
             containerStyle={styles.list}
             style={styles.list}
+            ListFooterComponent={suggestionsFooter}
             contentContainerStyle={{ paddingBottom: insets.bottom + SIZES.xxl }}
             showsVerticalScrollIndicator={false}
             activationDistance={12}
@@ -321,6 +410,39 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.border.glass,
     overflow: 'hidden',
+  },
+  countsText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.text.secondary,
+    paddingBottom: SIZES.sm,
+  },
+  heroControls: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm },
+  heroButton: {
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: THEME.accent.action,
+  },
+  heroGhost: {
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
+  },
+  suggestWrap: {
+    marginTop: SIZES.lg,
+    paddingTop: SIZES.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.border.glass,
+  },
+  suggestHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  suggestTitle: { fontFamily: FONTS.medium, fontSize: 13, letterSpacing: 1, color: COLORS.text.secondary },
+  suggestBasis: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.muted, marginTop: 4, marginBottom: SIZES.sm },
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingVertical: 8 },
+  suggestArt: { width: 40, height: 40, borderRadius: 8, backgroundColor: THEME.surface.raised },
+  suggestCopy: { flex: 1, minWidth: 0 },
+  suggestTrack: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
+  suggestReason: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.secondary },
+  suggestAdd: {
+    width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
   },
   sheetHandle: {
     width: 38,

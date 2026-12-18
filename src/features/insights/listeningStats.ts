@@ -1,0 +1,140 @@
+import { Track } from '../../core/types';
+
+/**
+ * What the app can honestly say about how someone listens.
+ *
+ * Everything here is derived from the persisted listen log, never from the
+ * current queue or from what happens to be loaded in the player. A small
+ * library therefore produces small, true numbers rather than confident ones,
+ * and `hasEnoughData` lets the UI say so instead of drawing empty charts.
+ */
+
+export type ListenEntry = { track: Track; playedAt: number };
+
+export type Counted = { name: string; plays: number };
+
+export type ListeningStats = {
+  /** Plays inside the window, and the window itself, so the UI can label it. */
+  windowDays: number;
+  windowPlays: number;
+  totalPlays: number;
+  daysListened: number;
+  currentStreak: number;
+  bestStreak: number;
+  topArtists: Counted[];
+  topAlbums: Counted[];
+  topLanguages: Counted[];
+  topTracks: { track: Track; plays: number }[];
+  /** False until there is enough to be worth showing. */
+  hasEnoughData: boolean;
+};
+
+export const STATS_WINDOW_DAYS = 30;
+const MIN_PLAYS = 5;
+const MIN_DAYS = 2;
+
+/** Local calendar day key. Listening at 11pm and 1am is two days, as it should be. */
+export function dayKey(ms: number): string {
+  const date = new Date(ms);
+  const month = `${date.getMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getDate()}`.padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function shiftDays(ms: number, days: number): number {
+  const date = new Date(ms);
+  date.setDate(date.getDate() + days);
+  return date.getTime();
+}
+
+/**
+ * Consecutive days ending today. A day with no listening yet does not break the
+ * streak until it is over, which is how every listening app behaves and stops
+ * the count from flickering to zero each morning.
+ */
+export function currentStreakFromDays(days: ReadonlySet<string>, now: number): number {
+  let cursor = now;
+  if (!days.has(dayKey(cursor))) {
+    cursor = shiftDays(cursor, -1);
+    if (!days.has(dayKey(cursor))) return 0;
+  }
+  let streak = 0;
+  while (days.has(dayKey(cursor))) {
+    streak += 1;
+    cursor = shiftDays(cursor, -1);
+  }
+  return streak;
+}
+
+export function bestStreakFromDays(days: readonly string[]): number {
+  const sorted = [...days].sort();
+  let best = 0;
+  let run = 0;
+  let previous: string | null = null;
+  for (const day of sorted) {
+    if (previous === null) run = 1;
+    else {
+      const previousMs = new Date(`${previous}T00:00:00`).getTime();
+      run = dayKey(shiftDays(previousMs, 1)) === day ? run + 1 : 1;
+    }
+    best = Math.max(best, run);
+    previous = day;
+  }
+  return best;
+}
+
+function bump(map: Map<string, number>, key: string, by = 1): void {
+  if (!key) return;
+  map.set(key, (map.get(key) ?? 0) + by);
+}
+
+function topCounted(map: Map<string, number>, limit: number): Counted[] {
+  return [...map.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([name, plays]) => ({ name, plays }));
+}
+
+export function listeningStats(
+  history: readonly ListenEntry[],
+  now: number = Date.now(),
+  windowDays: number = STATS_WINDOW_DAYS,
+): ListeningStats {
+  const windowStart = now - windowDays * 24 * 60 * 60 * 1000;
+  const inWindow = history.filter((entry) => entry.playedAt >= windowStart && entry.playedAt <= now);
+  const days = new Set(inWindow.map((entry) => dayKey(entry.playedAt)));
+
+  const artists = new Map<string, number>();
+  const albums = new Map<string, number>();
+  const languages = new Map<string, number>();
+  const tracks = new Map<string, { track: Track; plays: number }>();
+
+  for (const entry of inWindow) {
+    bump(artists, entry.track.artist?.name?.trim() ?? '');
+    bump(albums, entry.track.album?.trim() ?? '');
+    bump(languages, entry.track.language?.trim() ?? '');
+    const existing = tracks.get(entry.track.id);
+    if (existing) existing.plays += 1;
+    else tracks.set(entry.track.id, { track: entry.track, plays: 1 });
+  }
+
+  const topTracks = [...tracks.values()]
+    .sort((a, b) => b.plays - a.plays || a.track.title.localeCompare(b.track.title))
+    .slice(0, 5);
+
+  const daysListened = days.size;
+
+  return {
+    windowDays,
+    windowPlays: inWindow.length,
+    totalPlays: history.length,
+    daysListened,
+    currentStreak: currentStreakFromDays(days, now),
+    bestStreak: bestStreakFromDays([...days]),
+    topArtists: topCounted(artists, 5),
+    topAlbums: topCounted(albums, 4),
+    topLanguages: topCounted(languages, 4),
+    topTracks,
+    hasEnoughData: inWindow.length >= MIN_PLAYS && daysListened >= MIN_DAYS,
+  };
+}
