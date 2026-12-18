@@ -8,6 +8,7 @@ import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { MiniPlayer } from '../components/player/MiniPlayer';
 import { StatusBarScrim } from '../components/common/StatusBarScrim';
 import { ListeningInsights } from '../components/insights/ListeningInsights';
+import { TopFade } from '../components/common/TopFade';
 import { Track } from '../core/types';
 import { formatWhen } from '../core/dateFormat';
 import { groupListeningHistory, ListeningHistoryRow } from '../core/listeningHistory';
@@ -143,6 +144,7 @@ export default function HistoryScreen() {
         )}
       </View>
 
+      <View style={styles.listArea}>
       {grouped.length === 0 ? (
         <ScrollView
           contentContainerStyle={{ paddingBottom: contentBottom }}
@@ -165,6 +167,8 @@ export default function HistoryScreen() {
           removeClippedSubviews
         />
       )}
+      <TopFade />
+      </View>
 
       <StatusBarScrim />
 
@@ -195,7 +199,11 @@ const styles = StyleSheet.create({
     // Leave room for the floating settings button pinned top-right.
     paddingRight: SIZES.xxl + SIZES.lg,
     paddingBottom: SIZES.md,
+    // Opaque and above the list: nothing scrolling can ever show through it.
+    backgroundColor: COLORS.background,
+    zIndex: 2,
   },
+  listArea: { flex: 1 },
   title: {
     fontFamily: FONTS.bold,
     fontSize: 32,
