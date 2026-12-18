@@ -52,3 +52,35 @@ export function shelfCards(
   }
   return cards.length >= minimum ? cards : [];
 }
+
+/**
+ * Which kind of thing a shelf holds. Home varies its rhythm by family: songs
+ * stay compact rows, an artist shelf keeps its round avatar, and the top
+ * catalogue shelf becomes the two-up hero. The chip row filters on the same
+ * value, so a chip can never promise a shape the page does not have.
+ */
+export type ShelfFamily = 'song' | 'artist' | 'playlist' | 'language';
+
+export type ShelfFilter = 'all' | 'songs' | 'playlists' | 'artists';
+
+export const SHELF_FILTERS: { id: ShelfFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'songs', label: 'Songs' },
+  { id: 'playlists', label: 'Playlists' },
+  { id: 'artists', label: 'Artists' },
+];
+
+export function familyOfShelfId(id: string): ShelfFamily {
+  if (id.startsWith('artist:')) return 'artist';
+  if (id.startsWith('playlist:') || id.startsWith('pinned:')) return 'playlist';
+  if (id.startsWith('language:')) return 'language';
+  return 'song';
+}
+
+/** Language tiles are songs to play, so they travel with the Songs chip. */
+export function shelfVisible(family: ShelfFamily, filter: ShelfFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'songs') return family === 'song' || family === 'language';
+  if (filter === 'playlists') return family === 'playlist';
+  return family === 'artist';
+}

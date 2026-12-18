@@ -34,23 +34,36 @@ import { greetingForHour } from '../core/greeting';
 import { listeningStats, onRepeatTracks } from '../features/insights/listeningStats';
 import { logicalSongKey } from '../core/logicalSong';
 import { buildSuggestions } from '../features/insights/suggestions';
-import { shelfCards, shelfPlan } from '../features/home/shelves';
+import {
+  SHELF_FILTERS,
+  ShelfFilter,
+  familyOfShelfId,
+  shelfCards,
+  shelfPlan,
+  shelfVisible,
+} from '../features/home/shelves';
 
 const LOGO = require('../../assets/icon.png');
 
 
-/** A shelf card: cover, then the kind of thing it is, its title, and who made it. */
-function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLabel }: {
+/**
+ * A shelf card: cover, then the kind of thing it is, its title, and who made it.
+ * The hero variant is the same card at two-up size, so the page has one card
+ * anatomy and only its rhythm changes.
+ */
+function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLabel, variant = 'row' }: {
   uri?: string; label: string; kind: string; title: string; subtitle: string;
-  onPress: () => void; accessibilityLabel: string;
+  onPress: () => void; accessibilityLabel: string; variant?: 'row' | 'hero';
 }) {
+  const hero = variant === 'hero';
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-      style={styles.shelfCard} contentStyle={styles.shelfCardContent} onPress={onPress}>
-      <MusicArtwork uri={uri} style={styles.shelfArt} iconSize={28} label={label} />
-      <Text style={styles.shelfKind} numberOfLines={1}>{kind}</Text>
-      <Text style={styles.shelfTitle} numberOfLines={2}>{title}</Text>
-      <Text style={styles.shelfSub} numberOfLines={2}>{subtitle}</Text>
+      style={hero ? styles.heroCard : styles.shelfCard}
+      contentStyle={hero ? styles.heroCardContent : styles.shelfCardContent} onPress={onPress}>
+      <MusicArtwork uri={uri} style={hero ? styles.heroArt : styles.shelfArt} iconSize={hero ? 32 : 28} label={label} />
+      <Text style={hero ? styles.heroKind : styles.shelfKind} numberOfLines={1}>{kind}</Text>
+      <Text style={hero ? styles.heroTitle : styles.shelfTitle} numberOfLines={2}>{title}</Text>
+      <Text style={hero ? styles.heroSub : styles.shelfSub} numberOfLines={2}>{subtitle}</Text>
     </PressableScale>
   );
 }
@@ -156,6 +169,32 @@ export default function HomeScreen() {
     return () => subscription.remove();
   }, []));
 
+  // The chip row changes which shelves the page shows, never what is in them.
+  const [filter, setFilter] = useState<ShelfFilter>('all');
+  // The first catalogue shelf becomes the two-up hero; the rest keep the
+  // compact row, so the page stops reading as thirteen identical strips.
+  // The hero is a song shelf: an artist shelf keeps its round avatar and its
+  // own shape, so it never doubles as the two-up block.
+  const heroShelf = catalogueShelves.find((shelf) => familyOfShelfId(shelf.id) === 'song');
+  const otherShelves = useMemo(
+    () => catalogueShelves.filter((shelf) => shelf.id !== heroShelf?.id),
+    [catalogueShelves, heroShelf],
+  );
+  const artistShelfNames = useMemo(
+    () => new Set(catalogueShelves.filter((shelf) => familyOfShelfId(shelf.id) === 'artist').map((shelf) => shelf.id)),
+    [catalogueShelves],
+  );
+  const artistArtwork = useCallback(
+    (id: string) => stats.topArtists.find((artist) => artist.name === id.slice('artist:'.length))?.artworkUri,
+    [stats],
+  );
+  const openShelf = useCallback(
+    (shelf: { title: string; cards: Track[] }) =>
+      (navigation as unknown as { navigate: (name: string, params: { title: string; cards: Track[] }) => void })
+        .navigate('Shelf', { title: shelf.title, cards: shelf.cards }),
+    [navigation],
+  );
+
   const hasRecents = recentlyPlayed.length > 0;
   const pinnedPlaylists = useMemo(
     () => playlists.filter((playlist) => playlist.pinned).slice(0, 6),
@@ -244,6 +283,24 @@ export default function HomeScreen() {
           {!!profile.name && <Text style={[styles.name, display(profile.name)]}>{profile.name}</Text>}
         </View>
 
+        <View style={styles.chipsRow}>
+          {SHELF_FILTERS.map((option) => {
+            const active = option.id === filter;
+            return (
+              <TouchableOpacity
+                key={option.id}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setFilter(option.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Show ${option.label}`}
+              >
+                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>{option.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
         <PressableScale
           onPress={openSearch}
           accessibilityRole="button"
@@ -254,7 +311,7 @@ export default function HomeScreen() {
           <Text style={[styles.searchText, body()]}>Songs, artists, albums, playlists</Text>
         </PressableScale>
 
-        {onRepeat.entries.length > 0 && (
+        {shelfVisible('song', filter) && onRepeat.entries.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="On repeat" actionLabel="Open History"
               onAction={() => navigation.navigate('HistoryTab' as never)} />
@@ -269,9 +326,47 @@ export default function HomeScreen() {
           </>
         )}
 
-        {catalogueShelves.map((shelf) => (
+        {shelfVisible('song', filter) && heroShelf && (
+          <View>
+            <SectionHeader titleStyle={display()} title={heroShelf.title} actionLabel="Show all"
+              onAction={() => openShelf(heroShelf)} />
+            {[0, 2].map((start) => {
+              const row = heroShelf.cards.slice(start, start + 2);
+              if (!row.length) return null;
+              return (
+                <View key={start} style={styles.heroRow}>
+                  {row.map((track) => (
+                    <ShelfCard key={track.id} variant="hero" uri={track.albumImageUrl} label={track.title} kind="Song"
+                      title={track.title} subtitle={track.artist.name}
+                      accessibilityLabel={`Play ${track.title} by ${track.artist.name}`}
+                      onPress={() => playTrack(track, { tracks: heroShelf.cards, label: heroShelf.title })} />
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {otherShelves.filter((shelf) => shelfVisible(familyOfShelfId(shelf.id), filter)).map((shelf) => (
           <View key={shelf.id}>
-            <SectionHeader titleStyle={display()} title={shelf.title} />
+            {artistShelfNames.has(shelf.id) ? (
+              <View style={styles.artistHeadRow}>
+                {artistArtwork(shelf.id) ? (
+                  <MusicArtwork uri={artistArtwork(shelf.id)} style={styles.artistHeadArt} label={shelf.title} iconSize={18} />
+                ) : null}
+                <View style={styles.artistHeadCopy}>
+                  <Text style={[styles.artistHeadTitle, display()]} numberOfLines={1}>{shelf.title}</Text>
+                  <Text style={styles.artistHeadSub}>Artist</Text>
+                </View>
+                <TouchableOpacity style={styles.artistHeadAction} onPress={() => openShelf(shelf)}
+                  accessibilityRole="button" accessibilityLabel={`Show all ${shelf.title}`}>
+                  <Text style={styles.artistHeadActionLabel}>Show all</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <SectionHeader titleStyle={display()} title={shelf.title} actionLabel="Show all"
+                onAction={() => openShelf(shelf)} />
+            )}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
               {shelf.cards.map((track) => (
                 <ShelfCard key={track.id} uri={track.albumImageUrl} label={track.title} kind="Song"
@@ -283,7 +378,7 @@ export default function HomeScreen() {
           </View>
         ))}
 
-        {recentTracks.length > 0 && (
+        {shelfVisible('song', filter) && recentTracks.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="Recently played" actionLabel="Open History"
               onAction={() => navigation.navigate('HistoryTab' as never)} />
@@ -298,7 +393,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        {forYou.length > 0 && (
+        {shelfVisible('song', filter) && forYou.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="Based on your recent listening" actionLabel="Open History"
               onAction={() => navigation.navigate('HistoryTab' as never)} />
@@ -313,7 +408,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        {myPlaylists.length > 0 && (
+        {shelfVisible('playlist', filter) && myPlaylists.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="Your playlists" actionLabel="Open Library"
               onAction={() => navigation.navigate('LibraryTab' as never)} />
@@ -329,7 +424,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        {languageTiles.length > 0 && (
+        {shelfVisible('language', filter) && languageTiles.length > 0 && (
           <>
             <SectionHeader titleStyle={display()} title="Your languages" actionLabel="Edit"
               onAction={() => navigation.navigate('MusicPreferences' as never)} />
@@ -342,6 +437,22 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
           </>
+        )}
+
+        {filter === 'songs' && onRepeat.entries.length === 0 && catalogueShelves.length === 0 && recentTracks.length === 0 && forYou.length === 0 && languageTiles.length === 0 && (
+          <Text style={styles.filterEmpty} accessibilityLiveRegion="polite">
+            Nothing to play yet. Songs you play, and online picks, show up here.
+          </Text>
+        )}
+        {filter === 'playlists' && myPlaylists.length === 0 && pinnedPlaylists.length === 0 && (
+          <Text style={styles.filterEmpty} accessibilityLiveRegion="polite">
+            No playlists yet. Create one in Library, or import one from Spotify.
+          </Text>
+        )}
+        {filter === 'artists' && artistShelfNames.size === 0 && (
+          <Text style={styles.filterEmpty} accessibilityLiveRegion="polite">
+            Play a few songs and rows for those artists appear here.
+          </Text>
         )}
 
         {catalogueShelves.length === 0 && starterState === 'error' && (
@@ -360,7 +471,7 @@ export default function HomeScreen() {
           </PressableScale>
         </View>
 
-        {pinnedPlaylists.length > 0 && (
+        {shelfVisible('playlist', filter) && pinnedPlaylists.length > 0 && (
           <>
             <SectionHeader
               titleStyle={display()}
@@ -497,6 +608,31 @@ const styles = StyleSheet.create({
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
   catalogNotice: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, paddingHorizontal: SIZES.md, paddingTop: SIZES.md },
+  chipsRow: { flexDirection: 'row', gap: SIZES.sm, marginTop: SIZES.xs, marginBottom: SIZES.md },
+  chip: {
+    minHeight: 36,
+    paddingHorizontal: SIZES.md - 2,
+    justifyContent: 'center',
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.border.signal,
+  },
+  chipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
+  chipLabel: { fontFamily: FONTS.medium, fontSize: 13, color: THEME.text.secondary },
+  chipLabelActive: { color: THEME.accent.chipText },
+  filterEmpty: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, marginTop: SIZES.md },
+  // Two-up hero: (360 - 32 padding - 12 gap) / 2 = 158.
+  heroRow: { flexDirection: 'row', gap: SIZES.sm + 4, marginBottom: SIZES.md },
+  heroGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm + 4 },
+  heroCard: { width: 158 },
+  heroCardContent: { width: 158 },
+  heroArt: { width: 158, height: 158, borderRadius: 16 },
+  heroKind: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, marginTop: SIZES.sm, width: 158 },
+  heroTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 16, lineHeight: 21, marginTop: 2, width: 158 },
+  heroSub: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18, marginTop: 2, width: 158 },
+  artistHeadRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm + 4, marginTop: SIZES.lg, marginBottom: SIZES.sm, minHeight: 48 },
+  artistHeadAction: { minHeight: 48, justifyContent: 'center', paddingLeft: SIZES.sm },
+  artistHeadActionLabel: { fontFamily: FONTS.medium, fontSize: 13, color: THEME.text.secondary },
   shelfRow: { gap: SIZES.sm + 4, paddingRight: SIZES.xl },
   // 136 + the row gap leaves ~47pt of the next card showing at 360pt wide:
   // enough that the peeking card reads as a card instead of a column of cut letters.
