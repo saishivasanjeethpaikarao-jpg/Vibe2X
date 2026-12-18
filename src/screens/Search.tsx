@@ -30,6 +30,7 @@ import { SearchFilter, Track } from '../core/types';
 import { useSearch } from '../hooks/useSearch';
 import { usePlayer } from '../hooks/usePlayer';
 import { LibraryService } from '../services/LibraryService';
+import { listeningStats } from '../features/insights/listeningStats';
 import { singleSearchTrackContext } from './searchPlayback';
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 
@@ -56,7 +57,7 @@ export default function SearchScreen() {
   const lastFocusRequest = useRef<number>(0);
   const lastQueryRequest = useRef<number>(0);
   const { params } = useRoute<RouteProp<{ SearchTab: { focusRequest?: number; queryRequest?: number; initialQuery?: string } }, 'SearchTab'>>();
-  const { settings } = useLibrary();
+  const { settings, history } = useLibrary();
   const languageChoices = useMemo(() => [...new Set([...settings.musicPreferences.languages.filter((name) => name !== 'Other'), ...LANGUAGE_CHOICES.filter((name) => name !== 'Other')])], [settings.musicPreferences.languages]);
   useFocusEffect(useCallback(() => {
     const request = params?.focusRequest;
@@ -93,6 +94,14 @@ export default function SearchScreen() {
 
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
   const [categoryArtwork, setCategoryArtwork] = useState<Record<string, string>>({});
+  // A language tile carries the cover of the song played most in it, so it is
+  // never a glyph and never a bare text pill.
+  const languageArtwork = useMemo(() => {
+    const stats = listeningStats(history, Date.now(), undefined, 20);
+    const map = new Map<string, string | undefined>();
+    for (const entry of stats.topLanguages) map.set(entry.name.toLowerCase(), entry.artworkUri);
+    return map;
+  }, [history]);
   const [isFocused, setIsFocused] = useState(false);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
@@ -273,36 +282,25 @@ export default function SearchScreen() {
                   </View>
                 )}
                 <Text style={styles.sectionTitle} accessibilityRole="header">Languages</Text>
-                <View style={styles.languageStrip}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageStripContent} keyboardShouldPersistTaps="handled">
-                    {languageChoices.map((name) => <Pill key={name} label={name} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }} />)}
-                  </ScrollView>
-                  <LinearGradient pointerEvents="none" colors={['rgba(11,11,12,0)', THEME.background.primary]}
-                    start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.languageFade} />
-                </View>
-                <Text style={styles.sectionTitle} accessibilityRole="header">Moods</Text>
-                <View style={styles.moods}>
-                  {MOODS.map(({ label, query: moodQuery, Icon }) =>
-                    <TouchableOpacity key={label} style={styles.mood} accessibilityRole="button" onPress={() => { Keyboard.dismiss(); searchNow(moodQuery, 'All'); }}>
-                      <View style={styles.moodBody}><Icon size={20} color={THEME.accent.ionLight} /><Text style={styles.moodLabel}>{label}</Text></View>
-                    </TouchableOpacity>)}
-                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
+                  {languageChoices.map((name) => (
+                    <TouchableOpacity key={name} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
+                      accessibilityLabel={`Search ${name} songs`} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }}>
+                      <MusicArtwork uri={languageArtwork.get(name.toLowerCase())} style={styles.languageArt} iconSize={22} label={name} />
+                      <Text style={styles.languageName} numberOfLines={1}>{name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
                 <Text style={styles.sectionTitle} accessibilityRole="header">Browse music</Text>
-                <View style={styles.categoriesGrid}>
-                  {BROWSE_CATEGORIES.map((category) => {
-                    const Icon = BROWSE_ICONS[category.id] ?? VibeIcon;
-                    return <TouchableOpacity key={category.id} style={styles.categoryCard} activeOpacity={0.82}
-                      onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
-                      accessibilityRole="button" accessibilityLabel={`Browse ${category.name}`}>
-                      <View style={styles.categoryIcon}>
-                        {categoryArtwork[category.id] ? <MusicArtwork style={styles.categoryArt} uri={categoryArtwork[category.id]} iconSize={18} />
-                          : <Icon color={THEME.text.secondary} size={22} />}
-                      </View>
-                      <Text style={styles.categoryName}>{category.name}</Text>
-                      <ChevronRight size={16} color={THEME.text.secondary} />
-                    </TouchableOpacity>;
-                  })}
-                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
+                  {BROWSE_CATEGORIES.map((category) => (
+                    <TouchableOpacity key={category.id} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
+                      accessibilityLabel={`Browse ${category.name}`} onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}>
+                      <MusicArtwork uri={categoryArtwork[category.id]} style={styles.languageArt} iconSize={22} label={category.name} />
+                      <Text style={styles.languageName} numberOfLines={2}>{category.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
               </>
             ) : (
               <>
@@ -433,6 +431,10 @@ const styles = StyleSheet.create({
   },
   kickerRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginBottom: SIZES.xs },
   kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.text.secondary },
+  languageRow: { gap: SIZES.sm + 4, paddingHorizontal: SIZES.md, paddingBottom: SIZES.sm, paddingRight: SIZES.xl },
+  languageTile: { width: 104 },
+  languageArt: { width: 104, height: 104, borderRadius: 12 },
+  languageName: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 12, marginTop: 6 },
   languageStrip: { position: 'relative' }, languageStripContent: { paddingRight: 28 },
   languageFade: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 36 },
   moods: { flexDirection: 'row', gap: SIZES.sm },

@@ -9,13 +9,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ChillIcon, FocusIcon, LocalFilesIcon, VibeIcon } from '../components/brand/VibeGlyph';
+import { LocalFilesIcon, VibeIcon } from '../components/brand/VibeGlyph';
 import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { MusicArtwork } from '../components/common/MusicArtwork';
-import { ArrowDownToLine, ArrowUpRight, Clock, Heart, Languages, Library, ListMusic, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
+import { ArrowDownToLine, ArrowUpRight, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { TrackRow } from '../components/lists/TrackRow';
@@ -30,18 +30,29 @@ import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
-import { HOME_PICK_FILTERS, homeQuickPicks, HomePick, HomePickFilter } from './homeQuickPicks';
 import { greetingForHour } from '../core/greeting';
-import { onRepeatTracks } from '../features/insights/listeningStats';
+import { listeningStats, onRepeatTracks } from '../features/insights/listeningStats';
+import { logicalSongKey } from '../core/logicalSong';
+import { buildSuggestions } from '../features/insights/suggestions';
 
 const LOGO = require('../../assets/icon.png');
 
-const ACTIONS = [
-  { id: 'liked', label: 'Liked', Icon: Heart, query: null },
-  { id: 'discover', label: 'Discover', Icon: VibeIcon, query: 'discover new music' },
-  { id: 'chill', label: 'Chill', Icon: ChillIcon, query: 'chill relaxing songs' },
-  { id: 'focus', label: 'Focus', Icon: FocusIcon, query: 'focus instrumental concentration' },
-] as const;
+
+/** A shelf card: cover, then the kind of thing it is, its title, and who made it. */
+function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLabel }: {
+  uri?: string; label: string; kind: string; title: string; subtitle: string;
+  onPress: () => void; accessibilityLabel: string;
+}) {
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+      style={styles.shelfCard} contentStyle={styles.shelfCardContent} onPress={onPress}>
+      <MusicArtwork uri={uri} style={styles.shelfArt} iconSize={28} label={label} />
+      <Text style={styles.shelfKind} numberOfLines={1}>{kind}</Text>
+      <Text style={styles.shelfTitle} numberOfLines={2}>{title}</Text>
+      <Text style={styles.shelfSub} numberOfLines={2}>{subtitle}</Text>
+    </PressableScale>
+  );
+}
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -56,13 +67,70 @@ export default function HomeScreen() {
     next,
     addToQueue,
   } = usePlayer();
-  const { recentlyPlayed, playlists, profile, settings, history } = useLibrary();
+  const { recentlyPlayed, playlists, profile, settings, history, liked } = useLibrary();
   // Same listen log History reads, so there is one source of truth.
   const onRepeat = useMemo(() => onRepeatTracks(history), [history]);
+  const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
+  const recentTracks = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Track[] = [];
+    for (const track of recentlyPlayed) {
+      const key = logicalSongKey(track);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(track);
+    }
+    return list.slice(0, 12);
+  }, [recentlyPlayed]);
+  const myPlaylists = useMemo(() => playlists.filter((playlist) => playlist.id !== 'liked'), [playlists]);
+  const libraryTracks = useMemo(() => {
+    const byId = new Map<string, Track>();
+    for (const track of liked) byId.set(track.id, track);
+    for (const playlist of playlists) for (const track of playlist.tracks) byId.set(track.id, track);
+    return [...byId.values()];
+  }, [liked, playlists]);
+  const forYou = useMemo(
+    () => buildSuggestions({
+      library: libraryTracks,
+      history,
+      liked,
+      preferences: settings.musicPreferences,
+      current: currentTrack,
+      limit: 10,
+    }).suggestions,
+    [libraryTracks, history, liked, settings.musicPreferences, currentTrack],
+  );
+  // An artist row puts the artist above the cards, not in them: a round avatar,
+  // the name, then what that artist's listening looks like.
+  const artistShelves = useMemo(() => {
+    return stats.topArtists.slice(0, 2).map((artist) => {
+      const seen = new Set<string>();
+      const tracks: Track[] = [];
+      for (const entry of history) {
+        if (entry.track.artist?.name?.trim() !== artist.name) continue;
+        // One song is one card, however many uploads of it are in the log.
+        const key = logicalSongKey(entry.track);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tracks.push(entry.track);
+      }
+      return { name: artist.name, artworkUri: artist.artworkUri, tracks };
+    }).filter((shelf) => shelf.tracks.length > 0);
+  }, [stats, history]);
+
+  // A language is shown with the cover of the song played most in it, never a glyph.
+  const languageTiles = useMemo(() => {
+    const byName = new Map(stats.topLanguages.map((entry) => [entry.name.toLowerCase(), entry]));
+    return settings.musicPreferences.languages
+      .map((name) => name.trim())
+      .filter((name) => name && name.toLowerCase() !== 'other')
+      .map((name) => {
+        const hit = byName.get(name.toLowerCase());
+        return { name, artworkUri: hit?.artworkUri, plays: hit?.plays ?? 0 };
+      });
+  }, [stats, settings.musicPreferences.languages]);
   const { show: showSnackbar } = useSnackbar();
-  const [pickFilter, setPickFilter] = useState<HomePickFilter>('All');
-  const quickPicks = useMemo(() => homeQuickPicks(playlists, settings.musicPreferences.languages, pickFilter), [playlists, settings.musicPreferences.languages, pickFilter]);
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
+
   const [starter, setStarter] = useState<Track[]>([]);
   const [starterState, setStarterState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
@@ -99,33 +167,20 @@ export default function HomeScreen() {
     };
   }, []);
 
-  const runAction = useCallback(
-    async (action: (typeof ACTIONS)[number]) => {
-      const query = randomQueryFor(action.id) ?? action.query;
-      if (query === null) {
-        (navigation as any).navigate('Playlist', { playlistId: 'liked' });
-        return;
-      }
-      setPendingAction(action.id);
+  const playLanguage = useCallback(
+    async (language: string) => {
       try {
-        const results = await MusicService.search(query, { limit: 25 });
+        const results = await MusicService.search(`${language} songs`, { limit: 25 });
         if (!results.tracks.length) {
-          showSnackbar(`No ${action.label.toLowerCase()} tracks found`);
+          showSnackbar(`No ${language} tracks found`);
           return;
         }
-        const shuffled = [...results.tracks];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-        playTrack(shuffled[0], { tracks: shuffled, label: action.label });
+        playTrack(results.tracks[0], { tracks: results.tracks, label: language });
       } catch {
         showSnackbar('Could not load music. Try again.');
-      } finally {
-        setPendingAction(null);
       }
     },
-    [navigation, playTrack, showSnackbar]
+    [playTrack, showSnackbar]
   );
 
   const listTracks = useMemo(
@@ -146,24 +201,6 @@ export default function HomeScreen() {
   const featured = currentTrack ?? listTracks[0];
   const openSearch = () => (navigation as any).navigate('SearchTab', { focusRequest: Date.now() });
   const openLocalFiles = () => (navigation as any).navigate('LibraryTab', { section: 'Local Files', sectionRequest: Date.now() });
-  const openPick = (pick: HomePick) => {
-    if (pick.kind === 'liked' || pick.kind === 'playlist') {
-      (navigation as any).navigate('Playlist', { playlistId: pick.kind === 'liked' ? 'liked' : pick.playlist.id });
-      return;
-    }
-    if (pick.kind === 'language') {
-      (navigation as any).navigate('SearchTab', { queryRequest: Date.now(), initialQuery: `${pick.title} songs` });
-      return;
-    }
-    switch (pick.target) {
-      case 'preferences': navigation.navigate('MusicPreferences' as never); break;
-      case 'library': (navigation as any).navigate('LibraryTab', { section: 'Playlists', sectionRequest: Date.now() }); break;
-      case 'local': openLocalFiles(); break;
-      case 'import': navigation.navigate('ImportPlaylist' as never); break;
-      case 'history': navigation.navigate('HistoryTab' as never); break;
-      case 'search': openSearch(); break;
-    }
-  };
   const selectFeatured = () => {
     if (!featured) return;
     if (currentTrack?.id === featured.id) togglePlayPause();
@@ -240,89 +277,110 @@ export default function HomeScreen() {
               <Text style={styles.startActionText}>Find music</Text><ArrowUpRight size={17} color={THEME.text.inverse} /></PressableScale>
           </View>
         )}
-        <SectionHeader
-          titleStyle={display()}
-          title="On repeat"
-          actionLabel="Open History"
-          onAction={() => navigation.navigate('HistoryTab' as never)}
-        />
-        {onRepeat.entries.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.repeatRow}>
-            {onRepeat.entries.map(({ track, plays }) => (
-              <PressableScale
-                key={track.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Play ${track.title} by ${track.artist.name}. ${plays} plays in the last 30 days`}
-                onPress={() => playTrack(track, { tracks: onRepeat.entries.map((entry) => entry.track), label: 'On repeat' })}
-                style={styles.repeatTile}
-                contentStyle={styles.repeatTileContent}
-              >
-                <MusicArtwork uri={track.albumImageUrl} style={styles.repeatArt} iconSize={22} label={track.title} />
-                <Text numberOfLines={2} style={[styles.repeatTitle, body(track.title)]}>{track.title}</Text>
-                <Text numberOfLines={1} style={styles.repeatPlays}>{plays} plays</Text>
-              </PressableScale>
-            ))}
-          </ScrollView>
-        ) : (
-          <Text style={styles.repeatEmpty} accessibilityLiveRegion="polite">
-            {onRepeat.windowPlays === 0
-              ? 'Nothing on repeat yet. Songs you play twice in a month show up here.'
-              : 'Nothing yet. A song needs two plays in a month to land here, so this stays empty rather than padding itself.'}
-          </Text>
+        {onRepeat.entries.length > 0 && (
+          <>
+            <SectionHeader titleStyle={display()} title="On repeat" actionLabel="Open History"
+              onAction={() => navigation.navigate('HistoryTab' as never)} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {onRepeat.entries.map(({ track, plays }) => (
+                <ShelfCard key={track.id} uri={track.albumImageUrl} label={track.title} kind="Song"
+                  title={track.title} subtitle={track.artist.name}
+                  accessibilityLabel={`Play ${track.title} by ${track.artist.name}. ${plays} plays in the last 30 days`}
+                  onPress={() => playTrack(track, { tracks: onRepeat.entries.map((entry) => entry.track), label: 'On repeat' })} />
+              ))}
+            </ScrollView>
+          </>
         )}
 
-        <Text accessibilityRole="header" style={[styles.pickHeading, display()]}>Quick picks</Text>
-        <View style={styles.pickFilters}>
-          {HOME_PICK_FILTERS.map((filter) => <TouchableOpacity key={filter} accessibilityRole="button" accessibilityState={{ selected: pickFilter === filter }}
-            accessibilityLabel={`Quick picks: ${filter}`} onPress={() => setPickFilter(filter)}
-            style={[styles.pickChip, pickFilter === filter && styles.pickChipActive]}>
-            <Text style={[styles.pickChipText, body(), pickFilter === filter && styles.pickChipTextActive]}>{filter}</Text>
-          </TouchableOpacity>)}
-        </View>
-        <View style={styles.pickGrid}>
-          {quickPicks.map((pick) => {
-            const ShortcutIcon = pick.kind !== 'shortcut' ? ListMusic : { preferences: Languages, library: Library,
-              local: LocalFilesIcon, import: ArrowDownToLine, history: Clock, search: Search }[pick.target];
-            const CoverIcon = pick.kind === 'liked' ? Heart : pick.kind === 'language' ? Languages : ShortcutIcon;
-            const uri = pick.kind === 'playlist' && pick.playlist.coverImageUrl !== 'liked_songs_gradient' ? pick.playlist.coverImageUrl : undefined;
-            return <PressableScale key={pick.id} accessibilityRole="button" accessibilityLabel={pick.title} onPress={() => openPick(pick)} style={styles.pickTile} contentStyle={styles.pickTileContent}>
-              {uri ? <MusicArtwork uri={uri} style={styles.pickArt} iconSize={17} label={pick.title} /> :
-                <View style={styles.pickArt}><CoverIcon size={17} color={THEME.text.secondary} /></View>}
-              <Text numberOfLines={2} style={[styles.pickText, body(pick.title)]}>{pick.title}</Text>
-            </PressableScale>;
-          })}
-        </View>
+        {artistShelves.map((shelf) => (
+          <View key={shelf.name}>
+            <View style={styles.artistHead}>
+              <MusicArtwork uri={shelf.artworkUri} style={styles.artistHeadArt} iconSize={20} label={shelf.name} />
+              <View style={styles.artistHeadCopy}>
+                <Text style={styles.artistHeadTitle} numberOfLines={1}>More like {shelf.name}</Text>
+                <Text style={styles.artistHeadSub} numberOfLines={1}>From what you play</Text>
+              </View>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {shelf.tracks.map((track) => (
+                <ShelfCard key={track.id} uri={track.albumImageUrl} label={track.title} kind="Song"
+                  title={track.title} subtitle={track.artist.name}
+                  accessibilityLabel={`Play ${track.title} by ${track.artist.name}`}
+                  onPress={() => playTrack(track, { tracks: shelf.tracks, label: `More like ${shelf.name}` })} />
+              ))}
+            </ScrollView>
+          </View>
+        ))}
+
+        {recentTracks.length > 0 && (
+          <>
+            <SectionHeader titleStyle={display()} title="Recently played" actionLabel="Open History"
+              onAction={() => navigation.navigate('HistoryTab' as never)} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {recentTracks.map((track) => (
+                <ShelfCard key={track.id} uri={track.albumImageUrl} label={track.title} kind="Song"
+                  title={track.title} subtitle={track.artist.name}
+                  accessibilityLabel={`Play ${track.title} by ${track.artist.name}`}
+                  onPress={() => playTrack(track, { tracks: recentTracks, label: 'Recently played' })} />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {forYou.length > 0 && (
+          <>
+            <SectionHeader titleStyle={display()} title="Based on your recent listening" actionLabel="Open History"
+              onAction={() => navigation.navigate('HistoryTab' as never)} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {forYou.map((suggestion) => (
+                <ShelfCard key={suggestion.track.id} uri={suggestion.track.albumImageUrl} label={suggestion.track.title}
+                  kind="Song" title={suggestion.track.title} subtitle={suggestion.reason}
+                  accessibilityLabel={`Play ${suggestion.track.title}. ${suggestion.reason}`}
+                  onPress={() => playTrack(suggestion.track, { tracks: forYou.map((entry) => entry.track), label: 'Based on your recent listening' })} />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {myPlaylists.length > 0 && (
+          <>
+            <SectionHeader titleStyle={display()} title="Your playlists" actionLabel="Open Library"
+              onAction={() => navigation.navigate('LibraryTab' as never)} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {myPlaylists.map((playlist) => (
+                <ShelfCard key={playlist.id} uri={playlist.coverImageUrl === 'liked_songs_gradient' ? undefined : playlist.coverImageUrl}
+                  label={playlist.name} kind="Playlist" title={playlist.name}
+                  subtitle={`${playlist.tracks.length} ${playlist.tracks.length === 1 ? 'song' : 'songs'}`}
+                  accessibilityLabel={`Open ${playlist.name}`}
+                  onPress={() => (navigation as unknown as { navigate: (name: string, params: { playlistId: string }) => void }).navigate('Playlist', { playlistId: playlist.id })} />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {languageTiles.length > 0 && (
+          <>
+            <SectionHeader titleStyle={display()} title="Your languages" actionLabel="Edit"
+              onAction={() => navigation.navigate('MusicPreferences' as never)} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
+              {languageTiles.map((tile) => (
+                <ShelfCard key={tile.name} uri={tile.artworkUri} label={tile.name} kind="Language"
+                  title={tile.name} subtitle={tile.plays ? `${tile.plays} plays` : 'No plays yet'}
+                  accessibilityLabel={`Play ${tile.name} music`}
+                  onPress={() => void playLanguage(tile.name)} />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
         <View style={styles.quickLinks}>
-          {!quickPicks.some((pick) => pick.id === 'pick-local') && <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
-            onPress={openLocalFiles}>
+          <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button" onPress={openLocalFiles}>
             <LocalFilesIcon size={18} color={THEME.text.secondary} /><Text style={styles.quickText}>Local files</Text>
-          </PressableScale>}
-          {!quickPicks.some((pick) => pick.id === 'pick-import') && <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
+          </PressableScale>
+          <PressableScale contentStyle={styles.quickLink} style={{ flex: 1 }} accessibilityRole="button"
             onPress={() => navigation.navigate('ImportPlaylist' as never)}>
             <ArrowDownToLine size={18} color={THEME.text.secondary} /><Text style={styles.quickText}>Import playlist</Text>
-          </PressableScale>}
-        </View>
-
-        <View style={styles.actionsRow} accessibilityLabel="Play by mood">
-          {ACTIONS.map((action) => (
-            <PressableScale
-              key={action.id}
-              style={styles.actionTouchable}
-              contentStyle={styles.actionContent}
-              onPress={() => runAction(action)}
-              accessibilityRole="button"
-              accessibilityLabel={`${action.label} music`}
-            >
-              <View style={styles.actionIcon}>
-                {pendingAction === action.id ? (
-                  <ActivityIndicator size="small" color={THEME.text.primary} />
-                ) : (
-                  <action.Icon color={THEME.text.primary} size={19} />
-                )}
-              </View>
-              <Text style={styles.actionText}>{action.label}</Text>
-            </PressableScale>
-          ))}
+          </PressableScale>
         </View>
 
         {pinnedPlaylists.length > 0 && (
@@ -461,6 +519,18 @@ const styles = StyleSheet.create({
   pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
+  shelfRow: { gap: SIZES.sm + 4, paddingRight: SIZES.xl },
+  shelfCard: { width: 148 },
+  shelfCardContent: { width: 148 },
+  shelfArt: { width: 148, height: 148, borderRadius: 14 },
+  shelfKind: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 11, marginTop: SIZES.sm },
+  shelfTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 14, lineHeight: 18, marginTop: 2 },
+  shelfSub: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  artistHead: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingHorizontal: SIZES.md, paddingTop: SIZES.lg, paddingBottom: SIZES.sm },
+  artistHeadArt: { width: 44, height: 44, borderRadius: 22 },
+  artistHeadCopy: { flex: 1, minWidth: 0 },
+  artistHeadTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 16 },
+  artistHeadSub: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   repeatRow: { gap: SIZES.sm, paddingRight: SIZES.lg },
   repeatTile: { width: 118 },
   repeatTileContent: { width: 118 },
