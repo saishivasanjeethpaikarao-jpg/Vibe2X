@@ -173,15 +173,27 @@ describe('file matching and picker', () => {
     expect(prepared.unavailableCount).toBe(0);
   });
 
-  it('keeps a strong match out of the library until it is confirmed', async () => {
+  it('preselects a single strong match and counts it as chosen', async () => {
     const playlist = parsePlaylistFile('export.csv', 'Track name,Artist name,Album,Duration\nJóga,Björk,Homogenic,305');
     const candidate: Track = { ...track('joga', 'Jóga'), album: 'Homogenic', duration: 305 };
     const matches = await engine([candidate]).matchMetadata(playlist, new AbortController().signal);
     expect(matches[0].confidence).toBe('HIGH');
     expect(matches[0].selectedTrack?.id).toBe('joga');
+    expect(matches[0].reviewed).toBe(true);
+    const prepared = engine([candidate]).prepareMatched(playlist, matches);
+    expect(prepared.tracks.map((item) => item.id)).toEqual(['joga']);
+    expect(prepared.needsReview).toBe(0);
+  });
+
+  it('never calls a row with two plausible results a strong match', async () => {
+    const playlist = parsePlaylistFile('export.csv', 'Track name,Artist name,Album\nKesariya,Arijit Singh,Brahmastra');
+    const hindi: Track = { ...track('kesariya-hi', 'Kesariya', 'Arijit Singh'), album: 'Brahmastra', duration: 268 };
+    const tamil: Track = { ...track('kesariya-ta', 'Kesariya (Tamil)', 'Arijit Singh'), album: 'Brahmastra (Tamil)', duration: 271, language: 'Tamil' };
+    const matches = await engine([hindi, tamil]).matchMetadata(playlist, new AbortController().signal);
+    expect(matches[0].confidence).not.toBe('HIGH');
+    expect(matches[0].selectedTrack).toBeNull();
     expect(matches[0].reviewed).toBe(false);
-    expect(engine([candidate]).prepareMatched(playlist, matches).tracks).toHaveLength(0);
-    expect(engine([candidate]).prepareMatched(playlist, confirm(matches)).tracks).toHaveLength(1);
+    expect(matches[0].alternatives.length).toBeGreaterThan(1);
   });
 
   it('does not call a version from another album or language a strong match', async () => {

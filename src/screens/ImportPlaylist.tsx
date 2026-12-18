@@ -41,6 +41,15 @@ type ImportNavigation = NativeStackNavigationProp<{
 }>;
 type Phase = 'idle' | 'picking' | 'fetching' | 'matching' | 'preview' | 'review' | 'saving' | 'success';
 const SPOTIFY_LOGO = require('../../assets/spotify-full-logo-white.png');
+// The label has to match the state: a row that is already chosen says so, and a
+// row with more than one plausible result says it is a choice, never "strong".
+function reviewLabel(match: SpotifyTrackMatch): string {
+  if (match.selectedTrack && match.reviewed) return 'Strong match · chosen';
+  if (match.alternatives.length > 1) return `${match.alternatives.length} versions found · choose one`;
+  if (match.confidence === 'MEDIUM') return 'Possible match · choose one';
+  return 'Weak match · choose one';
+}
+
 const SPOTIFY_EXPORT_URL = 'https://www.tunemymusic.com/transfer/spotify-to-file';
 const TUNEMYMUSIC_URL = 'https://www.tunemymusic.com/';
 
@@ -281,17 +290,6 @@ export default function ImportPlaylistScreen() {
     );
   };
 
-  const acceptAllStrong = () => {
-    setMatches((current) =>
-      current.map((match) => {
-        if (match.reviewed || match.confidence !== 'HIGH') return match;
-        const best = match.alternatives[0];
-        if (!best) return match;
-        return { ...match, selectedTrack: best.track, reviewed: true };
-      })
-    );
-  };
-
   const save = async () => {
     if (savingRef.current || !sourcePlaylist || !prepared || !playlistName.trim() || nameTaken) return;
     if (!prepared.tracks.length) {
@@ -385,9 +383,7 @@ export default function ImportPlaylistScreen() {
             : 'No Vibe2X result for this row. It is skipped.'}
         </Text>
       ) : (
-        <Text style={styles.confidence}>
-          {match.confidence === 'HIGH' ? 'Strong match' : match.confidence === 'MEDIUM' ? 'Possible match' : 'Weak match'}
-        </Text>
+        <Text style={styles.confidence}>{reviewLabel(match)}</Text>
       )}
       {match.alternatives.map((candidate) => {
         const selected = match.selectedTrack?.id === candidate.track.id && match.reviewed;
@@ -474,13 +470,8 @@ export default function ImportPlaylistScreen() {
                 The file line is on top, the Vibe2X result below it. Nothing is added until you finish.
               </Text>
               <Text style={styles.reviewProgress} accessibilityLiveRegion="polite">
-                {reviewChosen} chosen · {reviewUndecided.length} left to check · {reviewItems.length} in this file
+                {reviewChosen} chosen · {reviewUndecided.length} left to choose · {reviewItems.length} in this file
               </Text>
-              {reviewUndecided.some((match) => match.confidence === 'HIGH') && (
-                <TouchableOpacity style={styles.secondaryButton} onPress={acceptAllStrong} accessibilityRole="button">
-                  <Text style={styles.secondaryButtonText}>Keep every strong match</Text>
-                </TouchableOpacity>
-              )}
             </View>
           }
           ListFooterComponent={
@@ -491,7 +482,7 @@ export default function ImportPlaylistScreen() {
             >
               <Text style={styles.primaryButtonText}>
                 {reviewUndecided.length
-                  ? `${reviewUndecided.length} left to check`
+                  ? `${reviewUndecided.length} left to choose`
                   : reviewChosen
                     ? `Continue · ${reviewChosen} song${reviewChosen === 1 ? '' : 's'}`
                     : 'Choose at least one song'}

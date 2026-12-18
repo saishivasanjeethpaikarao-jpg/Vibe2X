@@ -183,19 +183,24 @@ export function matchSpotifyTrack(source: SourceTrack, candidates: Track[]): Spo
 
   const best = alternatives[0];
   const ambiguous = best && alternatives[1] && best.score - alternatives[1].score < 0.04;
-  const confidence: MatchConfidence = ambiguous && best.confidence === 'HIGH'
-    ? 'MEDIUM'
-    : best?.confidence ?? 'NO_MATCH';
+  // More than one plausible candidate is a choice, never a strong match: the
+  // user is being asked to tell two versions apart, so the row must not arrive
+  // already decided and must not be labelled strong.
+  const contested = alternatives.filter((candidate) => candidate.confidence !== 'LOW').length > 1;
+  let confidence: MatchConfidence = best?.confidence ?? 'NO_MATCH';
+  if (confidence === 'HIGH' && (ambiguous || contested)) confidence = 'MEDIUM';
+
+  // A single strong candidate is preselected and counted as chosen. Anything
+  // else waits for an explicit choice.
+  const decided = confidence === 'HIGH';
 
   return {
     source,
     confidence,
     alternatives,
-    // Preselected when the evidence is strong, but never pre-approved: every
-    // row is confirmed in review before anything reaches the library.
-    selectedTrack: confidence === 'HIGH' ? best.track : null,
+    selectedTrack: decided ? best.track : null,
     // No alternatives cannot be reviewed into a match; count it as skipped.
-    reviewed: !best,
+    reviewed: decided || !best,
     failureReason: ambiguous ? 'AMBIGUOUS' : !best ? candidates.length ? 'LOW_CONFIDENCE' : 'NO_CANDIDATES' : undefined,
   };
 }
