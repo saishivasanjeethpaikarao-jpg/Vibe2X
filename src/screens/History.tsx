@@ -91,6 +91,9 @@ export default function HistoryScreen() {
       liked={liked}
       preferences={settings.musicPreferences}
       currentTrack={currentTrack}
+      onOpenSection={(section) => (navigation as unknown as {
+        navigate: (name: string, params: { section: string }) => void;
+      }).navigate('HistorySection', { section })}
       onPlayTrack={playFromHistory}
       onPlaySuggestions={playFromSuggestions}
     />

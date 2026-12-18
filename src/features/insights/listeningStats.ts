@@ -1,4 +1,5 @@
 import { Track } from '../../core/types';
+import { logicalSongKey } from '../../core/logicalSong';
 
 /**
  * What the app can honestly say about how someone listens.
@@ -11,7 +12,12 @@ import { Track } from '../../core/types';
 
 export type ListenEntry = { track: Track; playedAt: number };
 
-export type Counted = { name: string; plays: number };
+/**
+ * A counted name plus the artwork that stands for it: an artist is shown with
+ * the cover of their most played track, a language with its most played song,
+ * so no section ever falls back to a stock glyph.
+ */
+export type Counted = { name: string; plays: number; artworkUri?: string; track?: Track };
 
 export type ListeningStats = {
   /** Plays inside the window, and the window itself, so the UI can label it. */
@@ -24,6 +30,7 @@ export type ListeningStats = {
   topArtists: Counted[];
   topAlbums: Counted[];
   topLanguages: Counted[];
+  /** One entry per song, merged across uploads of the same recording. */
   topTracks: { track: Track; plays: number }[];
   /** False until there is enough to be worth showing. */
   hasEnoughData: boolean;
@@ -83,44 +90,60 @@ export function bestStreakFromDays(days: readonly string[]): number {
   return best;
 }
 
-function bump(map: Map<string, number>, key: string, by = 1): void {
+function bumpCounted(map: Map<string, Counted>, key: string, track: Track): void {
   if (!key) return;
-  map.set(key, (map.get(key) ?? 0) + by);
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, { name: key, plays: 1, artworkUri: track.albumImageUrl || undefined, track });
+    return;
+  }
+  existing.plays += 1;
+  // Keep the first cover we saw, but prefer a real one over a missing one.
+  if (!existing.artworkUri && track.albumImageUrl) {
+    existing.artworkUri = track.albumImageUrl;
+    existing.track = track;
+  }
 }
 
-function topCounted(map: Map<string, number>, limit: number): Counted[] {
-  return [...map.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, limit)
-    .map(([name, plays]) => ({ name, plays }));
+function topCounted(map: Map<string, Counted>, limit: number): Counted[] {
+  return [...map.values()]
+    .sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name))
+    .slice(0, limit);
 }
 
 export function listeningStats(
   history: readonly ListenEntry[],
   now: number = Date.now(),
   windowDays: number = STATS_WINDOW_DAYS,
+  limit: number = 5,
 ): ListeningStats {
   const windowStart = now - windowDays * 24 * 60 * 60 * 1000;
   const inWindow = history.filter((entry) => entry.playedAt >= windowStart && entry.playedAt <= now);
   const days = new Set(inWindow.map((entry) => dayKey(entry.playedAt)));
 
-  const artists = new Map<string, number>();
-  const albums = new Map<string, number>();
-  const languages = new Map<string, number>();
+  const artists = new Map<string, Counted>();
+  const albums = new Map<string, Counted>();
+  const languages = new Map<string, Counted>();
+  // Keyed by the logical song, not the provider id: the same recording can be
+  // stored under two ids (a different upload, a local copy), and one song must
+  // never appear twice or count twice.
   const tracks = new Map<string, { track: Track; plays: number }>();
 
   for (const entry of inWindow) {
-    bump(artists, entry.track.artist?.name?.trim() ?? '');
-    bump(albums, entry.track.album?.trim() ?? '');
-    bump(languages, entry.track.language?.trim() ?? '');
-    const existing = tracks.get(entry.track.id);
-    if (existing) existing.plays += 1;
-    else tracks.set(entry.track.id, { track: entry.track, plays: 1 });
+    bumpCounted(artists, entry.track.artist?.name?.trim() ?? '', entry.track);
+    bumpCounted(albums, entry.track.album?.trim() ?? '', entry.track);
+    bumpCounted(languages, entry.track.language?.trim() ?? '', entry.track);
+    const key = logicalSongKey(entry.track);
+    const existing = tracks.get(key);
+    if (existing) {
+      existing.plays += 1;
+      if (!existing.track.albumImageUrl && entry.track.albumImageUrl) existing.track = entry.track;
+    } else tracks.set(key, { track: entry.track, plays: 1 });
   }
 
   const topTracks = [...tracks.values()]
     .sort((a, b) => b.plays - a.plays || a.track.title.localeCompare(b.track.title))
-    .slice(0, 5);
+    .slice(0, limit);
 
   const daysListened = days.size;
 
@@ -131,9 +154,9 @@ export function listeningStats(
     daysListened,
     currentStreak: currentStreakFromDays(days, now),
     bestStreak: bestStreakFromDays([...days]),
-    topArtists: topCounted(artists, 5),
-    topAlbums: topCounted(albums, 4),
-    topLanguages: topCounted(languages, 4),
+    topArtists: topCounted(artists, limit),
+    topAlbums: topCounted(albums, limit),
+    topLanguages: topCounted(languages, limit),
     topTracks,
     hasEnoughData: inWindow.length >= MIN_PLAYS && daysListened >= MIN_DAYS,
   };
@@ -159,9 +182,12 @@ export function onRepeatTracks(
   for (const entry of history) {
     if (entry.playedAt < windowStart || entry.playedAt > now) continue;
     windowPlays += 1;
-    const existing = counts.get(entry.track.id);
-    if (existing) existing.plays += 1;
-    else counts.set(entry.track.id, { track: entry.track, plays: 1 });
+    const key = logicalSongKey(entry.track);
+    const existing = counts.get(key);
+    if (existing) {
+      existing.plays += 1;
+      if (!existing.track.albumImageUrl && entry.track.albumImageUrl) existing.track = entry.track;
+    } else counts.set(key, { track: entry.track, plays: 1 });
   }
   const entries = [...counts.values()]
     .filter((entry) => entry.plays >= ON_REPEAT_MIN_PLAYS)

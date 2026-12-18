@@ -15,6 +15,7 @@ import LegalCreditsScreen from '../screens/LegalCredits';
 import NowPlayingScreen from '../screens/NowPlaying';
 import QueueScreen from '../screens/QueueScreen';
 import ImportPlaylistScreen from '../screens/ImportPlaylist';
+import HistorySectionScreen from '../screens/HistorySection';
 import CollectionDetail from '../screens/CollectionDetail';
 import DownloadsStorageScreen from '../screens/DownloadsStorage';
 
@@ -62,6 +63,7 @@ export const RootNavigator = () => {
         <Stack.Screen name="MusicPreferences" component={MusicPreferencesScreen} />
         <Stack.Screen name="AboutVibe2X" component={AboutVibe2XScreen} />
         <Stack.Screen name="LegalCredits" component={LegalCreditsScreen} />
+        <Stack.Screen name="HistorySection" component={HistorySectionScreen} />
         <Stack.Screen
           name="ImportPlaylist"
           component={ImportPlaylistScreen}

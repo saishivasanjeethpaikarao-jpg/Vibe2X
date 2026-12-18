@@ -48,9 +48,9 @@ describe('listening stats', () => {
       listen(a, '2026-12-18T18:00:00'),
     ];
     const stats = listeningStats(history, NOW);
-    expect(stats.topArtists[0]).toEqual({ name: 'Arijit Singh', plays: 4 });
-    expect(stats.topAlbums[0]).toEqual({ name: 'Aashiqui 2', plays: 4 });
-    expect(stats.topLanguages[0]).toEqual({ name: 'Hindi', plays: 4 });
+    expect(stats.topArtists[0]).toMatchObject({ name: 'Arijit Singh', plays: 4 });
+    expect(stats.topAlbums[0]).toMatchObject({ name: 'Aashiqui 2', plays: 4 });
+    expect(stats.topLanguages[0]).toMatchObject({ name: 'Hindi', plays: 4 });
     expect(stats.topTracks[0]).toMatchObject({ track: { id: '1' }, plays: 3 });
     expect(stats.windowPlays).toBe(5);
     expect(stats.daysListened).toBe(3);
@@ -107,5 +107,42 @@ describe('on repeat', () => {
     const many = Array.from({ length: 10 }, (_, index) => track(`t${index}`, 'Arijit'));
     const plays = many.flatMap((item) => [listen(item, '2026-12-18T10:00:00'), listen(item, '2026-12-17T10:00:00')]);
     expect(onRepeatTracks(plays, NOW).entries).toHaveLength(6);
+  });
+});
+
+describe('one song is one row', () => {
+  const withArt = (id: string, artist: string, art: string, album = 'Majboor', language = 'Hindi', title = 'Barsaat'): Track => ({
+    ...track(id, artist, album, language), title, albumImageUrl: art,
+  });
+
+  it('merges two stored ids for the same recording into one entry', () => {
+    const first = withArt('yt-a', 'Banjaare', '/barsaat.jpg');
+    const second = withArt('yt-b', 'Banjaare', '/barsaat.jpg');
+    const history = [
+      listen(first, '2026-12-18T10:00:00'),
+      listen(second, '2026-12-17T10:00:00'),
+      listen(first, '2026-12-16T10:00:00'),
+    ];
+    const stats = listeningStats(history, NOW);
+    expect(stats.topTracks).toHaveLength(1);
+    expect(stats.topTracks[0].plays).toBe(3);
+    expect(stats.topArtists).toHaveLength(1);
+    expect(stats.topArtists[0]).toMatchObject({ name: 'Banjaare', plays: 3 });
+  });
+
+  it('gives every counted name the artwork of its most played track', () => {
+    const a = withArt('yt-a', 'Banjaare', '/barsaat.jpg', 'Majboor', 'Hindi');
+    const b = withArt('yt-b', 'Sheheryar', '/majboor.jpg', 'Aaya Sher', 'Telugu', 'Majboor');
+    const stats = listeningStats([listen(a, '2026-12-18T10:00:00'), listen(b, '2026-12-18T11:00:00')], NOW);
+    expect(stats.topArtists.find((entry) => entry.name === 'Banjaare')?.artworkUri).toBe('/barsaat.jpg');
+    expect(stats.topAlbums.find((entry) => entry.name === 'Majboor')?.artworkUri).toBe('/barsaat.jpg');
+    expect(stats.topLanguages.find((entry) => entry.name === 'Telugu')?.artworkUri).toBe('/majboor.jpg');
+  });
+
+  it('takes a limit so a section page can show more than the preview', () => {
+    const tracks = Array.from({ length: 8 }, (_, index) => withArt(`t${index}`, `Artist ${index}`, '/a.jpg', 'Majboor', 'Hindi', `Song ${index}`));
+    const history = tracks.flatMap((item) => [listen(item, '2026-12-18T10:00:00'), listen(item, '2026-12-17T10:00:00')]);
+    expect(listeningStats(history, NOW).topArtists).toHaveLength(5);
+    expect(listeningStats(history, NOW, undefined, 8).topArtists).toHaveLength(8);
   });
 });

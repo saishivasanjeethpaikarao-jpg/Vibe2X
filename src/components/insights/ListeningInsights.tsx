@@ -1,20 +1,22 @@
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { Flame, Play } from 'lucide-react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ChevronRight, Flame, Play } from 'lucide-react-native';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { THEME, SIZES, TYPE } from '../../constants/theme';
 import { MusicPreferences } from '../../core/musicPreferences';
 import { Track } from '../../core/types';
 import { ListenEntry, listeningStats } from '../../features/insights/listeningStats';
 import { buildSuggestions } from '../../features/insights/suggestions';
+import { HistorySectionId, historySectionRows } from '../../features/insights/historySections';
 
 /**
- * The listening surface: what the app actually knows about this person's
- * listening, and suggestions that follow from it.
+ * The listening hub: a preview of each section, with the full list on its own
+ * page. Stacked inline the sections fill the whole tab, so each one here is a
+ * row of artwork that peeks past the edge and a See all that opens it.
  *
- * One place, one set of numbers, with the window printed next to them so a
- * count means something. With no history it says so plainly instead of showing
- * zeroed cards that look broken.
+ * Every section is drawn with real artwork - an artist with the cover of their
+ * most played song, a language with its most played song - so a stock glyph
+ * never stands in for a picture.
  */
 export function ListeningInsights({
   history,
@@ -24,6 +26,7 @@ export function ListeningInsights({
   currentTrack,
   onPlayTrack,
   onPlaySuggestions,
+  onOpenSection,
 }: {
   history: ListenEntry[];
   library: Track[];
@@ -32,12 +35,9 @@ export function ListeningInsights({
   currentTrack?: Track | null;
   onPlayTrack: (track: Track, list: Track[]) => void;
   onPlaySuggestions: (track: Track, list: Track[]) => void;
+  onOpenSection: (id: HistorySectionId) => void;
 }) {
-  const { width } = useWindowDimensions();
-  // Two columns rather than a carousel: nothing gets clipped at the edge, so no
-  // title is ever cut mid-word.
-  const cardWidth = Math.floor((width - SIZES.md * 2 - (SIZES.sm + 2)) / 2) - 1;
-  const stats = useMemo(() => listeningStats(history), [history]);
+  const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
   const suggestions = useMemo(
     () => buildSuggestions({ library, history, liked, preferences, current: currentTrack, limit: 6 }),
     [library, history, liked, preferences, currentTrack],
@@ -60,8 +60,26 @@ export function ListeningInsights({
     );
   }
 
-  const topTracks = stats.topTracks.slice(0, 3);
-  const topTracksList = topTracks.map((entry) => entry.track);
+  const artists = historySectionRows(history, stats, 'artists', 8);
+  const albums = historySectionRows(history, stats, 'albums', 8);
+  const languages = historySectionRows(history, stats, 'languages', 8);
+  const tracks = historySectionRows(history, stats, 'tracks', 3);
+  const tracksList = tracks.flatMap((row) => row.tracks);
+
+  const SectionHead = ({ id, title }: { id: HistorySectionId; title: string }) => (
+    <TouchableOpacity
+      style={styles.sectionHead}
+      onPress={() => onOpenSection(id)}
+      accessibilityRole="button"
+      accessibilityLabel={`See all ${title.toLowerCase()}`}
+    >
+      <Text style={styles.sectionTitle}>{title}</Text>
+      <View style={styles.seeAll}>
+        <Text style={styles.seeAllText}>See all</Text>
+        <ChevronRight size={15} color={THEME.text.secondary} />
+      </View>
+    </TouchableOpacity>
+  );
 
   return (
     <View style={styles.wrap}>
@@ -76,9 +94,7 @@ export function ListeningInsights({
             <Flame size={22} color={THEME.accent.action} />
             <Text style={styles.streakNumber}>{stats.currentStreak}</Text>
           </View>
-          <Text style={styles.streakLabel}>
-            {stats.currentStreak === 1 ? 'day streak' : 'day streak'}
-          </Text>
+          <Text style={styles.streakLabel}>day streak</Text>
         </View>
         <View style={styles.streakSide}>
           <View style={styles.sideStat}>
@@ -93,71 +109,107 @@ export function ListeningInsights({
         </View>
       </View>
 
-      {stats.topArtists.length > 0 && (
+      {artists.length > 0 && (
         <>
-          <Text style={styles.sectionLabel}>Top artists</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {stats.topArtists.map((artist) => (
-              <View key={artist.name} style={styles.chip}>
-                <Text style={styles.chipName} numberOfLines={1}>{artist.name}</Text>
-                <Text style={styles.chipCount}>{artist.plays}</Text>
-              </View>
+          <SectionHead id="artists" title="Top artists" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+            {artists.map((row) => (
+              <TouchableOpacity
+                key={row.key}
+                style={styles.artistCard}
+                activeOpacity={0.75}
+                onPress={() => onPlayTrack(row.tracks[0], row.tracks)}
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
+              >
+                <MusicArtwork uri={row.artworkUri} style={[styles.artistArt, styles.artistArtRound]} iconSize={24} />
+                <Text style={styles.artistName} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
+                <Text style={styles.count}>{row.plays} plays</Text>
+              </TouchableOpacity>
             ))}
           </ScrollView>
         </>
       )}
 
-      {topTracks.length > 0 && (
+      {tracks.length > 0 && (
         <>
-          <Text style={styles.sectionLabel}>Most played</Text>
+          <SectionHead id="tracks" title="Most played" />
           <View style={styles.playedCard}>
-            {topTracks.map((entry, index) => (
+            {tracks.map((row, index) => (
               <TouchableOpacity
-                key={entry.track.id}
+                key={row.key}
                 style={[styles.playedRow, index > 0 && styles.playedRowBorder]}
-                onPress={() => onPlayTrack(entry.track, topTracksList)}
+                onPress={() => onPlayTrack(row.tracks[0], tracksList)}
                 accessibilityRole="button"
-                accessibilityLabel={`Play ${entry.track.title}, played ${entry.plays} times`}
+                accessibilityLabel={`Play ${row.title}, played ${row.plays} times`}
                 activeOpacity={0.7}
               >
                 <Text style={styles.playedRank}>{index + 1}</Text>
-                <MusicArtwork uri={entry.track.albumImageUrl} style={styles.playedArt} iconSize={16} />
+                <MusicArtwork uri={row.artworkUri} style={styles.playedArt} iconSize={16} />
                 <View style={styles.playedCopy}>
-                  <Text style={styles.playedTitle} numberOfLines={1}>{entry.track.title}</Text>
-                  <Text style={styles.playedArtist} numberOfLines={1}>{entry.track.artist.name}</Text>
+                  <Text style={styles.playedTitle} numberOfLines={1}>{row.title}</Text>
+                  <Text style={styles.playedArtist} numberOfLines={1}>{row.subtitle}</Text>
                 </View>
-                <Text style={styles.playedCount}>{entry.plays}×</Text>
+                <Text style={styles.playedCount}>{row.plays}×</Text>
               </TouchableOpacity>
             ))}
           </View>
         </>
       )}
 
-      {(stats.topLanguages.length > 0 || stats.topAlbums.length > 0) && (
+      {albums.length > 0 && (
         <>
-          <Text style={styles.sectionLabel}>{stats.topLanguages.length > 0 ? 'Languages' : 'Albums'}</Text>
-          <View style={styles.chipWrap}>
-            {(stats.topLanguages.length > 0 ? stats.topLanguages : stats.topAlbums).map((entry) => (
-              <View key={entry.name} style={styles.pill}>
-                <Text style={styles.pillText} numberOfLines={1}>{entry.name}</Text>
-                <Text style={styles.pillCount}>{entry.plays}</Text>
-              </View>
+          <SectionHead id="albums" title="Albums" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+            {albums.map((row) => (
+              <TouchableOpacity
+                key={row.key}
+                style={styles.tile}
+                activeOpacity={0.75}
+                onPress={() => onPlayTrack(row.tracks[0], row.tracks)}
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
+              >
+                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} />
+                <Text style={styles.tileTitle} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
+                <Text style={styles.count}>{row.plays} plays</Text>
+              </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
+        </>
+      )}
+
+      {languages.length > 0 && (
+        <>
+          <SectionHead id="languages" title="Languages" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+            {languages.map((row) => (
+              <TouchableOpacity
+                key={row.key}
+                style={styles.tile}
+                activeOpacity={0.75}
+                onPress={() => onPlayTrack(row.tracks[0], row.tracks)}
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${row.title}, ${row.plays} plays`}
+              >
+                <MusicArtwork uri={row.artworkUri} style={styles.tileArt} iconSize={22} />
+                <Text style={styles.tileTitle} numberOfLines={1} ellipsizeMode="tail">{row.title}</Text>
+                <Text style={styles.count}>{row.plays} plays</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </>
       )}
 
       {suggestions.suggestions.length > 0 && (
         <>
-          <View style={styles.forYouHeader}>
-            <Text style={styles.sectionLabel}>For you</Text>
-            <Text style={styles.basis} numberOfLines={2}>{suggestions.basis}</Text>
-          </View>
-          <View style={styles.suggestionGrid}>
+          <SectionHead id="for-you" title="For you" />
+          <Text style={styles.basis} numberOfLines={2}>{suggestions.basis}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
             {suggestions.suggestions.map((suggestion) => (
               <TouchableOpacity
                 key={suggestion.track.id}
-                style={[styles.suggestionCard, { width: cardWidth }]}
+                style={styles.suggestionCard}
                 activeOpacity={0.75}
                 onPress={() => onPlaySuggestions(
                   suggestion.track,
@@ -167,14 +219,14 @@ export function ListeningInsights({
                 accessibilityLabel={`Play ${suggestion.track.title}. ${suggestion.reason}`}
               >
                 <View>
-                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={[styles.suggestionArt, { width: cardWidth, height: cardWidth }]} iconSize={28} />
-                  <View style={styles.suggestionPlay}><Play size={14} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
+                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestionArt} iconSize={26} />
+                  <View style={styles.suggestionPlay}><Play size={13} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
                 </View>
                 <Text style={styles.suggestionTitle} numberOfLines={1} ellipsizeMode="tail">{suggestion.track.title}</Text>
                 <Text style={styles.suggestionReason} numberOfLines={1} ellipsizeMode="tail">{suggestion.reason}</Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
         </>
       )}
     </View>
@@ -203,24 +255,22 @@ const styles = StyleSheet.create({
   sideValue: { ...TYPE.section, color: THEME.text.primary },
   sideLabel: { ...TYPE.caption, color: THEME.text.secondary },
   sideDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: THEME.border.glass },
-  sectionLabel: {
-    ...TYPE.caption, letterSpacing: 1.4, color: THEME.text.secondary,
-    paddingHorizontal: SIZES.md, paddingTop: SIZES.lg, paddingBottom: SIZES.sm,
+  sectionHead: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: SIZES.md, paddingTop: SIZES.lg, paddingBottom: SIZES.sm, minHeight: 48,
   },
-  chipRow: { paddingHorizontal: SIZES.md, gap: SIZES.sm },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, height: 36,
-    borderRadius: 18, backgroundColor: THEME.surface.raised, maxWidth: 220,
-  },
-  chipName: { ...TYPE.body, color: THEME.text.primary },
-  chipCount: { ...TYPE.caption, color: THEME.text.secondary },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm, paddingHorizontal: SIZES.md },
-  pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 32,
-    borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
-  },
-  pillText: { ...TYPE.caption, color: THEME.text.primary, maxWidth: 150 },
-  pillCount: { ...TYPE.caption, color: THEME.text.secondary },
+  sectionTitle: { ...TYPE.section, color: THEME.text.primary },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  seeAllText: { ...TYPE.caption, color: THEME.text.secondary },
+  row: { paddingHorizontal: SIZES.md, gap: SIZES.sm + 2, paddingRight: SIZES.xl },
+  artistCard: { width: 80, alignItems: 'center' },
+  artistArt: { width: 76, height: 76 },
+  artistArtRound: { borderRadius: 38 },
+  artistName: { ...TYPE.caption, color: THEME.text.primary, marginTop: 6, textAlign: 'center' },
+  count: { ...TYPE.caption, color: THEME.text.secondary, marginTop: 1 },
+  tile: { width: 112 },
+  tileArt: { width: 112, height: 112, borderRadius: 12 },
+  tileTitle: { ...TYPE.body, color: THEME.text.primary, marginTop: 6, fontSize: 13 },
   playedCard: {
     marginHorizontal: SIZES.md, borderRadius: 18, backgroundColor: THEME.background.elevated,
     borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, overflow: 'hidden',
@@ -233,19 +283,14 @@ const styles = StyleSheet.create({
   playedTitle: { ...TYPE.body, color: THEME.text.primary },
   playedArtist: { ...TYPE.caption, color: THEME.text.secondary },
   playedCount: { ...TYPE.caption, color: THEME.text.secondary },
-  forYouHeader: { paddingRight: SIZES.md },
-  basis: { ...TYPE.caption, color: THEME.text.secondary, paddingHorizontal: SIZES.md, marginTop: -SIZES.xs },
-  suggestionGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm + 2,
-    paddingHorizontal: SIZES.md, paddingTop: SIZES.sm,
-  },
-  suggestionCard: {},
-  suggestionArt: { borderRadius: 14 },
+  basis: { ...TYPE.caption, color: THEME.text.secondary, paddingHorizontal: SIZES.md, marginTop: -SIZES.xs, marginBottom: SIZES.xs },
+  suggestionCard: { width: 132 },
+  suggestionArt: { width: 132, height: 132, borderRadius: 14 },
   suggestionPlay: {
-    position: 'absolute', right: 8, bottom: 8, width: 28, height: 28, borderRadius: 14,
+    position: 'absolute', right: 8, bottom: 8, width: 26, height: 26, borderRadius: 13,
     backgroundColor: THEME.accent.action, alignItems: 'center', justifyContent: 'center',
   },
-  suggestionTitle: { ...TYPE.body, color: THEME.text.primary, marginTop: 8 },
+  suggestionTitle: { ...TYPE.body, color: THEME.text.primary, marginTop: 8, fontSize: 13 },
   suggestionReason: { ...TYPE.caption, color: THEME.text.secondary, marginTop: 2 },
   emptyCard: {
     margin: SIZES.md, padding: SIZES.lg, borderRadius: 18,
