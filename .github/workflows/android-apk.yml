@@ -44,7 +44,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '4'
+          APK_VERSION_CODE: '5'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -244,7 +244,14 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed'
+            if [[ "$GITHUB_RUN_NUMBER" == 5 ]]; then
+              echo '### What changed in Build 5'
+              echo '- History shows current and best listening streaks, most-played tracks over 30 days, top artists and languages. For You suggestions explain why each track was picked.'
+              echo '- Queue adds a now-playing card, counts and a Keep it going section based on listening history. Clear Up Next asks before removing tracks.'
+              echo '- Dates use day-first formatting, tabs leave room for the mini player, and the History list no longer clips against the title.'
+              echo
+            fi
+            echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
