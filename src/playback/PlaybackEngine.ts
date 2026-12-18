@@ -6,6 +6,7 @@ import {
   setIsAudioActiveAsync,
 } from 'expo-audio';
 import { appError, toAppError } from '../core/errors';
+import { recordPlaybackProblem } from './diagnostics';
 import { ResolvedStream, Track } from '../core/types';
 
 export type PlaybackStatus = {
@@ -70,6 +71,8 @@ export class PlaybackEngine {
     ready: boolean;
   } | null = null;
   private completionFired = false;
+  /** True once THIS load has actually reported playing, so a stale completion cannot fire. */
+  private tokenPlayed = false;
 
   private configured = false;
   /** Whether the media session/notification is currently attached. */
@@ -152,6 +155,10 @@ export class PlaybackEngine {
   }
 
   private handleStatus(s: any): void {
+    // Captured before this update overwrites the status: a completion that
+    // arrives while this load has never played is a leftover from the source
+    // that was just replaced, not the end of this track.
+    const wasPlaying = this.status.isPlaying;
     const duration = Number.isFinite(s?.duration) && s.duration > 0 ? s.duration : 0;
     const position = Number.isFinite(s?.currentTime) ? Math.max(0, s.currentTime) : 0;
 
@@ -195,6 +202,7 @@ export class PlaybackEngine {
 
     if (s?.isLoaded && s?.playing && this.pendingActivation?.token === this.loadToken) {
       this.activeMilestone?.callback('firstPlaying');
+      this.tokenPlayed = true;
       this.activeMilestone = null;
       this.pendingActivation.resolve();
       this.pendingActivation = null;
@@ -205,9 +213,32 @@ export class PlaybackEngine {
     if (s?.isLoaded && s?.playing) this.syncLockScreenOnce();
 
     // `didJustFinish` can repeat across updates; fire completion only once.
+    //
+    // It can also arrive from the source that was just replaced, a moment
+    // after a new load starts. That stale flag used to advance the queue and
+    // start loading the next track while the current one was still playing,
+    // which killed playback a few seconds in. A completion only counts when
+    // this load has actually played and the position is at the end.
     if (s?.didJustFinish && !this.completionFired) {
-      this.completionFired = true;
-      this.listeners.onComplete?.();
+      const nearEnd = duration === 0 || position >= Math.max(0, duration - 3000);
+      const started = this.tokenPlayed || wasPlaying;
+      if (started && nearEnd) {
+        this.completionFired = true;
+        this.listeners.onComplete?.();
+      } else {
+        this.completionFired = true;
+        console.info('[playback] ignored early completion', JSON.stringify({
+          position: Math.round(position),
+          duration: Math.round(duration),
+          started,
+        }));
+        recordPlaybackProblem({
+          phase: 'complete',
+          kind: 'early_completion',
+          detail: `position ${Math.round(position)} of ${Math.round(duration)}, started ${started}`,
+          at: Date.now(),
+        });
+      }
     }
   }
 
@@ -241,6 +272,7 @@ export class PlaybackEngine {
       if (token !== this.loadToken || options.isCurrent?.() === false) return;
 
       this.completionFired = false;
+      this.tokenPlayed = false;
 
       this.status = { ...IDLE_STATUS, isBuffering: true, volume: this.desiredVolume };
       this.listeners.onStatus?.(this.status);

@@ -36,6 +36,7 @@ import {
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
 import { streamResolver } from '../providers/stream/StreamResolver';
+import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
 
 type PlayerContextType = {
@@ -197,6 +198,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Tracks that failed in a row, reset by any track that plays. */
   const consecutiveFailures = useRef(0);
+  /**
+   * Tracks that would not play across this session, not just in a row. A track
+   * that starts and then dies resets consecutiveFailures, so a run of dead
+   * tracks could otherwise skip through his whole queue without a word.
+   */
+  const sessionFailures = useRef(0);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   /** Load id whose listen has already been written to history. */
   const historyWrittenFor = useRef<number | null>(null);
@@ -524,6 +531,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         // Always say what class of failure this was, in a form a bug report can
         // be diagnosed from: a dead resolve, a dropped connection, or a source
         // that returned nothing.
+        recordPlaybackProblem({
+          phase: 'load',
+          kind: err.kind,
+          detail: err.detail ?? err.message ?? null,
+          at: Date.now(),
+        });
         console.info('[playback] failure', JSON.stringify({
           failureClass: failureClassFor(err.kind),
           kind: err.kind,
@@ -554,13 +567,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         consecutiveFailures.current += 1;
 
         // Still not playable: step over it and keep the music going.
-        if (shouldAdvanceAfterFailure({
-          hasNext: queueRef.current.hasNext,
-          skipped: autoSkips.current,
-          maximum: MAX_AUTO_SKIPS,
-          consecutiveFailures: consecutiveFailures.current,
-        })) {
+        if (
+          shouldAdvanceAfterFailure({
+            hasNext: queueRef.current.hasNext,
+            skipped: autoSkips.current,
+            maximum: MAX_AUTO_SKIPS,
+            consecutiveFailures: consecutiveFailures.current,
+          }) &&
+          sessionFailures.current < MAX_CONSECUTIVE_FAILURES
+        ) {
           autoSkips.current += 1;
+          sessionFailures.current += 1;
           console.info('[playback] auto-skip', JSON.stringify({ skipped: autoSkips.current, consecutive: consecutiveFailures.current }));
           queueRef.current.next(false);
           bumpQueue();
@@ -577,7 +594,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setTransitionState('failed');
         setTransitionFeedback('hidden');
         setPendingTrack(null);
-        if (consecutiveFailures.current >= MAX_CONSECUTIVE_FAILURES) {
+        if (consecutiveFailures.current >= MAX_CONSECUTIVE_FAILURES || sessionFailures.current >= MAX_CONSECUTIVE_FAILURES) {
+          sessionFailures.current = 0;
           setError(null);
           setConnectionNotice("Can't reach your music right now. Check your connection, then try again.");
         } else {
@@ -660,7 +678,15 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     });
 
     playbackEngine.on('onError', (e) => {
-      if (transitioning.current) return;
+      const native = e instanceof AppError ? e : toAppError(e, 'playback_failed');
+      // Recorded before the transition guard: a native error that lands during
+      // a load is still the reason the track did not play, and it must not
+      // disappear just because the load is in flight.
+      recordPlaybackProblem({ phase: 'native', kind: native.kind, detail: native.detail ?? native.message ?? null, at: Date.now() });
+      if (transitioning.current) {
+        console.info('[playback] native error during load', native.kind);
+        return;
+      }
       clearBufferingTimers();
       failureActive.current = true;
       setIsLoading(false);
@@ -796,6 +822,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       }
       if (transitioning.current && loadingTrackId.current === track.id) return;
       nextIntent.current++;
+      sessionFailures.current = 0;
       refreshAfterNext.current = false;
       const intentAt = Date.now();
       autoSession.current++;

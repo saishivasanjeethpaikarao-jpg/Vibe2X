@@ -1,4 +1,6 @@
 import React, { useCallback, useState, useSyncExternalStore } from 'react';
+import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
+
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {
@@ -243,6 +245,9 @@ export default function SettingsScreen() {
           </TouchableOpacity>
           {!!updateStatus && <Text style={styles.updateStatus} accessibilityLiveRegion="polite">{updateStatus}</Text>}
         </View>
+
+        <Text style={styles.sectionLabel}>PLAYBACK</Text>
+        <LastPlaybackProblem />
 
         <Text style={styles.sectionLabel}>ABOUT</Text>
         <View style={styles.card}>
