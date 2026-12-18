@@ -44,7 +44,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '3'
+          APK_VERSION_CODE: '4'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
