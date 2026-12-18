@@ -172,24 +172,60 @@ jobs:
           APK: ${{ needs.apk.outputs.asset }}
         run: |
           set -euo pipefail
-          dex_list="$RUNNER_TEMP/vibe2x-dex-list.txt"
-          dex_strings="$RUNNER_TEMP/vibe2x-dex-strings.txt"
-          unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' > "$dex_list"
-          while IFS= read -r dex; do
-            printf 'Checking %s\n' "$dex"
-            unzip -p "$APK" "$dex" | LC_ALL=C strings -a
-          done < "$dex_list" > "$dex_strings"
-          {
-            echo '### Native transport strings from the downloaded APK'
-            grep -xF 'Vibe2XTransport' "$dex_strings" | sort -u
-            grep -xF 'expo.modules.audio.action.NEXT' "$dex_strings" | sort -u
-            grep -xF 'expo.modules.audio.action.PREVIOUS' "$dex_strings" | sort -u
-            if grep -xE 'Seek Backward|Seek Forward' "$dex_strings"; then
-              echo 'Stock expo-audio seek labels found. Refusing to publish.' >&2
-              exit 1
-            fi
-            echo 'Stock labels Seek Backward and Seek Forward: absent'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - "$APK" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          import struct
+          import sys
+          from zipfile import ZipFile
+
+          required = (
+              b"Vibe2XTransport",
+              b"expo.modules.audio.action.NEXT",
+              b"expo.modules.audio.action.PREVIOUS",
+          )
+          forbidden = (b"Seek Backward", b"Seek Forward")
+          evidence = {marker: [] for marker in required + forbidden}
+
+          with ZipFile(sys.argv[1]) as apk:
+              dex_names = [name for name in apk.namelist() if re.fullmatch(r"classes[0-9]*\.dex", name)]
+              if not dex_names:
+                  sys.exit("The APK contains no DEX files. Refusing to publish.")
+              for name in dex_names:
+                  dex = apk.read(name)
+                  if len(dex) < 112 or not re.fullmatch(b"dex\n0[0-9]{2}\x00", dex[:8]):
+                      sys.exit(f"Invalid DEX header in {name}")
+                  if struct.unpack_from("<I", dex, 40)[0] != 0x12345678:
+                      sys.exit(f"Unsupported DEX byte order in {name}")
+                  count, offset = struct.unpack_from("<II", dex, 56)
+                  end = offset + count * 4
+                  if end > len(dex):
+                      sys.exit(f"DEX string table is out of bounds in {name}")
+                  for (start,) in struct.iter_unpack("<I", dex[offset:end]):
+                      # Each DEX string_data_item starts with the UTF-16 length
+                      # as ULEB128. Its last byte can look like ASCII punctuation.
+                      for _ in range(5):
+                          if start >= len(dex):
+                              sys.exit(f"Invalid DEX string pointer in {name}")
+                          byte = dex[start]
+                          start += 1
+                          if not byte & 0x80:
+                              break
+                      else:
+                          sys.exit(f"Invalid DEX string length in {name}")
+                      stop = dex.find(b"\x00", start)
+                      if stop == -1:
+                          sys.exit(f"Unterminated DEX string in {name}")
+                      value = dex[start:stop]
+                      if value in evidence:
+                          evidence[value].append(name)
+
+          print("### Native transport strings from the downloaded APK")
+          for marker, names in evidence.items():
+              state = ", ".join(sorted(set(names))) if names else "absent"
+              print(f"- {marker.decode('ascii')}: {state}")
+          if not all(evidence[m] for m in required) or any(evidence[m] for m in forbidden):
+              sys.exit("Native transport DEX verification failed. Refusing to publish.")
+          PYTHON
 
       - name: Publish GitHub prerelease
         env:
