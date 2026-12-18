@@ -73,6 +73,13 @@ export class PlaybackEngine {
   private completionFired = false;
   /** True once THIS load has actually reported playing, so a stale completion cannot fire. */
   private tokenPlayed = false;
+  /**
+   * Whether this load's stale completion has already been written down. A
+   * stale flag can repeat on every status tick until the new source reports,
+   * and each repeat would otherwise rewrite the same record. Reporting is
+   * latched; the completion itself never is.
+   */
+  private staleCompletionReported = false;
 
   private configured = false;
   /** Whether the media session/notification is currently attached. */
@@ -200,6 +207,12 @@ export class PlaybackEngine {
 
     this.listeners.onStatus?.(this.status);
 
+    // Any update from this load that reports playing is proof the source the
+    // player holds has actually played. It is set here rather than only on
+    // activation so the fact outlives the activation promise: a load that is
+    // started paused still knows its own completion is real.
+    if (s?.isLoaded && s?.playing) this.tokenPlayed = true;
+
     if (s?.isLoaded && s?.playing && this.pendingActivation?.token === this.loadToken) {
       this.activeMilestone?.callback('firstPlaying');
       this.tokenPlayed = true;
@@ -220,13 +233,17 @@ export class PlaybackEngine {
     // which killed playback a few seconds in. A completion only counts when
     // this load has actually played and the position is at the end.
     if (s?.didJustFinish && !this.completionFired) {
-      const nearEnd = duration === 0 || position >= Math.max(0, duration - 3000);
+      // position and duration are SECONDS. The tolerance is three seconds.
+      const nearEnd = duration === 0 || position >= Math.max(0, duration - 3);
       const started = this.tokenPlayed || wasPlaying;
       if (started && nearEnd) {
         this.completionFired = true;
         this.listeners.onComplete?.();
-      } else {
-        this.completionFired = true;
+      } else if (!this.staleCompletionReported) {
+        // Ignored, and deliberately NOT latched: completionFired stays clear so
+        // this track's real end still fires once it has played to it. Setting
+        // it here would swallow the end of a track that is playing fine.
+        this.staleCompletionReported = true;
         console.info('[playback] ignored early completion', JSON.stringify({
           position: Math.round(position),
           duration: Math.round(duration),
@@ -273,6 +290,7 @@ export class PlaybackEngine {
 
       this.completionFired = false;
       this.tokenPlayed = false;
+      this.staleCompletionReported = false;
 
       this.status = { ...IDLE_STATUS, isBuffering: true, volume: this.desiredVolume };
       this.listeners.onStatus?.(this.status);
@@ -391,6 +409,8 @@ export class PlaybackEngine {
     this.activeMilestone = null;
     this.currentTrackId = null;
     this.completionFired = false;
+    this.tokenPlayed = false;
+    this.staleCompletionReported = false;
 
     try {
       this.player?.pause();

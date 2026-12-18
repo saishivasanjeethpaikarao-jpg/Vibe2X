@@ -110,3 +110,91 @@ describe('PlaybackEngine transition confirmation', () => {
     await engine.release();
   });
 });
+
+describe('PlaybackEngine completion guard', () => {
+  const emit = (status: Record<string, unknown>) => native.listeners.forEach((listener) => listener(status));
+
+  beforeEach(() => {
+    Platform.OS = 'web';
+    native.listeners.clear();
+    vi.clearAllMocks();
+  });
+
+  it('ignores a stale completion right after a load and still fires the real end', async () => {
+    const engine = new PlaybackEngine();
+    const complete = vi.fn();
+    engine.on('onComplete', complete);
+
+    const loading = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+
+    // The replaced source's last status: finished, and this load has not played.
+    emit({ isLoaded: true, playing: false, currentTime: 0, duration: 0, didJustFinish: true });
+    expect(complete).not.toHaveBeenCalled();
+
+    // The new source plays through to its end. The ignored completion must not
+    // have latched, or this end would be swallowed and the queue would go quiet.
+    emit({ isLoaded: true, playing: true, currentTime: 0, duration: 180 });
+    await loading;
+    emit({ isLoaded: true, playing: true, currentTime: 179, duration: 180, didJustFinish: true });
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await engine.release();
+  });
+
+  it('ignores a finish that arrives away from the end and fires at the real end', async () => {
+    const engine = new PlaybackEngine();
+    const complete = vi.fn();
+    engine.on('onComplete', complete);
+
+    const loading = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    emit({ isLoaded: true, playing: true, currentTime: 0, duration: 180 });
+    await loading;
+
+    // This source has played, so the flag is not stale by arrival time -- but a
+    // finish five seconds in is not the end of a three-minute track.
+    emit({ isLoaded: true, playing: true, currentTime: 5, duration: 180, didJustFinish: true });
+    expect(complete).not.toHaveBeenCalled();
+
+    emit({ isLoaded: true, playing: true, currentTime: 180, duration: 180, didJustFinish: true });
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await engine.release();
+  });
+
+  it('accepts a completion once the track has played to its end', async () => {
+    const engine = new PlaybackEngine();
+    const complete = vi.fn();
+    engine.on('onComplete', complete);
+
+    const loading = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    emit({ isLoaded: true, playing: true, currentTime: 0, duration: 180 });
+    await loading;
+
+    emit({ isLoaded: true, playing: true, currentTime: 177, duration: 180, didJustFinish: true });
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await engine.release();
+  });
+
+  it('advances only once when the same completion repeats', async () => {
+    const engine = new PlaybackEngine();
+    const complete = vi.fn();
+    engine.on('onComplete', complete);
+
+    const loading = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    emit({ isLoaded: true, playing: true, currentTime: 0, duration: 180 });
+    await loading;
+
+    const finished = { isLoaded: true, playing: true, currentTime: 180, duration: 180, didJustFinish: true };
+    emit(finished);
+    emit(finished);
+    emit(finished);
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await engine.release();
+  });
+});
