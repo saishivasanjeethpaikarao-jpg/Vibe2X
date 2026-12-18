@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Flame, Play } from 'lucide-react-native';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { THEME, SIZES, TYPE } from '../../constants/theme';
@@ -33,6 +33,10 @@ export function ListeningInsights({
   onPlayTrack: (track: Track, list: Track[]) => void;
   onPlaySuggestions: (track: Track, list: Track[]) => void;
 }) {
+  const { width } = useWindowDimensions();
+  // Two columns rather than a carousel: nothing gets clipped at the edge, so no
+  // title is ever cut mid-word.
+  const cardWidth = Math.floor((width - SIZES.md * 2 - (SIZES.sm + 2)) / 2) - 1;
   const stats = useMemo(() => listeningStats(history), [history]);
   const suggestions = useMemo(
     () => buildSuggestions({ library, history, liked, preferences, current: currentTrack, limit: 6 }),
@@ -149,11 +153,11 @@ export function ListeningInsights({
             <Text style={styles.sectionLabel}>For you</Text>
             <Text style={styles.basis} numberOfLines={2}>{suggestions.basis}</Text>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestionRow}>
+          <View style={styles.suggestionGrid}>
             {suggestions.suggestions.map((suggestion) => (
               <TouchableOpacity
                 key={suggestion.track.id}
-                style={styles.suggestionCard}
+                style={[styles.suggestionCard, { width: cardWidth }]}
                 activeOpacity={0.75}
                 onPress={() => onPlaySuggestions(
                   suggestion.track,
@@ -163,14 +167,14 @@ export function ListeningInsights({
                 accessibilityLabel={`Play ${suggestion.track.title}. ${suggestion.reason}`}
               >
                 <View>
-                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestionArt} iconSize={28} />
+                  <MusicArtwork uri={suggestion.track.albumImageUrl} style={[styles.suggestionArt, { width: cardWidth, height: cardWidth }]} iconSize={28} />
                   <View style={styles.suggestionPlay}><Play size={14} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
                 </View>
-                <Text style={styles.suggestionTitle} numberOfLines={2}>{suggestion.track.title}</Text>
-                <Text style={styles.suggestionReason} numberOfLines={2}>{suggestion.reason}</Text>
+                <Text style={styles.suggestionTitle} numberOfLines={1} ellipsizeMode="tail">{suggestion.track.title}</Text>
+                <Text style={styles.suggestionReason} numberOfLines={1} ellipsizeMode="tail">{suggestion.reason}</Text>
               </TouchableOpacity>
             ))}
-          </ScrollView>
+          </View>
         </>
       )}
     </View>
@@ -231,9 +235,12 @@ const styles = StyleSheet.create({
   playedCount: { ...TYPE.caption, color: THEME.text.secondary },
   forYouHeader: { paddingRight: SIZES.md },
   basis: { ...TYPE.caption, color: THEME.text.secondary, paddingHorizontal: SIZES.md, marginTop: -SIZES.xs },
-  suggestionRow: { paddingHorizontal: SIZES.md, gap: SIZES.sm + 2, paddingTop: SIZES.sm },
-  suggestionCard: { width: 132 },
-  suggestionArt: { width: 132, height: 132, borderRadius: 14 },
+  suggestionGrid: {
+    flexDirection: 'row', flexWrap: 'wrap', gap: SIZES.sm + 2,
+    paddingHorizontal: SIZES.md, paddingTop: SIZES.sm,
+  },
+  suggestionCard: {},
+  suggestionArt: { borderRadius: 14 },
   suggestionPlay: {
     position: 'absolute', right: 8, bottom: 8, width: 28, height: 28, borderRadius: 14,
     backgroundColor: THEME.accent.action, alignItems: 'center', justifyContent: 'center',

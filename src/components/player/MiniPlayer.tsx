@@ -40,6 +40,9 @@ const MiniPlayerProgress: React.FC = React.memo(() => {
 });
 MiniPlayerProgress.displayName = 'MiniPlayerProgress';
 
+/** Height of the floating bar itself, so screens can clear it exactly. */
+export const MINI_PLAYER_HEIGHT = 74;
+
 export const MiniPlayer: React.FC<MiniPlayerProps> = ({ 
   track, 
   isPlaying, 

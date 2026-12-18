@@ -20,6 +20,7 @@ import { TrackMark } from '../components/brand/TrackMark';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
+import { formatDateLong } from '../core/dateFormat';
 import { buildSuggestions } from '../features/insights/suggestions';
 import { upcomingDropTarget, QueueDragItem } from './queueDrag';
 
@@ -31,6 +32,7 @@ export default function QueueScreen() {
   const { createPlaylist, settings, liked, playlists, history } = useLibrary();
   const { show } = useSnackbar();
   const [selectedUpcoming, setSelectedUpcoming] = useState<Track | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [dragging, setDragging] = useState(false);
   const frozenDragData = useRef<QueueItem[] | null>(null);
   const {
@@ -246,7 +248,7 @@ export default function QueueScreen() {
                 style={styles.headerIcon}
                 onPress={() => {
                   if (currentTrack) {
-                    createPlaylist(`Queue • ${new Date().toLocaleDateString()}`, [currentTrack, ...upcomingEntries.map((entry) => entry.track)]);
+                    createPlaylist(`Queue • ${formatDateLong(Date.now())}`, [currentTrack, ...upcomingEntries.map((entry) => entry.track)]);
                   }
                 }}
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -255,26 +257,30 @@ export default function QueueScreen() {
               >
                 <ListPlus color={COLORS.text.secondary} size={20} />
               </TouchableOpacity>
-              {manualCount > 0 && <TouchableOpacity
-                  style={styles.clearUpNextButton}
-                  onPress={clearQueue}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear Up Next"
-                >
-                  <Text style={styles.clearText}>Clear Up Next</Text>
-                </TouchableOpacity>}
+
             </View>
           ) : (
             <View style={styles.headerIcon} />
           )}
         </View>
 
-        <Text style={styles.countsText}>
-          {upcomingEntries.length === 0
-            ? 'Nothing queued'
-            : `${upcomingEntries.length} up next${manualCount > 0 ? ` · ${manualCount} from you` : ''}${autoCount > 0 ? ` · ${autoCount} from Smart Continue` : ''}`}
-        </Text>
+        <View style={styles.countsRow}>
+          <Text style={styles.countsText}>
+            {upcomingEntries.length === 0
+              ? 'Nothing queued'
+              : `${upcomingEntries.length} up next${manualCount > 0 ? ` · ${manualCount} from you` : ''}${autoCount > 0 ? ` · ${autoCount} from Smart Continue` : ''}`}
+          </Text>
+          {manualCount > 0 && (
+            <TouchableOpacity
+              onPress={() => setConfirmClear(true)}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear Up Next"
+            >
+              <Text style={styles.clearLink}>Clear Up Next</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* Now Playing */}
         {currentTrack && (
@@ -382,6 +388,25 @@ export default function QueueScreen() {
           />
         )}
       </View>
+      <LiquidSheet visible={confirmClear} onClose={() => setConfirmClear(false)} accessibilityLabel="Clear Up Next">
+        <Text style={styles.sheetTitle}>Clear Up Next?</Text>
+        <Text style={styles.sheetBody}>
+          {manualCount === 1 ? 'This removes the song you added.' : `This removes the ${manualCount} songs you added.`} The song playing now keeps playing.
+        </Text>
+        <TouchableOpacity style={styles.sheetAction} onPress={() => setConfirmClear(false)} accessibilityRole="button">
+          <Text style={styles.sheetActionText}>Keep it</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.sheetAction, styles.sheetDestructive]}
+          onPress={() => { clearQueue(); setConfirmClear(false); show('Up Next cleared'); }}
+          accessibilityRole="button"
+        >
+          <Text style={styles.sheetActionText}>
+            {manualCount === 1 ? 'Clear the song' : `Clear ${manualCount} songs`}
+          </Text>
+        </TouchableOpacity>
+      </LiquidSheet>
+
       <LiquidSheet visible={selectedUpcoming !== null} onClose={() => setSelectedUpcoming(null)} accessibilityLabel="Queue actions">
         <Text style={styles.sheetTitle} numberOfLines={1}>{selectedUpcoming?.title}</Text>
         {selectedUpcoming && <>
@@ -411,12 +436,33 @@ const styles = StyleSheet.create({
     borderColor: THEME.border.glass,
     overflow: 'hidden',
   },
+  countsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: SIZES.sm,
+  },
   countsText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
     color: COLORS.text.secondary,
+    flex: 1,
+  },
+  clearLink: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.text.secondary,
+    textDecorationLine: 'underline',
+  },
+  sheetBody: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.text.secondary,
+    paddingHorizontal: SIZES.md,
     paddingBottom: SIZES.sm,
   },
+  sheetDestructive: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: THEME.border.glass },
   heroControls: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm },
   heroButton: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',

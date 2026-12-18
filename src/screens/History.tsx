@@ -9,6 +9,7 @@ import { MiniPlayer } from '../components/player/MiniPlayer';
 import { StatusBarScrim } from '../components/common/StatusBarScrim';
 import { ListeningInsights } from '../components/insights/ListeningInsights';
 import { Track } from '../core/types';
+import { formatWhen } from '../core/dateFormat';
 import { groupListeningHistory, ListeningHistoryRow } from '../core/listeningHistory';
 import { usePlayer } from '../hooks/usePlayer';
 import { useLibrary } from '../hooks/useLibrary';
@@ -113,8 +114,8 @@ export default function HistoryScreen() {
           onMorePress={setAddingTrack}
           isPlaying={currentTrack?.id === item.track.id && isPlaying}
         />
-        <Text style={styles.listenMeta} accessibilityLabel={`${item.playCount} meaningful listens. Last listened ${new Date(item.playedAt).toLocaleString()}`}>
-          {item.playCount} {item.playCount === 1 ? 'listen' : 'listens'} · Last listened {new Date(item.playedAt).toLocaleString()}
+        <Text style={styles.listenMeta} accessibilityLabel={`${item.playCount} meaningful listens. Last listened ${formatWhen(item.playedAt)}`}>
+          {item.playCount} {item.playCount === 1 ? 'listen' : 'listens'} · Last listened {formatWhen(item.playedAt)}
         </Text>
       </View>
     ),
