@@ -4,7 +4,10 @@ import {
   LONG_WAIT_FEEDBACK_MS,
   PlaybackTransition,
   PREPARING_FEEDBACK_MS,
-  shouldSkipFailedCandidate,
+  failureClassFor,
+  retryDelayFor,
+  shouldAdvanceAfterFailure,
+  MAX_CONSECUTIVE_FAILURES,
 } from '../transition';
 import { PlaybackTiming } from '../timing';
 
@@ -43,11 +46,30 @@ describe('playback transition feedback', () => {
   });
 
   it('skips a failed automatic candidate to the next item, with a bounded limit', () => {
-    expect(shouldSkipFailedCandidate('playback_failed', true, true, 0, 3)).toBe(true);
-    expect(shouldSkipFailedCandidate('playback_failed', false, true, 0, 3)).toBe(false);
-    expect(shouldSkipFailedCandidate('network', true, true, 0, 3)).toBe(false);
-    expect(shouldSkipFailedCandidate('source_unavailable', true, false, 0, 3)).toBe(false);
-    expect(shouldSkipFailedCandidate('track_unavailable', true, true, 3, 3)).toBe(false);
+    // Any single failure steps over the track, automatic or not: a bad song is
+    // never the user's decision.
+    expect(shouldAdvanceAfterFailure({ hasNext: true, skipped: 0, maximum: 3, consecutiveFailures: 1 })).toBe(true);
+    expect(shouldAdvanceAfterFailure({ hasNext: true, skipped: 0, maximum: 3, consecutiveFailures: 1, maxConsecutive: 2 })).toBe(true);
+    // Nothing left to play, the skip cap, or a run of failures all stop it.
+    expect(shouldAdvanceAfterFailure({ hasNext: false, skipped: 0, maximum: 3, consecutiveFailures: 1 })).toBe(false);
+    expect(shouldAdvanceAfterFailure({ hasNext: true, skipped: 3, maximum: 3, consecutiveFailures: 1 })).toBe(false);
+    expect(shouldAdvanceAfterFailure({ hasNext: true, skipped: 0, maximum: 3, consecutiveFailures: MAX_CONSECUTIVE_FAILURES })).toBe(false);
+  });
+
+  it('retries a track quietly before giving up on it', () => {
+    expect(retryDelayFor(0)).toBe(400);
+    expect(retryDelayFor(1)).toBe(1_200);
+    expect(retryDelayFor(2)).toBeNull();
+    expect(retryDelayFor(9)).toBeNull();
+  });
+
+  it('names the class of failure so a report can be diagnosed', () => {
+    expect(failureClassFor('network')).toBe('network');
+    expect(failureClassFor('timeout')).toBe('network');
+    expect(failureClassFor('track_unavailable')).toBe('resolution');
+    expect(failureClassFor('region_restricted')).toBe('resolution');
+    expect(failureClassFor('source_unavailable')).toBe('empty_source');
+    expect(failureClassFor('playback_failed')).toBe('other');
   });
 
   it('records stage durations without a URL, title, or credentials', () => {

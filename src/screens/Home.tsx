@@ -32,6 +32,7 @@ import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { HOME_PICK_FILTERS, homeQuickPicks, HomePick, HomePickFilter } from './homeQuickPicks';
 import { greetingForHour } from '../core/greeting';
+import { onRepeatTracks } from '../features/insights/listeningStats';
 
 const LOGO = require('../../assets/icon.png');
 
@@ -55,7 +56,9 @@ export default function HomeScreen() {
     next,
     addToQueue,
   } = usePlayer();
-  const { recentlyPlayed, playlists, profile, settings } = useLibrary();
+  const { recentlyPlayed, playlists, profile, settings, history } = useLibrary();
+  // Same listen log History reads, so there is one source of truth.
+  const onRepeat = useMemo(() => onRepeatTracks(history), [history]);
   const { show: showSnackbar } = useSnackbar();
   const [pickFilter, setPickFilter] = useState<HomePickFilter>('All');
   const quickPicks = useMemo(() => homeQuickPicks(playlists, settings.musicPreferences.languages, pickFilter), [playlists, settings.musicPreferences.languages, pickFilter]);
@@ -237,6 +240,37 @@ export default function HomeScreen() {
               <Text style={styles.startActionText}>Find music</Text><ArrowUpRight size={17} color={THEME.text.inverse} /></PressableScale>
           </View>
         )}
+        <SectionHeader
+          titleStyle={display()}
+          title="On repeat"
+          actionLabel="Open History"
+          onAction={() => navigation.navigate('HistoryTab' as never)}
+        />
+        {onRepeat.entries.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.repeatRow}>
+            {onRepeat.entries.map(({ track, plays }) => (
+              <PressableScale
+                key={track.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${track.title} by ${track.artist.name}. ${plays} plays in the last 30 days`}
+                onPress={() => playTrack(track, { tracks: onRepeat.entries.map((entry) => entry.track), label: 'On repeat' })}
+                style={styles.repeatTile}
+                contentStyle={styles.repeatTileContent}
+              >
+                <MusicArtwork uri={track.albumImageUrl} style={styles.repeatArt} iconSize={22} />
+                <Text numberOfLines={2} style={[styles.repeatTitle, body(track.title)]}>{track.title}</Text>
+                <Text numberOfLines={1} style={styles.repeatPlays}>{plays} plays</Text>
+              </PressableScale>
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={styles.repeatEmpty} accessibilityLiveRegion="polite">
+            {onRepeat.windowPlays === 0
+              ? 'Nothing on repeat yet. Songs you play twice in a month show up here.'
+              : 'Nothing yet. A song needs two plays in a month to land here, so this stays empty rather than padding itself.'}
+          </Text>
+        )}
+
         <Text accessibilityRole="header" style={[styles.pickHeading, display()]}>Quick picks</Text>
         <View style={styles.pickFilters}>
           {HOME_PICK_FILTERS.map((filter) => <TouchableOpacity key={filter} accessibilityRole="button" accessibilityState={{ selected: pickFilter === filter }}
@@ -427,6 +461,13 @@ const styles = StyleSheet.create({
   pickChip: { minHeight: 48, minWidth: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.signal },
   pickChipActive: { backgroundColor: THEME.accent.chipFill, borderColor: THEME.accent.chipFill },
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
+  repeatRow: { gap: SIZES.sm, paddingRight: SIZES.lg },
+  repeatTile: { width: 104 },
+  repeatTileContent: { width: 104 },
+  repeatArt: { width: 104, height: 104, borderRadius: SIZES.radius.md },
+  repeatTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 13, marginTop: SIZES.xs },
+  repeatPlays: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 11, marginTop: 2 },
+  repeatEmpty: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
   pickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm },
   pickTile: { width: '49%' },
   pickTileContent: { minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: SIZES.xs, gap: SIZES.sm, backgroundColor: THEME.background.elevated, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },

@@ -27,7 +27,10 @@ import {
   LONG_WAIT_FEEDBACK_MS,
   PlaybackTransition,
   PREPARING_FEEDBACK_MS,
-  shouldSkipFailedCandidate,
+  failureClassFor,
+  MAX_CONSECUTIVE_FAILURES,
+  retryDelayFor,
+  shouldAdvanceAfterFailure,
   TransitionFeedback,
   TransitionState,
 } from '../playback/transition';
@@ -48,6 +51,11 @@ type PlayerContextType = {
   error: string | null;
   clearError: () => void;
   retry: () => void;
+  /**
+   * Set when several tracks in a row would not play, which is a connection or
+   * source problem rather than one bad song. Deliberately not track-specific.
+   */
+  connectionNotice: string | null;
 
   duration: number;
   volume: number;
@@ -183,6 +191,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
    * queue full of dead videos stops instead of racing to the end.
    */
   const autoSkips = useRef(0);
+  /** Quiet retries used by the track being loaded now. */
+  const quietRetries = useRef(0);
+  /** Pending quiet retry, cancelled by any newer intent. */
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Tracks that failed in a row, reset by any track that plays. */
+  const consecutiveFailures = useRef(0);
+  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   /** Load id whose listen has already been written to history. */
   const historyWrittenFor = useRef<number | null>(null);
 
@@ -380,6 +395,14 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         return;
       }
 
+      // A newer intent always wins: a quiet retry still waiting its turn is
+      // dropped, and a different track starts with a full set of attempts.
+      if (retryTimer.current) {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+      if (lastAttempt.current?.track.id !== track.id) quietRetries.current = 0;
+
       const id = transition.current.begin(track.id);
       if (id === null) return; // repeated tap on the same resolving selection
       failureActive.current = false;
@@ -460,6 +483,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setPendingTrack(null);
         setIsLoading(false);
         autoSkips.current = 0;
+        quietRetries.current = 0;
+        consecutiveFailures.current = 0;
+        setConnectionNotice(null);
         loadingTrackId.current = null;
         if (__DEV__) console.log('[playback] started', track.title);
         LibraryService.recordPlay(track);
@@ -495,15 +521,47 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           MusicService.invalidateStream(track);
         }
 
-        // A track that simply cannot play should not strand the queue: step
-        // over it and keep going. Network failures are NOT skipped -- the
-        // next track would fail identically, so the error is shown instead.
-        if (shouldSkipFailedCandidate(
-          err.kind, Boolean(track.isAutoSuggested), queueRef.current.hasNext,
-          autoSkips.current, MAX_AUTO_SKIPS
-        )) {
+        // Always say what class of failure this was, in a form a bug report can
+        // be diagnosed from: a dead resolve, a dropped connection, or a source
+        // that returned nothing.
+        console.info('[playback] failure', JSON.stringify({
+          failureClass: failureClassFor(err.kind),
+          kind: err.kind,
+          detail: err.detail ?? null,
+          attempt: quietRetries.current,
+          consecutive: consecutiveFailures.current,
+          automatic: Boolean(track.isAutoSuggested),
+        }));
+
+        // One bad track must never become his decision. Try it again, quietly.
+        const retryDelay = retryDelayFor(quietRetries.current);
+        if (retryDelay !== null) {
+          quietRetries.current += 1;
+          setError(null);
+          transition.current.advance(id, 'paused');
+          setTransitionState('paused');
+          setTransitionFeedback('hidden');
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null;
+            // A newer load or a different track means this retry is stale.
+            if (loadId.current !== id) return;
+            if (queueRef.current.current?.id !== track.id) return;
+            void loadCurrent({ autoPlay: true, intentAt: options.intentAt });
+          }, retryDelay);
+          return;
+        }
+
+        consecutiveFailures.current += 1;
+
+        // Still not playable: step over it and keep the music going.
+        if (shouldAdvanceAfterFailure({
+          hasNext: queueRef.current.hasNext,
+          skipped: autoSkips.current,
+          maximum: MAX_AUTO_SKIPS,
+          consecutiveFailures: consecutiveFailures.current,
+        })) {
           autoSkips.current += 1;
-          if (__DEV__) console.log('[playback] auto-skip', autoSkips.current, 'past', track.title);
+          console.info('[playback] auto-skip', JSON.stringify({ skipped: autoSkips.current, consecutive: consecutiveFailures.current }));
           queueRef.current.next(false);
           bumpQueue();
           persistQueue();
@@ -511,12 +569,20 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           return;
         }
 
+        // Stop here. Either nothing is left to play, or several tracks in a row
+        // have failed, which is the connection or the source, not this song.
         autoSkips.current = 0;
         failureActive.current = true;
         transition.current.advance(id, 'failed');
         setTransitionState('failed');
-        setTransitionFeedback('failed');
-        setError(messageFor(err));
+        setTransitionFeedback('hidden');
+        setPendingTrack(null);
+        if (consecutiveFailures.current >= MAX_CONSECUTIVE_FAILURES) {
+          setError(null);
+          setConnectionNotice("Can't reach your music right now. Check your connection, then try again.");
+        } else {
+          setError(messageFor(err));
+        }
       }
     },
     [bumpQueue, persistQueue, fillAuto, clearFeedbackTimers, clearBufferingTimers, startFeedbackTimers, scheduleNext]
@@ -932,6 +998,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     nextIntent.current++;
     setError(null);
+    setConnectionNotice(null);
+    quietRetries.current = 0;
+    consecutiveFailures.current = 0;
+    autoSkips.current = 0;
     MusicService.invalidateStream(attempt.track);
     void loadCurrent({ autoPlay: true, startPosition: attempt.position });
   }, [loadCurrent]);
@@ -1122,6 +1192,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       error,
       clearError,
       retry,
+      connectionNotice,
 
       duration,
       volume,
@@ -1177,6 +1248,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       error,
       clearError,
       retry,
+      connectionNotice,
       duration,
       volume,
       setVolume,

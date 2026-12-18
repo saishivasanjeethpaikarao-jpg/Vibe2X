@@ -91,6 +91,7 @@ export default function NowPlayingScreen() {
     setSleepTimer,
     stopAtEndOfQueue,
     setStopAtEndOfQueue,
+    connectionNotice,
   } = usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { show } = useSnackbar();
@@ -290,6 +291,18 @@ export default function NowPlayingScreen() {
         )}
 
         <SeekBar onSeek={seekTo} />
+
+        {connectionNotice && (
+          <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+            <Text style={styles.errorText}>Playback stopped</Text>
+            <Text style={styles.errorHint} numberOfLines={2}>{connectionNotice}</Text>
+            <View style={styles.errorActions}>
+              <TouchableOpacity onPress={retry} accessibilityRole="button" accessibilityLabel="Try again" style={styles.errorAction}>
+                <Text style={styles.errorActionText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {error && (
           <View style={styles.errorBanner} accessibilityLiveRegion="polite">

@@ -22,17 +22,49 @@ export function feedbackFor(state: TransitionState, elapsedMs: number): Transiti
   return elapsedMs >= LONG_WAIT_FEEDBACK_MS ? 'long' : 'preparing';
 }
 
-/** Only definite item failures (or a failed automatic stream) advance automatically. */
-export function shouldSkipFailedCandidate(
-  kind: ErrorKind,
-  isAutomatic: boolean,
-  hasNext: boolean,
-  skipped: number,
-  maximum: number
-): boolean {
-  if (!hasNext || skipped >= maximum) return false;
-  return kind === 'track_unavailable' || kind === 'region_restricted' ||
-    kind === 'source_unavailable' || (isAutomatic && kind === 'playback_failed');
+/** Quiet retries for one track before the player steps over it. */
+export const MAX_QUIET_RETRIES = 2;
+
+/**
+ * Backoff for a quiet retry, or null when the track has used its attempts.
+ * Short: the user should hear the song, or the next one, not a countdown.
+ */
+export function retryDelayFor(attempt: number): number | null {
+  const delays = [400, 1_200];
+  return attempt < delays.length ? delays[attempt] : null;
+}
+
+/** What actually went wrong, for the log line a report is diagnosed from. */
+export type FailureClass = 'network' | 'resolution' | 'empty_source' | 'other';
+
+export function failureClassFor(kind: ErrorKind): FailureClass {
+  if (kind === 'network' || kind === 'timeout') return 'network';
+  if (kind === 'track_unavailable' || kind === 'region_restricted') return 'resolution';
+  if (kind === 'source_unavailable') return 'empty_source';
+  return 'other';
+}
+
+/** Failures in a row that mean the connection or the source is down, not one bad track. */
+export const MAX_CONSECUTIVE_FAILURES = 3;
+
+/**
+ * Whether a failure that survived its retries should step to the next track.
+ *
+ * It stops for two reasons: nothing is left to play, or several tracks in a row
+ * have failed, which is a connection or source problem and would otherwise
+ * race to the end of the queue.
+ */
+export function shouldAdvanceAfterFailure(args: {
+  hasNext: boolean;
+  skipped: number;
+  maximum: number;
+  consecutiveFailures: number;
+  maxConsecutive?: number;
+}): boolean {
+  const { hasNext, skipped, maximum, consecutiveFailures, maxConsecutive = MAX_CONSECUTIVE_FAILURES } = args;
+  if (!hasNext) return false;
+  if (skipped >= maximum) return false;
+  return consecutiveFailures < maxConsecutive;
 }
 
 /** Prevents a duplicate tap from starting another resolve and rejects stale completions. */

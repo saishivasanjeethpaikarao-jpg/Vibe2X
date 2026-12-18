@@ -138,3 +138,34 @@ export function listeningStats(
     hasEnoughData: inWindow.length >= MIN_PLAYS && daysListened >= MIN_DAYS,
   };
 }
+
+/**
+ * "On repeat": what he actually plays again and again, from the same listen log
+ * History reads. A song needs two plays inside the window to qualify, so the row
+ * never pads itself with tracks he barely touched just to fill the space.
+ */
+export const ON_REPEAT_MIN_PLAYS = 2;
+
+export type RepeatEntry = { track: Track; plays: number };
+
+export function onRepeatTracks(
+  history: readonly ListenEntry[],
+  now: number = Date.now(),
+  limit = 6,
+): { entries: RepeatEntry[]; windowPlays: number } {
+  const windowStart = now - STATS_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const counts = new Map<string, RepeatEntry>();
+  let windowPlays = 0;
+  for (const entry of history) {
+    if (entry.playedAt < windowStart || entry.playedAt > now) continue;
+    windowPlays += 1;
+    const existing = counts.get(entry.track.id);
+    if (existing) existing.plays += 1;
+    else counts.set(entry.track.id, { track: entry.track, plays: 1 });
+  }
+  const entries = [...counts.values()]
+    .filter((entry) => entry.plays >= ON_REPEAT_MIN_PLAYS)
+    .sort((a, b) => b.plays - a.plays || a.track.title.localeCompare(b.track.title))
+    .slice(0, limit);
+  return { entries, windowPlays };
+}

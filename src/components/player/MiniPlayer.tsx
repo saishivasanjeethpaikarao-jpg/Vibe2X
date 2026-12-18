@@ -52,18 +52,20 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   tabBarHeight = Platform.OS === 'ios' ? 88 : 72,
 }) => {
   const [showSource, setShowSource] = useState(false);
-  const { pendingTrack, transitionState, transitionFeedback, retry } = usePlayer();
+  const { pendingTrack, transitionState, transitionFeedback, retry, connectionNotice } = usePlayer();
   const showingPending = Boolean(pendingTrack && transitionFeedback !== 'hidden');
   const displayedTrack = showingPending ? pendingTrack : track;
   const bufferingCurrent = !pendingTrack && transitionState === 'buffering' && transitionFeedback !== 'hidden';
   const preparing = (showingPending && transitionFeedback !== 'failed') || bufferingCurrent;
   const failed = showingPending && transitionFeedback === 'failed';
   const transitioning = transitionState === 'resolving' || transitionState === 'preparing' || transitionState === 'buffering';
-  const stateLabel = transitionFeedback === 'long'
-    ? 'Taking a little longer…'
-    : transitionFeedback === 'preparing'
-      ? 'Getting your next vibe…'
-      : "Couldn't play this song";
+  const stateLabel = connectionNotice
+    ? 'Connection problem · tap play to try again'
+    : transitionFeedback === 'long'
+      ? 'Taking a little longer…'
+      : transitionFeedback === 'preparing'
+        ? 'Getting your next vibe…'
+        : 'Paused';
 
   if (!displayedTrack) return null;
 

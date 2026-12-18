@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestStreakFromDays, currentStreakFromDays, dayKey, listeningStats } from '../listeningStats';
+import { bestStreakFromDays, currentStreakFromDays, dayKey, listeningStats, onRepeatTracks } from '../listeningStats';
 import { Track } from '../../../core/types';
 
 const track = (id: string, artist: string, album?: string, language?: string): Track => ({
@@ -72,5 +72,40 @@ describe('listening stats', () => {
       windowPlays: 0, totalPlays: 0, daysListened: 0, currentStreak: 0, bestStreak: 0,
       topArtists: [], topAlbums: [], topLanguages: [], topTracks: [], hasEnoughData: false,
     });
+  });
+});
+
+describe('on repeat', () => {
+  it('ranks what he actually plays twice, and never pads the row', () => {
+    const a = track('a', 'Arijit');
+    const b = track('b', 'Sid');
+    const c = track('c', 'Armaan');
+    const history = [
+      listen(a, '2026-12-18T10:00:00'), listen(a, '2026-12-17T10:00:00'), listen(a, '2026-12-16T10:00:00'),
+      listen(b, '2026-12-18T11:00:00'), listen(b, '2026-12-17T11:00:00'),
+      listen(c, '2026-12-18T12:00:00'),
+    ];
+    const result = onRepeatTracks(history, NOW);
+    expect(result.entries.map((entry) => [entry.track.id, entry.plays])).toEqual([['a', 3], ['b', 2]]);
+    expect(result.windowPlays).toBe(6);
+  });
+
+  it('stays empty rather than showing one-play tracks', () => {
+    const history = [listen(track('a', 'Arijit'), '2026-12-18T10:00:00'), listen(track('b', 'Sid'), '2026-12-18T11:00:00')];
+    const result = onRepeatTracks(history, NOW);
+    expect(result.entries).toHaveLength(0);
+    // The count still tells the screen which honest line to show.
+    expect(result.windowPlays).toBe(2);
+  });
+
+  it('ignores plays older than the window and caps the row', () => {
+    const old = track('old', 'Arijit');
+    const history = [listen(old, '2026-09-01T10:00:00'), listen(old, '2026-09-02T10:00:00')];
+    expect(onRepeatTracks(history, NOW).entries).toHaveLength(0);
+    expect(onRepeatTracks(history, NOW).windowPlays).toBe(0);
+
+    const many = Array.from({ length: 10 }, (_, index) => track(`t${index}`, 'Arijit'));
+    const plays = many.flatMap((item) => [listen(item, '2026-12-18T10:00:00'), listen(item, '2026-12-17T10:00:00')]);
+    expect(onRepeatTracks(plays, NOW).entries).toHaveLength(6);
   });
 });
