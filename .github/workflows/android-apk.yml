@@ -44,7 +44,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '8'
+          APK_VERSION_CODE: '9'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -250,12 +250,11 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 8 ]]; then
-              echo '### What changed in Build 8'
-              echo '- Vibe2X can open audio files from Android. Choose it in Open with, or make it the default for those files if your phone offers that option. Vibe2X imports the file and starts playing it.'
-              echo '- History now previews Top artists, Most played, Albums, Languages and For you. Each section has a See all page.'
-              echo '- History uses artist avatars, album covers and language artwork when available, with a consistent initial-and-colour fallback.'
-              echo '- Most played groups duplicate entries for the same song into one row and combines their play counts.'
+            if [[ "$GITHUB_RUN_NUMBER" == 9 ]]; then
+              echo '### What changed in Build 9'
+              echo '- Home is organized into shelves for your recent listening, playlists and languages, plus catalogue picks such as Trending in India, New releases, Top hits and Chill. Shelves with fewer than four results are hidden rather than padded.'
+              echo '- Cards put the title and artist first, with a glimpse of the next card. When online picks are unavailable, Home shows a quiet note farther down the page instead of a hero card.'
+              echo '- Search opens with Your artists, Your library and Languages, using artwork in place of letter tiles. The History hub is unchanged.'
               echo
             fi
             echo '### Commit history'
