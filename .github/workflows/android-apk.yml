@@ -44,7 +44,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '7'
+          APK_VERSION_CODE: '8'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -120,6 +120,12 @@ jobs:
             exit 1
           fi
           "$aapt" dump xmltree "$asset" AndroidManifest.xml > "$RUNNER_TEMP/vibe2x-manifest.txt"
+          for manifest_marker in android.intent.category.APP_MUSIC android.intent.action.VIEW 'audio/*' '"content"' '"file"'; do
+            if ! grep -Fq -- "$manifest_marker" "$RUNNER_TEMP/vibe2x-manifest.txt"; then
+              printf 'Missing expected audio-open manifest marker: %s\n' "$manifest_marker" >&2
+              exit 1
+            fi
+          done
           if grep -q 'DevLauncherActivity' "$RUNNER_TEMP/vibe2x-manifest.txt"; then
             echo 'Expo development launcher is present' >&2
             exit 1
@@ -244,10 +250,12 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 7 ]]; then
-              echo '### What changed in Build 7'
-              echo '- If a track fails, Vibe2X tries again twice without interrupting you, then moves to the next song. When three tracks in a row fail, it shows one connection notice.'
-              echo '- Home adds On repeat above Quick picks, with play counts for songs you listened to at least twice in the last 30 days.'
+            if [[ "$GITHUB_RUN_NUMBER" == 8 ]]; then
+              echo '### What changed in Build 8'
+              echo '- Vibe2X can open audio files from Android. Choose it in Open with, or make it the default for those files if your phone offers that option. Vibe2X imports the file and starts playing it.'
+              echo '- History now previews Top artists, Most played, Albums, Languages and For you. Each section has a See all page.'
+              echo '- History uses artist avatars, album covers and language artwork when available, with a consistent initial-and-colour fallback.'
+              echo '- Most played groups duplicate entries for the same song into one row and combines their play counts.'
               echo
             fi
             echo '### Commit history'
