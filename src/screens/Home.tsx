@@ -498,12 +498,16 @@ const styles = StyleSheet.create({
   pickChipText: { ...TYPE.caption, color: THEME.text.secondary }, pickChipTextActive: { color: THEME.accent.chipText },
   catalogNotice: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, paddingHorizontal: SIZES.md, paddingTop: SIZES.md },
   shelfRow: { gap: SIZES.sm + 4, paddingRight: SIZES.xl },
-  shelfCard: { width: 148 },
-  shelfCardContent: { width: 148 },
-  shelfArt: { width: 148, height: 148, borderRadius: 14 },
-  shelfKind: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 11, marginTop: SIZES.sm },
-  shelfTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 14, lineHeight: 18, marginTop: 2 },
-  shelfSub: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  // 136 + the row gap leaves ~47pt of the next card showing at 360pt wide:
+  // enough that the peeking card reads as a card instead of a column of cut letters.
+  shelfCard: { width: 136 },
+  shelfCardContent: { width: 136 },
+  shelfArt: { width: 136, height: 136, borderRadius: 14 },
+  // Fixed to the card width: text must never shrink into the sliver of a
+  // peeking card, which reads as broken letters rather than a card at the edge.
+  shelfKind: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 11, marginTop: SIZES.sm, width: 136 },
+  shelfTitle: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 14, lineHeight: 18, marginTop: 2, width: 136 },
+  shelfSub: { color: THEME.text.secondary, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, marginTop: 2, width: 136 },
   artistHead: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingHorizontal: SIZES.md, paddingTop: SIZES.lg, paddingBottom: SIZES.sm },
   artistHeadArt: { width: 44, height: 44, borderRadius: 22 },
   artistHeadCopy: { flex: 1, minWidth: 0 },

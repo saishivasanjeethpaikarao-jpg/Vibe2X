@@ -28,6 +28,18 @@ describe('home shelves', () => {
 
   it('drops a shelf that cannot fill a row', () => {
     expect(shelfCards([track('One'), track('Two')], { excludeKeys: new Set() })).toEqual([]);
+    // Three is still under the four-card minimum.
+    expect(shelfCards([track('One'), track('Two'), track('Three')], { excludeKeys: new Set() })).toEqual([]);
+  });
+
+  it('drops a shelf when the query returns nothing at all', () => {
+    expect(shelfCards([], { excludeKeys: new Set() })).toEqual([]);
+  });
+
+  it('drops a shelf when every hit is a song he already owns', () => {
+    const owned = [track('Hukum'), track('Naa Ready'), track('Badass'), track('Ratata')];
+    const keys = new Set(owned.map((item) => `${item.artist.name.toLowerCase()}|${item.title.toLowerCase()}`));
+    expect(shelfCards(owned, { excludeKeys: keys })).toEqual([]);
   });
 
   it('keeps one card per song even across duplicate uploads', () => {

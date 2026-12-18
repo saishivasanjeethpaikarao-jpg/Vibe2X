@@ -12,7 +12,7 @@ export const SectionHeader = React.memo(function SectionHeader({
 }: Props) {
   return (
     <View style={styles.container}>
-      <Text style={[styles.title, titleStyle]} accessibilityRole="header">{title}</Text>
+      <Text style={[styles.title, titleStyle]} accessibilityRole="header" numberOfLines={2}>{title}</Text>
       {actionLabel && onAction ? (
         <TouchableOpacity
           style={styles.action}
@@ -36,7 +36,9 @@ const styles = StyleSheet.create({
     marginTop: SIZES.lg,
     marginBottom: SIZES.sm,
   },
-  title: { ...TYPE.section, fontFamily: FONTS.medium, color: THEME.text.primary },
-  action: { minHeight: 48, justifyContent: 'center', paddingLeft: SIZES.md },
+  // The title takes the room it needs and wraps; the action keeps its own
+  // column so a long shelf name never rides up into it.
+  title: { ...TYPE.section, fontFamily: FONTS.medium, color: THEME.text.primary, flex: 1, marginRight: SIZES.sm },
+  action: { minHeight: 48, justifyContent: 'center', paddingLeft: SIZES.sm, flexShrink: 0 },
   actionLabel: { fontFamily: FONTS.medium, fontSize: 13, color: THEME.text.secondary },
 });

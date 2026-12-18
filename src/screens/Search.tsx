@@ -9,6 +9,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Keyboard,
+  Platform,
+  TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
@@ -40,6 +42,10 @@ const BROWSE_ICONS: Record<string, React.ComponentType<{ color: string; size: nu
 const MOODS = [{ label: 'Chill', query: 'chill relaxing songs', Icon: ChillIcon }, { label: 'Focus', query: 'focus instrumental music', Icon: FocusIcon },
   { label: 'Energy', query: 'high energy songs', Icon: EnergyIcon }];
 
+// On web the browser draws its own focus outline, which sits off the field's
+// rounded corners. The field shows focus with its border instead.
+const webInputReset = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
+
 const FILTERS: SearchFilter[] = ['All', 'Songs', 'Artists', 'Albums', 'Playlists'];
 
 type SearchSectionKind = 'track' | 'artist' | 'album' | 'playlist';
@@ -57,7 +63,8 @@ export default function SearchScreen() {
   const lastFocusRequest = useRef<number>(0);
   const lastQueryRequest = useRef<number>(0);
   const { params } = useRoute<RouteProp<{ SearchTab: { focusRequest?: number; queryRequest?: number; initialQuery?: string } }, 'SearchTab'>>();
-  const { settings, history } = useLibrary();
+  const { settings, history, playlists } = useLibrary();
+  const playlistsWithCover = useMemo(() => playlists.filter((playlist) => playlist.id !== 'liked'), [playlists]);
   const languageChoices = useMemo(() => [...new Set([...settings.musicPreferences.languages.filter((name) => name !== 'Other'), ...LANGUAGE_CHOICES.filter((name) => name !== 'Other')])], [settings.musicPreferences.languages]);
   useFocusEffect(useCallback(() => {
     const request = params?.focusRequest;
@@ -94,6 +101,25 @@ export default function SearchScreen() {
 
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next, addToQueue } = usePlayer();
   const [categoryArtwork, setCategoryArtwork] = useState<Record<string, string>>({});
+  // Search always has something to tap: his artists, his playlists and albums,
+  // and his languages. A tile carries real artwork where there is any, so the
+  // page is never a field and then nothing.
+  const searchArtists = useMemo(
+    () => listeningStats(history, Date.now(), undefined, 8).topArtists.filter((artist) => artist.artworkUri),
+    [history],
+  );
+  const searchCollections = useMemo(() => {
+    const stats = listeningStats(history, Date.now(), undefined, 8);
+    const albums = stats.topAlbums.filter((album) => album.artworkUri).map((album) => ({
+      id: `album:${album.name}`, title: album.name, artworkUri: album.artworkUri,
+    }));
+    const playlists = playlistsWithCover.map((playlist) => ({
+      id: `playlist:${playlist.id}`, title: playlist.name,
+      artworkUri: playlist.coverImageUrl === 'liked_songs_gradient' ? undefined : playlist.coverImageUrl,
+    })).filter((item) => item.artworkUri);
+    return [...playlists, ...albums].slice(0, 10);
+  }, [history, playlistsWithCover]);
+
   // A language tile carries the cover of the song played most in it, so it is
   // never a glyph and never a bare text pill.
   const languageArtwork = useMemo(() => {
@@ -224,11 +250,11 @@ export default function SearchScreen() {
             <View style={styles.kickerRow}><VibeIcon size={17} color={THEME.accent.ionLight} /><Text style={styles.kicker}>DISCOVERY</Text></View>
             <Text style={styles.headerTitle} accessibilityRole="header">Search</Text>
 
-            <View style={[styles.searchContainer, isFocused && styles.searchFocused]}>
+            <View style={styles.searchContainer}>
               <SearchIcon color={COLORS.text.secondary} size={20} />
               <TextInput
                 ref={input}
-                style={styles.searchInput}
+                style={[styles.searchInput, webInputReset]}
                 placeholder="Songs, artists, albums..."
                 placeholderTextColor={COLORS.text.secondary}
                 value={query}
@@ -281,6 +307,36 @@ export default function SearchScreen() {
                     ))}
                   </View>
                 )}
+                {searchArtists.length > 0 && (
+                  <>
+                    <Text style={styles.sectionTitle} accessibilityRole="header">Your artists</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
+                      {searchArtists.map((artist) => (
+                        <TouchableOpacity key={artist.name} style={styles.artistTile} activeOpacity={0.8} accessibilityRole="button"
+                          accessibilityLabel={`Search ${artist.name}`} onPress={() => { Keyboard.dismiss(); searchNow(artist.name, 'All'); }}>
+                          <MusicArtwork uri={artist.artworkUri} style={styles.artistTileArt} iconSize={22} label={artist.name} />
+                          <Text style={styles.languageName} numberOfLines={1}>{artist.name}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </>
+                )}
+
+                {searchCollections.length > 0 && (
+                  <>
+                    <Text style={styles.sectionTitle} accessibilityRole="header">Your library</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
+                      {searchCollections.map((item) => (
+                        <TouchableOpacity key={item.id} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
+                          accessibilityLabel={`Search ${item.title}`} onPress={() => { Keyboard.dismiss(); searchNow(item.title, 'All'); }}>
+                          <MusicArtwork uri={item.artworkUri} style={styles.languageArt} iconSize={22} label={item.title} />
+                          <Text style={styles.languageName} numberOfLines={2}>{item.title}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </>
+                )}
+
                 <Text style={styles.sectionTitle} accessibilityRole="header">Languages</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
                   {languageChoices.filter((name) => languageArtwork.get(name.toLowerCase())).map((name) => (
@@ -400,10 +456,6 @@ const styles = StyleSheet.create({
     minHeight: 54,
     marginBottom: SIZES.md,
   },
-  searchFocused: {
-    borderColor: THEME.border.focus,
-    backgroundColor: THEME.surface.interactive,
-  },
   clearButton: {
     width: 48,
     height: 48,
@@ -423,6 +475,8 @@ const styles = StyleSheet.create({
   kicker: { ...TYPE.caption, letterSpacing: 2, color: THEME.text.secondary },
   languageRow: { gap: SIZES.sm + 4, paddingHorizontal: SIZES.md, paddingBottom: SIZES.sm, paddingRight: SIZES.xl },
   languageTile: { width: 104 },
+  artistTile: { width: 84, alignItems: 'center' },
+  artistTileArt: { width: 80, height: 80, borderRadius: 40 },
   languageArt: { width: 104, height: 104, borderRadius: 12 },
   languageName: { color: THEME.text.primary, fontFamily: FONTS.medium, fontSize: 12, marginTop: 6 },
   languageStrip: { position: 'relative' }, languageStripContent: { paddingRight: 28 },
