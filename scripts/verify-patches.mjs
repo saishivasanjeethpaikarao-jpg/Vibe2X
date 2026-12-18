@@ -15,6 +15,12 @@ const CHECKS = [
     why: 'lock screen and notification next/previous are forwarded to JS by this patch',
   },
   {
+    name: 'the transport emit compiles',
+    file: 'node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt',
+    expect: 'import kotlinx.coroutines.launch',
+    why: 'mainQueue.launch needs that import; without it the module does not compile at all',
+  },
+  {
     name: 'transport commands are advertised to the system',
     file: 'node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt',
     expect: 'TRANSPORT_COMMANDS',
