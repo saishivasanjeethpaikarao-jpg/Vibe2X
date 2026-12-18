@@ -168,7 +168,9 @@ export default function ImportPlaylistScreen() {
     });
     if (controller.signal.aborted) return;
     setMatches(resolved);
-    setPhase('preview');
+    // Nothing is written before review, so a file import goes straight to the
+    // row-by-row check whenever there is anything to check.
+    setPhase(resolved.some((match) => match.alternatives.length > 0) ? 'review' : 'preview');
   };
 
   const chooseFile = async (origin: 'spotify' | 'other') => {
@@ -279,6 +281,17 @@ export default function ImportPlaylistScreen() {
     );
   };
 
+  const acceptAllStrong = () => {
+    setMatches((current) =>
+      current.map((match) => {
+        if (match.reviewed || match.confidence !== 'HIGH') return match;
+        const best = match.alternatives[0];
+        if (!best) return match;
+        return { ...match, selectedTrack: best.track, reviewed: true };
+      })
+    );
+  };
+
   const save = async () => {
     if (savingRef.current || !sourcePlaylist || !prepared || !playlistName.trim() || nameTaken) return;
     if (!prepared.tracks.length) {
@@ -327,7 +340,11 @@ export default function ImportPlaylistScreen() {
     }
   };
 
-  const reviewItems = matches.filter((match) => match.confidence === 'MEDIUM' || match.confidence === 'LOW');
+  // Every row with a candidate goes through review. Strong matches arrive
+  // preselected, but nothing reaches the library until it is confirmed here.
+  const reviewItems = matches.filter((match) => match.alternatives.length > 0);
+  const reviewUndecided = reviewItems.filter((match) => !match.reviewed);
+  const reviewChosen = reviewItems.filter((match) => match.reviewed && match.selectedTrack).length;
   const notFoundItems = matches.filter((match) => match.confidence === 'NO_MATCH' && match.failureReason !== 'NETWORK_TIMEOUT' && match.failureReason !== 'PROVIDER_ERROR');
   const temporaryItems = matches.filter((match) => match.failureReason === 'NETWORK_TIMEOUT' || match.failureReason === 'PROVIDER_ERROR');
   const isWorking = phase === 'picking' || phase === 'fetching' || phase === 'matching';
@@ -357,8 +374,13 @@ export default function ImportPlaylistScreen() {
   const renderReviewItem = ({ item: match }: { item: SpotifyTrackMatch }) => (
     <View style={styles.reviewItem} accessibilityLabel={`${match.source.title} by ${match.source.artists.join(', ')}`}>
       <Text style={styles.reviewSourceTitle}>{match.source.title}</Text>
-      <Text style={styles.reviewSourceArtist}>{match.source.artists.join(', ')}</Text>
-      <Text style={styles.confidence}>{match.confidence.replace('_', ' ')}</Text>
+      <Text style={styles.reviewSourceArtist}>
+        {match.source.artists.join(', ') || 'No artist in the file'}
+        {match.source.album ? ` · ${match.source.album}` : ''}
+      </Text>
+      <Text style={styles.confidence}>
+        {match.confidence === 'HIGH' ? 'Strong match' : match.confidence === 'MEDIUM' ? 'Possible match' : 'Weak match'}
+      </Text>
       {match.alternatives.map((candidate) => {
         const selected = match.selectedTrack?.id === candidate.track.id && match.reviewed;
         return (
@@ -375,7 +397,9 @@ export default function ImportPlaylistScreen() {
                 {candidate.track.title}
               </Text>
               <Text style={styles.alternativeArtist} numberOfLines={1}>
-                {candidate.track.artist.name} · {Math.round(candidate.score * 100)}%
+                {candidate.track.artist.name}
+                {candidate.track.language ? ` · ${candidate.track.language}` : ''}
+                {candidate.track.album ? ` · ${candidate.track.album}` : ''} · {Math.round(candidate.score * 100)}%
               </Text>
             </View>
             {selected && <Check color={COLORS.accent.magenta} size={20} />}
@@ -432,20 +456,33 @@ export default function ImportPlaylistScreen() {
           ]}
           ListHeaderComponent={
             <View>
-              <Text style={styles.title}>Review matches</Text>
+              <Text style={styles.title}>Check every song</Text>
               <Text style={styles.body}>
-                Choose a playable Vibe2X result or skip the track. Nothing is saved until you confirm.
+                This is what the import will add, row by row. The file line is on top and the Vibe2X result it
+                matched is below it. Nothing is written to your library until you finish.
               </Text>
+              <Text style={styles.reviewProgress} accessibilityLiveRegion="polite">
+                {reviewChosen} chosen · {reviewUndecided.length} left to check · {reviewItems.length} in this file
+              </Text>
+              {reviewUndecided.some((match) => match.confidence === 'HIGH') && (
+                <TouchableOpacity style={styles.secondaryButton} onPress={acceptAllStrong} accessibilityRole="button">
+                  <Text style={styles.secondaryButtonText}>Keep every strong match</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
           ListFooterComponent={
             <TouchableOpacity
-              style={[styles.primaryButton, prepared?.needsReview ? styles.buttonDisabled : null]}
+              style={[styles.primaryButton, reviewUndecided.length ? styles.buttonDisabled : null]}
               onPress={() => setPhase('preview')}
-              disabled={Boolean(prepared?.needsReview)}
+              disabled={reviewUndecided.length > 0}
             >
               <Text style={styles.primaryButtonText}>
-                {prepared?.needsReview ? `Review ${prepared.needsReview} remaining` : 'Done reviewing'}
+                {reviewUndecided.length
+                  ? `${reviewUndecided.length} left to check`
+                  : reviewChosen
+                    ? `Continue · ${reviewChosen} song${reviewChosen === 1 ? '' : 's'}`
+                    : 'Continue'}
               </Text>
             </TouchableOpacity>
           }
@@ -834,6 +871,13 @@ const styles = StyleSheet.create({
   nameInput: { minHeight: 52, paddingHorizontal: SIZES.md, borderRadius: SIZES.radius.md, backgroundColor: COLORS.surfaceRaised, borderWidth: 1, borderColor: COLORS.glassBorder, color: COLORS.text.primary, fontFamily: FONTS.regular, fontSize: 15, marginBottom: SIZES.sm },
   inlineError: { color: COLORS.accent.red, fontFamily: FONTS.regular, fontSize: 12, marginBottom: SIZES.sm },
   primaryButton: { minHeight: 52, borderRadius: SIZES.radius.pill, backgroundColor: COLORS.text.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.lg, marginTop: SIZES.md },
+  reviewProgress: {
+    color: COLORS.text.secondary,
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    marginTop: SIZES.xs,
+    marginBottom: SIZES.sm,
+  },
   primaryButtonText: { color: COLORS.background, fontFamily: FONTS.medium, fontSize: 15 },
   secondaryButton: { minHeight: 52, borderRadius: SIZES.radius.pill, borderWidth: 1, borderColor: COLORS.glassBorder, backgroundColor: COLORS.surfaceRaised, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.lg, marginTop: SIZES.md },
   secondaryButtonText: { color: COLORS.text.primary, fontFamily: FONTS.medium, fontSize: 15 },

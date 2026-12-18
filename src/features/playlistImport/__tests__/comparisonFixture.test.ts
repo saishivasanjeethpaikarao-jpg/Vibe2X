@@ -3,7 +3,7 @@ import { Track } from '../../../core/types';
 import { PlaylistImportEngine } from '../engine';
 import { matchSpotifyTrack } from '../matching';
 import { normalizeMetadata } from '../normalization';
-import { SourcePlaylist, SourceTrack } from '../types';
+import { SourcePlaylist, SourceTrack, SpotifyTrackMatch } from '../types';
 
 const entries = [
   ['నాటు నాటు', 'Naatu Naatu', 'Rahul Sipligunj'],
@@ -37,6 +37,10 @@ function search(query: string): Promise<Track[]> {
 }
 
 /** The prior serial first-query/title-only schedule, retained only as a deterministic QA comparison. */
+// Every row is confirmed in review before anything is written to the library.
+const confirmAll = (matches: SpotifyTrackMatch[]): SpotifyTrackMatch[] =>
+  matches.map((match) => ({ ...match, reviewed: true, selectedTrack: match.selectedTrack ?? match.alternatives[0]?.track ?? null }));
+
 async function priorQuerySchedule(tracks: SourceTrack[]) {
   const matches = [];
   const started = Date.now();
@@ -58,7 +62,7 @@ describe('same multilingual QA fixture comparison', () => {
     const started = Date.now();
     const after = await importer.matchMetadata(fixture, new AbortController().signal);
     const afterMs = Date.now() - started;
-    const prepared = importer.prepareMatched(fixture, after);
+    const prepared = importer.prepareMatched(fixture, confirmAll(after));
     const oldFalseUnavailable = prior.matches.filter((item) => item.confidence === 'NO_MATCH').length;
     expect(fixture.tracks).toHaveLength(10);
     expect(oldFalseUnavailable).toBeGreaterThan(prepared.notFoundCount);

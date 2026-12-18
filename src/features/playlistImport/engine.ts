@@ -289,7 +289,9 @@ export class PlaylistImportEngine {
     let needsReview = 0;
 
     for (const match of matches) {
-      if (!match.reviewed && match.confidence !== 'HIGH') {
+      // Nothing is added until the row is confirmed in review, strong matches
+      // included: a title and artist can name several different recordings.
+      if (!match.reviewed) {
         needsReview++;
         continue;
       }

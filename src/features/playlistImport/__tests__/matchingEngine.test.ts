@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Track } from '../../../core/types';
 import { PlaylistImportEngine } from '../engine';
-import { SourcePlaylist } from '../types';
+import { SourcePlaylist, SpotifyTrackMatch } from '../types';
+
+// Every row is confirmed in review before anything is written to the library.
+const confirmAll = (matches: SpotifyTrackMatch[]): SpotifyTrackMatch[] =>
+  matches.map((match) => ({ ...match, reviewed: true, selectedTrack: match.selectedTrack ?? match.alternatives[0]?.track ?? null }));
 
 function track(title: string, artist = 'Singer'): Track {
   return { id: `youtube:${title}`, provider: 'youtube', sourceId: title, title,
@@ -61,7 +65,7 @@ describe('bounded progressive metadata import', () => {
     const importer = engine(search);
     const result = await importer.matchMetadata(input, new AbortController().signal);
     expect(result.map((item) => item.failureReason)).toEqual([undefined, 'NO_CANDIDATES', 'NETWORK_TIMEOUT']);
-    const prepared = importer.prepareMatched(input, result);
+    const prepared = importer.prepareMatched(input, confirmAll(result));
     expect(prepared.tracks.map((item) => item.title)).toEqual(['Found']);
     expect(prepared.notFoundCount).toBe(1);
     expect(prepared.temporaryFailureCount).toBe(1);

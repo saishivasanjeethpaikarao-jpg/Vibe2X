@@ -22,6 +22,26 @@ const QUALIFIERS = [
   'cover',
 ];
 
+// The same song is released in several languages with the same title and often
+// the same artist name. When a row names a language and the result does not name
+// the same one, that is not something to decide silently.
+const LANGUAGES = [
+  'hindi', 'tamil', 'telugu', 'malayalam', 'kannada', 'bengali', 'marathi', 'punjabi',
+  'gujarati', 'urdu', 'english', 'spanish', 'korean', 'japanese', 'mandarin', 'chinese',
+  'arabic', 'french', 'german', 'portuguese', 'italian', 'russian', 'turkish',
+  'indonesian', 'thai', 'bhojpuri', 'assamese', 'odia', 'nepali', 'sinhala',
+];
+
+function languageTags(...values: (string | undefined)[]): Set<string> {
+  const found = new Set<string>();
+  const haystack = values.filter(Boolean).join(' ').toLowerCase();
+  if (!haystack) return found;
+  for (const language of LANGUAGES) {
+    if (new RegExp(`\\b${language}\\b`).test(haystack)) found.add(language);
+  }
+  return found;
+}
+
 function titleCore(value: string): string {
   return value.replace(/[\s([{\-]+(?:featuring|feat\.?|ft\.?)\s+[^\])}]+[\])}]?\s*$/i, ' ');
 }
@@ -121,7 +141,34 @@ export function scoreTrackMatch(source: SourceTrack, candidate: Track): MatchCan
   score = Math.max(0, Math.min(1, score));
   // Without an artist, a same-title song can be a different recording.
   // Surface it for review, but never silently auto-accept it.
-  const confidence = titleOnly && score >= 0.58 ? 'MEDIUM' : confidenceFor(score);
+  let confidence: MatchConfidence = titleOnly && score >= 0.58 ? 'MEDIUM' : confidenceFor(score);
+
+  // A title and artist match on its own is not enough to auto-accept. The same
+  // song exists in several languages, and regional and cover versions carry the
+  // same title and often the same artist name. Something else in the row has to
+  // agree - the album, the duration, or an ISRC - before this counts as strong.
+  const artistAgrees = !titleOnly && primaryScore >= 0.65;
+  const albumAgrees = Boolean(source.album && candidate.album && albumScore >= 0.6);
+  const durationAgrees = reasons.includes('duration');
+  const isrcAgrees = Boolean(source.isrc && candidate.sourceId.toLowerCase().includes(source.isrc.toLowerCase()));
+  if (confidence === 'HIGH' && !(artistAgrees && (albumAgrees || durationAgrees || isrcAgrees))) {
+    confidence = 'MEDIUM';
+    reasons.push('title and artist only');
+  }
+
+  // A named language that the result does not share, or does not answer at all,
+  // is the wrong-version case that put the wrong songs in the library before.
+  const sourceLanguages = languageTags(source.title, source.album, source.artists.join(' '));
+  const candidateLanguages = languageTags(candidate.language, candidate.title, candidate.album);
+  if (
+    confidence === 'HIGH' &&
+    sourceLanguages.size > 0 &&
+    ![...candidateLanguages].some((language) => sourceLanguages.has(language))
+  ) {
+    confidence = 'MEDIUM';
+    reasons.push('language differs');
+  }
+
   if (confidence === 'NO_MATCH') return null;
 
   return { track: candidate, score, confidence, reasons };
@@ -144,9 +191,11 @@ export function matchSpotifyTrack(source: SourceTrack, candidates: Track[]): Spo
     source,
     confidence,
     alternatives,
+    // Preselected when the evidence is strong, but never pre-approved: every
+    // row is confirmed in review before anything reaches the library.
     selectedTrack: confidence === 'HIGH' ? best.track : null,
     // No alternatives cannot be reviewed into a match; count it as skipped.
-    reviewed: confidence === 'HIGH' || !best,
+    reviewed: !best,
     failureReason: ambiguous ? 'AMBIGUOUS' : !best ? candidates.length ? 'LOW_CONFIDENCE' : 'NO_CANDIDATES' : undefined,
   };
 }
