@@ -49,7 +49,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '22'
+          APK_VERSION_CODE: '24'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -149,9 +149,9 @@ jobs:
             echo '### Standalone Android APK'
             echo '- APK signature verified, Hermes embedded, no Expo development launcher. Metro is not required.'
             if [[ "$signing" == ephemeral ]]; then
-              echo '- This one-off QA signature cannot update an existing installation in place. Back up app data before uninstalling an older build to install this APK.'
+            echo '- This one-off QA signature cannot update an existing installation in place. Back up app data before uninstalling an older build to install this APK.'
             else
-              echo '- Signed with the repository release key. It can update an existing build signed by the same key if Android accepts its version.'
+            echo '- Signed with the repository release key. It can update an existing build signed by the same key if Android accepts its version.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -256,13 +256,12 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 22 ]]; then
-              echo '### What changed in Build 22'
-              echo '- This build ships arm64-v8a only, so the download is about half the size and installs quickly. Every modern phone uses arm64-v8a.'
-              echo '- Same app as Build 20: queue fill, player, artist page, update checker, downloads and theme settings.'
-              echo '- Installs over the existing Vibe2X as a normal update, keeping the library and settings.'
-              echo
-            fi
+            echo '### What changed in Build 24'
+            echo '- Change photo now names which step failed instead of one generic message, and retries without the crop step when the crop cannot open.'
+            echo '- The blurred cover background is shared by the player and Settings.'
+            echo '- The offline bar appears on every screen and takes its own space, so it cannot cover a list or the tab bar.'
+            echo '- Search hides the Languages heading until a language has a cover.'
+            echo '- arm64-v8a only, so the download stays about half the size.'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
