@@ -12,8 +12,34 @@ export type RerankContext = {
 };
 
 export type RerankCandidate = { track: Track; score: number };
+
+/** The fixed mood vocabulary the recommendation service may answer with. */
+export const MOODS = ['calm', 'warm', 'upbeat', 'intense', 'night'] as const;
+export type Mood = (typeof MOODS)[number];
+
+export function readMood(value: unknown): Mood | null {
+  return typeof value === 'string' && (MOODS as readonly string[]).includes(value) ? (value as Mood) : null;
+}
+
+/** Per-candidate moods from a ranking response, plus the session mood it named. */
+export function readRankedMoods(value: unknown): { mood: Mood | null; moods: Map<string, Mood> } {
+  const moods = new Map<string, Mood>();
+  if (!value || typeof value !== 'object' || !('tracks' in value) || !Array.isArray(value.tracks)) {
+    return { mood: null, moods };
+  }
+  for (const entry of value.tracks) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = (entry as { candidateId?: unknown }).candidateId;
+    const mood = readMood((entry as { mood?: unknown }).mood);
+    if (typeof id === 'string' && mood) moods.set(id, mood);
+  }
+  const named = readMood((value as { mood?: unknown }).mood);
+  return { mood: named, moods };
+}
 export interface RecommendationReranker {
   rerank(context: RerankContext, candidates: RerankCandidate[], signal: AbortSignal): Promise<string[]>;
+  /** Mood labels from the last ranking, when the service supplied them. */
+  getLastMoods?(): { mood: Mood | null; moods: Map<string, Mood> };
 }
 
 /** Unknown, repeated, or malformed model IDs invalidate the entire response. */
@@ -30,9 +56,15 @@ export function validateRankedIds(value: unknown, allowed: ReadonlySet<string>):
 }
 
 export class RemoteAIReranker implements RecommendationReranker {
+  private lastMoods: { mood: Mood | null; moods: Map<string, Mood> } = { mood: null, moods: new Map() };
+
   // The Worker allows a 4s hosted-model call. A shorter client deadline made
   // valid slow replies look like perpetual deterministic fallback.
   constructor(private readonly endpoint: string, private readonly timeoutMs = 5500) {}
+
+  getLastMoods(): { mood: Mood | null; moods: Map<string, Mood> } {
+    return this.lastMoods;
+  }
 
   async rerank(context: RerankContext, candidates: RerankCandidate[], signal: AbortSignal): Promise<string[]> {
     if (!this.endpoint.startsWith('https://')) throw new Error('Recommendation endpoint is not HTTPS');
@@ -54,6 +86,7 @@ export class RemoteAIReranker implements RecommendationReranker {
       });
       if (!response.ok) throw new Error(`recommendation_http_${response.status}`);
       const body: unknown = await response.json();
+      this.lastMoods = readRankedMoods(body);
       const ranked = validateRankedIds(body, new Set(candidates.map(({ track }) => track.id)));
       if (!ranked) throw new Error('invalid_response');
       return ranked;

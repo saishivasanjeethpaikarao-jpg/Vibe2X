@@ -17,6 +17,11 @@ describe('recommendation service boundary', () => {
     expect(validModelRanks({ tracks: [{ candidateId: 'candidate', score: 0.9 }] }, body.candidates)).toEqual([{ candidateId: 'candidate', score: 0.9 }]);
     expect(validModelRanks({ tracks: [{ candidateId: 'made-up', score: 0.9 }] }, body.candidates)).toBeNull();
     expect(validModelRanks({ tracks: [{ candidateId: 'candidate', score: 0.9 }, { candidateId: 'candidate', score: 0.8 }] }, body.candidates)).toBeNull();
+    // Mood is carried through when it is in the fixed vocabulary, and dropped when it is not.
+    expect(validModelRanks({ tracks: [{ candidateId: 'candidate', score: 0.9, mood: 'calm' }] }, body.candidates))
+      .toEqual([{ candidateId: 'candidate', score: 0.9, mood: 'calm' }]);
+    expect(validModelRanks({ tracks: [{ candidateId: 'candidate', score: 0.9, mood: 'screaming' }] }, body.candidates))
+      .toEqual([{ candidateId: 'candidate', score: 0.9 }]);
   });
   it('rate limits before contacting the provider', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');

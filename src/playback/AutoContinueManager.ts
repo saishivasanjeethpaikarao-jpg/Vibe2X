@@ -302,7 +302,7 @@ export class AutoContinueManager {
       aiRequestSent: false, responseReceived: false, responseValid: false, aiOrderingApplied: false,
       fallbackUsed: true, fallbackReason: !signals.useAIReranking ? 'disabled' : !this.reranker ? 'endpoint_missing' : 'insufficient_candidates',
       candidateCount: candidates.length, filteredCandidateCount: deterministic.length,
-      hardFilterRemovals: Math.max(0, candidates.length - deterministic.length), aiLatencyMs: null, selected: [],
+      hardFilterRemovals: Math.max(0, candidates.length - deterministic.length), aiLatencyMs: null, mood: null, selected: [],
     };
     if (this.reranker && signals.useAIReranking && deterministic.length > 1) {
       const rerankContext: RerankContext = {
@@ -326,6 +326,24 @@ export class AutoContinueManager {
         diagnostic.aiOrderingApplied = true;
         diagnostic.fallbackUsed = false;
         diagnostic.fallbackReason = '';
+        // Mood is a scored signal, not decoration: a pick in the session's mood
+        // is lifted, one in a different mood is pushed down, and the reason is
+        // recorded on the pick. Only the fixed vocabulary is honoured.
+        const labelled = this.reranker.getLastMoods?.();
+        const sessionMood = labelled?.mood ?? null;
+        diagnostic.mood = sessionMood;
+        if (sessionMood && labelled) {
+          chosen = chosen.map((item) => {
+            const mood = labelled.moods.get(item.track.id);
+            if (mood === sessionMood) {
+              return { ...item, score: item.score + 2, reasons: [...item.reasons, `fits the ${sessionMood} mood of this session`] };
+            }
+            if (mood) {
+              return { ...item, score: item.score - 1, reasons: [...item.reasons, `${mood} mood, not this session's ${sessionMood}`] };
+            }
+            return item;
+          }).sort((a, b) => b.score - a.score || a.track.id.localeCompare(b.track.id));
+        }
       } catch (error) {
         diagnostic.fallbackReason = signal.aborted ? 'cancelled'
           : error instanceof Error && ['invalid_ids', 'invalid_response'].includes(error.message) ? 'invalid_response'

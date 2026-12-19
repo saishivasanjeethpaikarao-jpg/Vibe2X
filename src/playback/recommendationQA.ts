@@ -12,6 +12,8 @@ export type RecommendationQA = {
   filteredCandidateCount: number;
   hardFilterRemovals: number;
   aiLatencyMs: number | null;
+  /** Mood the service named for the session, when it answered with one. */
+  mood: string | null;
   selected: { trackId: string; title: string; sourceCandidateType: string[]; language: string; reasons: string[]; aiRank: number | null }[];
 };
 

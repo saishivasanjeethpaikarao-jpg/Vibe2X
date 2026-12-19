@@ -3,5 +3,9 @@
   "compilerOptions": {
     "strict": true
   },
-  "exclude": ["recommendation-service"]
+  "exclude": [
+    "recommendation-service",
+    "dist",
+    "web-export"
+  ]
 }

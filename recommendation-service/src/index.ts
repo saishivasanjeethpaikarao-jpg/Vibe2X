@@ -12,7 +12,14 @@ type RequestBody = {
   current: MusicItem; session: MusicItem[]; searchQuery: string; languages: string[];
   favoriteArtists: string[]; likedArtists: string[]; skippedArtists: string[]; candidates: Candidate[];
 };
-type RankedItem = { candidateId: string; score: number };
+/** A small, fixed vocabulary so a model cannot invent a mood the app cannot use. */
+export const MOODS = ['calm', 'warm', 'upbeat', 'intense', 'night'] as const;
+export type Mood = (typeof MOODS)[number];
+type RankedItem = { candidateId: string; score: number; mood?: Mood };
+
+export function readMood(value: unknown): Mood | null {
+  return typeof value === 'string' && (MOODS as readonly string[]).includes(value) ? (value as Mood) : null;
+}
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 const MAX_BYTES = 16_384;
@@ -57,7 +64,9 @@ export function validModelRanks(value: unknown, candidates: Candidate[]): Ranked
   for (const entry of value.tracks) {
     if (!isRecord(entry) || typeof entry.candidateId !== 'string' || !allowed.has(entry.candidateId) || seen.has(entry.candidateId) ||
         typeof entry.score !== 'number' || !Number.isFinite(entry.score) || entry.score < 0 || entry.score > 1) return null;
-    seen.add(entry.candidateId); result.push({ candidateId: entry.candidateId, score: entry.score });
+    seen.add(entry.candidateId);
+    const mood = readMood(entry.mood);
+    result.push(mood ? { candidateId: entry.candidateId, score: entry.score, mood } : { candidateId: entry.candidateId, score: entry.score });
   }
   return result;
 }
@@ -82,7 +91,7 @@ class CompatibleChatProvider implements AIProvider {
       method: 'POST', headers: { Authorization: `Bearer ${env.AI_API_KEY}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(4000),
       body: JSON.stringify({ model: env.AI_MODEL, temperature: 0, response_format: { type: 'json_object' }, messages: [
-        { role: 'system', content: 'Rank only supplied real candidateId values. Prioritize current-session musical fit, artist relationship, reliable language compatibility, discovery, and diversity. Preferences are soft; current intent wins. Title-word overlap alone is NOT musical relevance. Movie/topic/album overlap alone is NOT musical relevance. Old listening history alone is NOT relevance. Avoid repeat uploads, status/lyrics reposts and a run of one movie or artist. Unknown language is unknown, not a script guess. Return JSON {"tracks":[{"candidateId":"...","score":0.9}]}. Never invent IDs.' },
+        { role: 'system', content: 'Rank only supplied real candidateId values. Prioritize current-session musical fit, artist relationship, reliable language compatibility, discovery, and diversity. Preferences are soft; current intent wins. Title-word overlap alone is NOT musical relevance. Movie/topic/album overlap alone is NOT musical relevance. Old listening history alone is NOT relevance. Avoid repeat uploads, status/lyrics reposts and a run of one movie or artist. Unknown language is unknown, not a script guess. Also label the mood the current track and session sit in, and the mood of each candidate, from this fixed set only: calm, warm, upbeat, intense, night. Keep the queue in one mood: do not follow a calm song with an intense one two tracks later. Return JSON {"mood":"calm","tracks":[{"candidateId":"...","score":0.9,"mood":"calm"}]}. Never invent IDs.' },
         { role: 'user', content: JSON.stringify(body) },
       ] }),
     });
@@ -116,7 +125,8 @@ export default {
       const safeBody = sanitized(body);
       const ranked = validModelRanks(await provider.rank(safeBody, env), safeBody.candidates);
       if (!ranked) return new Response('Invalid ranking', { status: 502 });
-      return new Response(JSON.stringify({ tracks: ranked }), { headers: JSON_HEADERS });
+      const mood = ranked.find((item) => item.mood)?.mood ?? null;
+      return new Response(JSON.stringify({ mood, tracks: ranked }), { headers: JSON_HEADERS });
     } catch {
       // No provider details or request metadata are returned or logged.
       return new Response('Recommendation service unavailable', { status: 503 });

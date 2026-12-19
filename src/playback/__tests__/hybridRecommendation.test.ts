@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Track } from '../../core/types';
 import { DEFAULT_MUSIC_PREFERENCES } from '../../core/musicPreferences';
 import { AutoContinueManager, rankContinuationDetailed } from '../AutoContinueManager';
-import { RecommendationReranker, validateRankedIds } from '../RecommendationReranker';
+import { RecommendationReranker, readRankedMoods, validateRankedIds } from '../RecommendationReranker';
 
 const track = (id: string, title: string, artist: string, album?: string): Track => ({
   id: `youtube:${id}`, sourceId: id, provider: 'youtube', title, artist: { id: artist, name: artist }, album,
@@ -84,5 +84,32 @@ describe('hybrid Smart Continue', () => {
     fallback.start(seed);
     expect((await fallback.refill(new Set([seed.id]), { ...empty, useAIReranking: true })).length).toBe(2);
     expect(fallback.diagnostics).toMatchObject({ aiRequestSent: true, aiOrderingApplied: false, fallbackUsed: true, fallbackReason: 'rate_limited' });
+  });
+});
+
+describe('mood in the Smart Continue score', () => {
+  it('reads only the fixed mood vocabulary', () => {
+    const { mood, moods } = readRankedMoods({
+      mood: 'calm',
+      tracks: [{ candidateId: 'a', score: 0.9, mood: 'calm' }, { candidateId: 'b', score: 0.8, mood: 'screaming' }, { candidateId: 'c', score: 0.7 }],
+    });
+    expect(mood).toBe('calm');
+    expect(moods.get('a')).toBe('calm');
+    expect(moods.has('b')).toBe(false);
+    expect(moods.has('c')).toBe(false);
+  });
+
+  it('lifts a pick that matches the session mood and records why', async () => {
+    const calm = track('calm', 'Quiet Evening Song', 'Indie Artist');
+    const loud = track('loud', 'Very Loud Song', 'Indie Artist');
+    const reranker: RecommendationReranker = {
+      rerank: async () => [loud.id, calm.id],
+      getLastMoods: () => ({ mood: 'calm', moods: new Map([[calm.id, 'calm'], [loud.id, 'intense']]) }),
+    };
+    const manager = new AutoContinueManager({ related: async () => [calm, loud], search: async () => [], canPlay: () => true }, reranker);
+    manager.start(seed);
+    const picks = await manager.refill(new Set(), { ...empty, useAIReranking: true }, 2);
+    expect(picks[0].id).toBe(calm.id);
+    expect(manager.diagnostics?.mood).toBe('calm');
   });
 });
