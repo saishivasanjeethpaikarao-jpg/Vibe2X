@@ -44,6 +44,7 @@ import {
   shelfPlan,
   shelfVisible,
 } from '../features/home/shelves';
+import { realTracksOnly } from '../core/musicQuality';
 
 const LOGO = require('../../assets/icon.png');
 
@@ -135,7 +136,8 @@ export default function HomeScreen() {
     void Promise.all(plan.map(async (entry) => {
       try {
         const results = await MusicService.search(entry.query, { limit: 20 });
-        return { id: entry.id, title: entry.title, cards: shelfCards(results.tracks, { excludeKeys: ownedKeys }) };
+        // Search keeps every result; Home leads only with real tracks.
+        return { id: entry.id, title: entry.title, cards: shelfCards(realTracksOnly(results.tracks), { excludeKeys: ownedKeys }) };
       } catch {
         return { id: entry.id, title: entry.title, cards: [] as Track[] };
       }
