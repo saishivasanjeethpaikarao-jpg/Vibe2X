@@ -25,8 +25,10 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Timer,
   Share2,
+  UserRound,
   X,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -42,7 +44,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { QueueIcon } from '../components/brand/VibeGlyph';
 import { useVibeTypography } from '../components/brand/VibeTypography';
-import { TrackMark } from '../components/brand/TrackMark';
 import { TrackShareCard } from '../components/brand/TrackShareCard';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
 import { MusicArtwork } from '../components/common/MusicArtwork';
@@ -67,6 +68,18 @@ import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { confirmLocalMutation } from '../core/confirmedMutation';
 import { useSnackbar } from '../components/common/SnackbarContext';
+
+/** One row of the overflow sheet: a rounded-square icon tile and a label. */
+function MoreRow({ label, Icon, onPress }: { label: string; Icon: React.ComponentType<{ color?: string; size?: number }>; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.moreRow} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <View style={styles.moreIconTile}>
+        <Icon color={THEME.text.primary} size={18} />
+      </View>
+      <Text style={styles.moreRowLabel} numberOfLines={1}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
 
 export default function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
@@ -101,10 +114,11 @@ export default function NowPlayingScreen() {
     setStopAtEndOfQueue,
     connectionNotice,
     streamFormat,
+    startMix,
   } = usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { show } = useSnackbar();
-  const [panel, setPanel] = useState<'tools' | 'card' | null>(null);
+  const [panel, setPanel] = useState<'tools' | 'card' | 'more' | null>(null);
   const [showSource, setShowSource] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
@@ -248,12 +262,12 @@ export default function NowPlayingScreen() {
           </View>
           <TouchableOpacity
             style={styles.headerButton}
-            onPress={() => currentTrack && setAddingTrack(currentTrack)}
+            onPress={() => currentTrack && setPanel('more')}
             disabled={!currentTrack}
             accessibilityRole="button"
-            accessibilityLabel="Add track to playlist"
+            accessibilityLabel="More options for this song"
           >
-            <ListPlus color={THEME.text.primary} size={23} />
+            <MoreHorizontal color={THEME.text.primary} size={24} />
           </TouchableOpacity>
         </View>
 
@@ -274,7 +288,6 @@ export default function NowPlayingScreen() {
             <Text style={[styles.trackTitle, display(shownTrack.title)]} numberOfLines={2}>{shownTrack.title}</Text>
             <Text style={[styles.trackArtist, body(shownTrack.artist.name)]} numberOfLines={1}>{shownTrack.artist.name}</Text>
           </View>
-          <TrackMark trackId={shownTrack.id} large />
           <TouchableOpacity
             style={styles.iconButton}
             onPress={async () => {
@@ -422,13 +435,44 @@ export default function NowPlayingScreen() {
       </ScrollView>
 
       <AddToPlaylistSheet track={addingTrack} onClose={() => setAddingTrack(null)} />
-      <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} accessibilityLabel={panel === 'card' ? 'Track card' : 'Player tools'}>
+      <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} accessibilityLabel={panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelContent}>
         <View style={styles.panelHeader}>
-          <Text style={[styles.toolsTitle, display()]} accessibilityRole="header">{panel === 'card' ? 'Track card' : 'Player tools'}</Text>
+          <Text style={[styles.toolsTitle, display()]} accessibilityRole="header">{panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}</Text>
           <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Close player panel" onPress={() => setPanel(null)}><X color={THEME.text.secondary} size={22} /></TouchableOpacity>
         </View>
-        {panel === 'card' ? <TrackShareCard key={shownTrack.id} track={shownTrack} /> : <>
+        {panel === 'more' ? (
+          <View style={styles.moreList}>
+            <PressableScale
+              onPress={() => { setPanel(null); startMix(); }}
+              accessibilityRole="button"
+              accessibilityLabel="Start a mix with this song"
+              contentStyle={[styles.mixPill, tintColor ? { backgroundColor: tintColor } : null]}
+            >
+              <View style={styles.mixPillIcon}><Sparkles color={THEME.text.primary} size={18} /></View>
+              <Text style={styles.mixPillText}>Start Mix with this song</Text>
+            </PressableScale>
+            <MoreRow
+              label="Add to playlist"
+              Icon={ListPlus}
+              onPress={() => { setPanel(null); if (currentTrack) setAddingTrack(currentTrack); }}
+            />
+            <MoreRow
+              label={`Go to artist${currentTrack ? ` (${currentTrack.artist.name})` : ''}`}
+              Icon={UserRound}
+              onPress={() => {
+                const artist = currentTrack?.artist.name;
+                setPanel(null);
+                if (artist) (navigation as any).navigate('SearchTab', { queryRequest: Date.now(), initialQuery: artist });
+              }}
+            />
+            <MoreRow
+              label={`Queue and Smart Continue${upcoming.length ? ` (${upcoming.length} tracks)` : ''}`}
+              Icon={QueueIcon}
+              onPress={() => { setPanel(null); (navigation as any).navigate('Queue'); }}
+            />
+          </View>
+        ) : panel === 'card' ? <TrackShareCard key={shownTrack.id} track={shownTrack} /> : <>
         <View style={styles.toolsRow}>
           <UtilityButton label="Playback source" Icon={MonitorSpeaker} active={!canPlayCurrent} onPress={() => { setPanel(null); setShowSource(true); }} />
           <UtilityButton label="Sleep timer" Icon={Timer} active={Boolean(sleepTimerExpiration)} onPress={() => { setPanel(null); setShowSleepTimer(true); }} />
@@ -501,6 +545,30 @@ const styles = StyleSheet.create({
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SIZES.md },
   transportButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   formatRow: { alignItems: 'center', marginTop: SIZES.sm },
+  moreList: { gap: SIZES.xs, paddingBottom: SIZES.lg },
+  mixPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SIZES.sm,
+    borderRadius: 999,
+    paddingVertical: SIZES.sm,
+    paddingHorizontal: SIZES.md,
+    backgroundColor: THEME.surface.raised,
+    marginBottom: SIZES.sm,
+  },
+  mixPillIcon: {
+    width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  mixPillText: { fontFamily: FONTS.medium, fontSize: 15, color: THEME.text.primary },
+  moreRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.md, paddingVertical: SIZES.sm },
+  moreIconTile: {
+    width: 38, height: 38, borderRadius: SIZES.radius.sm, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: THEME.surface.raised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.border.glass,
+  },
+  moreRowLabel: { fontFamily: FONTS.medium, fontSize: 15, color: THEME.text.primary, flex: 1 },
   formatPill: {
     paddingHorizontal: SIZES.md,
     paddingVertical: 6,

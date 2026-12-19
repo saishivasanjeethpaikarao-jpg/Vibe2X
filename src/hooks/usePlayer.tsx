@@ -86,6 +86,8 @@ type PlayerContextType = {
   queueContext: string;
   /** The playing stream's format, when the resolver named one. */
   streamFormat: string | null;
+  /** Rebuild the automatic queue around the current track, as a mix. */
+  startMix: () => void;
   isPreparingAuto: boolean;
   /** Why the last automatic fill came up short, when it did. */
   queueFillNotice: string | null;
@@ -1313,6 +1315,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       queueContext: queueSnapshot.context,
       isPreparingAuto: queueSnapshot.isPreparingAuto,
       streamFormat,
+      startMix: () => { void fillAuto(true); },
       queueFillNotice: queueSnapshot.queueFillNotice,
       pendingTrack: queueSnapshot.pendingTrack,
       transitionState,
