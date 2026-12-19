@@ -45,11 +45,11 @@ jobs:
         run: npm ci
 
       - name: Test playback and queue behaviour
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '17'
+          APK_VERSION_CODE: '18'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -255,12 +255,13 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 17 ]]; then
-              echo '### What changed in Build 17'
-              echo '- Player text and controls stay legible over bright album art, and the queue sheet is frosted over the cover.'
-              echo '- Saving a song for offline now says why it failed and tries a second route, and mobile data is asked for per song.'
-              echo '- Accent colour now reaches switches, the seek bar, chips, active icons, the update prompt, insights and the cards.'
-              echo '- Settings shows the last save problem and the last cover tint sample, so a failure can be read on the phone.'
+            if [[ "$GITHUB_RUN_NUMBER" == 18 ]]; then
+              echo '### What changed in Build 18'
+              echo '- Updates check themselves: shortly after launch, every four hours, and when the app comes back to the foreground, with a prompt that shows the version and notes and hands the download to Android.'
+              echo '- New artist page with About the artist and Credits, a lyrics preview card on the player, a downloaded check, and the playing track marked in lists.'
+              echo '- Profile photo, a glass tab bar, a glass queue, and a row menu on artist rows.'
+              echo '- Downloads gain multi-select and make playlist, and offline playback falls back to the saved copy.'
+              echo '- Keeps everything from Build 17.'
               echo
             fi
             echo '### Commit history'
