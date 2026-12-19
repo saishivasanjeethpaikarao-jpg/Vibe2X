@@ -11,6 +11,11 @@ describe('the address the app checks on its own', () => {
     expect(resolveManifestUrl('   ')).toBe(DEFAULT_UPDATE_MANIFEST_URL);
     expect(resolveManifestUrl(undefined)).toBe(DEFAULT_UPDATE_MANIFEST_URL);
   });
+
+  it('ships with a real https address baked in, so a fresh install checks by itself', () => {
+    expect(DEFAULT_UPDATE_MANIFEST_URL.startsWith('https://')).toBe(true);
+    expect(resolveManifestUrl(undefined)).toBe(DEFAULT_UPDATE_MANIFEST_URL);
+  });
 });
 
 describe('a skipped version', () => {

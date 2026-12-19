@@ -20,7 +20,8 @@ export type UpdateCheck =
  * The address the app checks on its own. Baked in at build time so nobody has
  * to paste anything; empty means this build ships with automatic checks off.
  */
-export const DEFAULT_UPDATE_MANIFEST_URL = '';
+export const DEFAULT_UPDATE_MANIFEST_URL =
+  'https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/';
 
 /** The address to check: an address the user typed wins over the built-in one. */
 export function resolveManifestUrl(configured: string | undefined | null): string {

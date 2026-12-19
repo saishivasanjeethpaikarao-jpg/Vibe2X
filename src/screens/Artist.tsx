@@ -13,6 +13,7 @@ import { usePlayer } from '../hooks/usePlayer';
 import { useTheme } from '../theme/ThemeProvider';
 import { MusicArtwork } from '../components/common/MusicArtwork';
 import { TrackRow } from '../components/lists/TrackRow';
+import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 
@@ -45,6 +46,8 @@ export default function ArtistScreen() {
   const [related, setRelated] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [following, setFollowing] = useState(false);
+  /** Track whose "add to playlist" sheet is open. */
+  const [addingTrack, setAddingTrack] = useState<Track | null>(null);
 
   const librarySongs = useMemo(() => {
     const all = [
@@ -195,6 +198,7 @@ export default function ArtistScreen() {
               track={track}
               isPlaying={currentTrack?.id === track.id && isPlaying}
               onPress={() => playTrack(track, { tracks: songs, label: `Artist • ${name}` })}
+              onMorePress={setAddingTrack}
             />
           ))
         )}
@@ -249,6 +253,7 @@ export default function ArtistScreen() {
           )}
         </View>
       </ScrollView>
+      <AddToPlaylistSheet track={addingTrack} onClose={() => setAddingTrack(null)} />
     </View>
   );
 }
