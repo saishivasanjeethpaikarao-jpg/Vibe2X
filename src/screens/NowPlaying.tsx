@@ -60,7 +60,7 @@ import { Track } from '../core/types';
 import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
 import { useArtworkTint } from '../hooks/useArtworkTint';
 import { LinearGradient } from 'expo-linear-gradient';
-import { accentFor, useTheme } from '../theme/ThemeProvider';
+import { accentFor, accentInk, useTheme } from '../theme/ThemeProvider';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
 import { readSaveFailure } from '../offline/saveDiagnostics';
 import { WifiConsentNeeded } from '../offline/DownloadManager';
@@ -207,6 +207,7 @@ export default function NowPlayingScreen() {
   const theme = useTheme();
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
   const accent = accentFor(theme, artworkTint);
+  const mixInk = accentInk(accent);
   if (!shownTrack) return null;
 
   /**
@@ -489,8 +490,8 @@ export default function NowPlayingScreen() {
               accessibilityLabel="Start a mix with this song"
               contentStyle={[styles.mixPill, accent ? { backgroundColor: accent } : null]}
             >
-              <View style={styles.mixPillIcon}><Sparkles color={THEME.text.primary} size={18} /></View>
-              <Text style={styles.mixPillText}>Start Mix with this song</Text>
+              <View style={styles.mixPillIcon}><Sparkles color={mixInk} size={18} /></View>
+              <Text style={[styles.mixPillText, { color: mixInk }]}>Start Mix with this song</Text>
             </PressableScale>
             <MoreRow
               label={savedOffline ? 'Remove offline copy' : 'Save for offline'}
@@ -576,7 +577,7 @@ const styles = StyleSheet.create({
   header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.md },
   headerButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, alignItems: 'center', paddingHorizontal: SIZES.sm },
-  sourceLabel: { ...TYPE.caption, textTransform: 'uppercase', letterSpacing: 1.2, color: THEME.text.secondary },
+  sourceLabel: { ...TYPE.caption, textTransform: 'uppercase', letterSpacing: 1.2, color: '#C5C5CF' },
   sourceTitle: { marginTop: 2, fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.primary },
   artworkFrame: {
     alignSelf: 'center',

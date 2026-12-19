@@ -98,6 +98,11 @@ export function readableAccent(hex: string, minimum = 0.32): string {
   return out;
 }
 
+/** Choose the higher-contrast foreground for an accent-filled action. */
+export function accentInk(accent: string): '#000000' | '#FFFFFF' {
+  return relativeLuminance(accent) >= Math.sqrt(1.05 * 0.05) - 0.05 ? '#000000' : '#FFFFFF';
+}
+
 /** The accent a screen should paint with, honouring dynamic colour when it has a cover colour. */
 export function accentFor(theme: AppTheme, artworkTint: string | null): string {
   return theme.dynamicColour && artworkTint ? readableAccent(artworkTint) : theme.accent;

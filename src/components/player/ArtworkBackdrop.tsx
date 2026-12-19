@@ -78,12 +78,12 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
           />
         </Animated.View>
       )}
-      {/* Keeps white text and the transport readable over a bright cover. */}
+      {/* Protect both the header and transport; keep the middle open for art. */}
       <LinearGradient
         colors={scrim === 'even'
           ? ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.52)']
-          : ['rgba(0,0,0,0.28)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
-        locations={scrim === 'even' ? [0, 0.5, 1] : [0, 0.52, 1]}
+          : ['rgba(0,0,0,0.78)', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.92)']}
+        locations={scrim === 'even' ? [0, 0.5, 1] : [0, 0.16, 0.42, 1]}
         style={StyleSheet.absoluteFill}
       />
     </View>
