@@ -25,10 +25,11 @@ vi.mock('expo-file-system/legacy', () => ({
 }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => native.player,
-  setAudioModeAsync: async () => undefined,
-  setIsAudioActiveAsync: async () => undefined,
+  setAudioModeAsync: vi.fn(async () => undefined),
+  setIsAudioActiveAsync: vi.fn(async () => undefined),
 }));
 
+import * as audio from 'expo-audio';
 import { PlaybackEngine } from '../PlaybackEngine';
 
 const track = (id: string): Track => ({
@@ -246,5 +247,42 @@ describe('PlaybackEngine completion guard', () => {
     expect(complete).toHaveBeenCalledTimes(1);
 
     await engine.release();
+  });
+});
+
+describe('audio session configuration', () => {
+  beforeEach(() => {
+    Platform.OS = 'web';
+    native.listeners.clear();
+    vi.clearAllMocks();
+  });
+
+  it('retries a session that failed to activate instead of latching as configured', async () => {
+    const engine = new PlaybackEngine();
+    const activate = vi.mocked(audio.setIsAudioActiveAsync);
+    activate.mockRejectedValueOnce(new Error('session busy'));
+
+    await engine.configure();
+    expect(activate).toHaveBeenCalledTimes(1);
+
+    // The failed attempt must not be remembered as success: the next load has
+    // to try again, or playback stays silent for the life of the process.
+    await engine.configure();
+    expect(activate).toHaveBeenCalledTimes(2);
+
+    // Once it succeeds, further calls are free.
+    await engine.configure();
+    expect(activate).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when play is pressed with nothing loaded', () => {
+    const engine = new PlaybackEngine();
+    const onError = vi.fn();
+    engine.on('onError', onError);
+
+    engine.play();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(String(onError.mock.calls[0][0]?.detail ?? '')).toMatch(/nothing loaded/i);
   });
 });

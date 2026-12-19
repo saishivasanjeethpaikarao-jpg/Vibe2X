@@ -1,5 +1,4 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
-import * as MediaLibrary from 'expo-media-library';
 import { readJson, writeJson } from '../../core/storage';
 
 /**
@@ -37,6 +36,19 @@ const ASKED_KEYS: Record<PermissionId, string> = {
 };
 
 const isAndroid13Plus = () => Platform.OS === 'android' && Number(Platform.Version) >= 33;
+
+/**
+ * Loaded on use, never at import. The media library module has no web
+ * implementation and throws as it evaluates, which would take the whole app
+ * down before a single screen drew.
+ */
+async function mediaLibrary(): Promise<typeof import('expo-media-library') | null> {
+  try {
+    return await import('expo-media-library');
+  } catch {
+    return null;
+  }
+}
 
 type AskedRecord = 'asked' | 'never_again';
 
@@ -95,6 +107,9 @@ export async function audioFilesReport(): Promise<PermissionReport> {
     return { ...base, status: 'unsupported', canAsk: false, settingsOnly: false };
   }
 
+  const MediaLibrary = await mediaLibrary();
+  if (!MediaLibrary) return { ...base, status: 'unsupported', canAsk: false, settingsOnly: false };
+
   try {
     const current = await MediaLibrary.getPermissionsAsync(false, ['audio']);
     if (current.granted) return { ...base, status: 'granted', canAsk: false, settingsOnly: false };
@@ -134,6 +149,9 @@ export async function requestPermission(id: PermissionId): Promise<PermissionSta
       return 'denied';
     }
   }
+
+  const MediaLibrary = await mediaLibrary();
+  if (!MediaLibrary) return 'unsupported';
 
   try {
     const result = await MediaLibrary.requestPermissionsAsync(false, ['audio']);

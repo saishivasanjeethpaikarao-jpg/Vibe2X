@@ -111,7 +111,6 @@ export class PlaybackEngine {
    */
   async configure(): Promise<void> {
     if (this.configured) return;
-    this.configured = true;
 
     try {
       await setAudioModeAsync({
@@ -124,8 +123,14 @@ export class PlaybackEngine {
       // bring it back. Re-activating explicitly is what lets the engine play
       // again after a teardown.
       await setIsAudioActiveAsync(true);
+      this.configured = true;
     } catch {
-      // Audio mode is a best-effort optimisation, never a reason to fail.
+      // Best effort, and deliberately not latched. This used to mark itself
+      // configured before doing the work, so one failed activation after the
+      // app was killed left every later press of play loading a stream into a
+      // session that was never active: the UI said playing, nothing came out,
+      // and nothing said why. The next load retries instead.
+      this.configured = false;
     }
   }
 
@@ -368,8 +373,15 @@ export class PlaybackEngine {
   }
 
   play(): void {
+    const player = this.player;
+    if (!player) {
+      // A press with nothing loaded is not a no-op the user can see: say so,
+      // so a media button or a play tap never disappears into silence.
+      this.listeners.onError?.(appError('playback_failed', 'Nothing loaded to play'));
+      return;
+    }
     try {
-      this.player?.play();
+      player.play();
     } catch (e) {
       this.listeners.onError?.(toAppError(e, 'playback_failed'));
     }

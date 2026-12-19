@@ -13,12 +13,16 @@ import {
  * Every permission the app needs, its real state, and the one button that can
  * change it. A refusal is shown as a refusal: nothing here is dimmed or hidden.
  */
-export function PermissionsSection() {
-  const [reports, setReports] = useState<PermissionReport[]>([]);
+export function PermissionsSection({ reports: given }: { reports?: PermissionReport[] } = {}) {
+  const [reports, setReports] = useState<PermissionReport[]>(given ?? []);
 
   const load = useCallback(() => {
+    if (given) {
+      setReports(given);
+      return;
+    }
     void readPermissionReports().then(setReports);
-  }, []);
+  }, [given]);
 
   useEffect(load, [load]);
 

@@ -15,6 +15,8 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   onSettled?: (reports: PermissionReport[]) => void;
+  /** Real states, when the caller already has them. A preview seam. */
+  reports?: PermissionReport[];
 };
 
 /**
@@ -23,13 +25,17 @@ type Props = {
  * visible later; asking from a background path is how the media card came to
  * be missing without a word.
  */
-export function PermissionSheet({ visible, onClose, onSettled }: Props) {
-  const [reports, setReports] = useState<PermissionReport[]>([]);
+export function PermissionSheet({ visible, onClose, onSettled, reports: given }: Props) {
+  const [reports, setReports] = useState<PermissionReport[]>(given ?? []);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
+    if (given) {
+      setReports(given);
+      return;
+    }
     void readPermissionReports().then(setReports);
-  }, []);
+  }, [given]);
 
   useEffect(() => {
     if (visible) load();
