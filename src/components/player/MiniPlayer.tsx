@@ -8,6 +8,8 @@ import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { TrackMark } from '../brand/TrackMark';
 import { GlassSurface } from '../liquid/GlassSurface';
+import { ArtworkBackdrop } from './ArtworkBackdrop';
+import { useArtworkTint } from '../../hooks/useArtworkTint';
 import { PressableScale } from '../liquid/PressableScale';
 
 interface MiniPlayerProps {
@@ -59,6 +61,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   const preparing = (showingPending && transitionFeedback !== 'failed') || bufferingCurrent;
   const failed = showingPending && transitionFeedback === 'failed';
   const transitioning = transitionState === 'resolving' || transitionState === 'preparing' || transitionState === 'buffering';
+  const tint = useArtworkTint(displayedTrack?.albumImageUrl);
+  const hasArt = Boolean(displayedTrack?.albumImageUrl);
   const stateLabel = connectionNotice
     ? 'Connection problem · tap play to try again'
     : transitionFeedback === 'long'
@@ -77,7 +81,15 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         { bottom: tabBarHeight }
       ]}
     >
-      <GlassSurface strength="strong" style={styles.container}>
+      <GlassSurface strength="strong" style={[styles.container, hasArt && styles.containerTinted]}>
+        {/* The bar takes its colour from the cover, blurred and dimmed enough
+            that the title and the controls keep their contrast. No cover, no
+            tint: the dark bar is the fallback, not a placeholder colour. */}
+        {hasArt && (
+          <View style={styles.tint} pointerEvents="none">
+            <ArtworkBackdrop uri={displayedTrack.albumImageUrl} fallbackColor={tint} scrim="even" />
+          </View>
+        )}
         <View style={styles.content}>
           <PressableScale
             onPress={onPress}
@@ -161,6 +173,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: THEME.background.elevated,
   },
+  containerTinted: { backgroundColor: 'rgba(8,8,12,0.46)' },
+  tint: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.78 },
   content: {
     flexDirection: 'row',
     alignItems: 'center',

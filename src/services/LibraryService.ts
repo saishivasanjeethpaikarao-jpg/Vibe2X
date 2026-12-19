@@ -137,7 +137,15 @@ class LibraryServiceImpl {
   private loadPromise: Promise<void> | null = null;
 
   load(): Promise<void> {
-    if (!this.loadPromise) this.loadPromise = this.performLoad();
+    if (!this.loadPromise) {
+      // A rejection is not an answer. Cached, it left the library on its
+      // defaults for the life of the process: no liked songs, no playlists,
+      // and nothing said. Clearing it lets the next caller try again.
+      this.loadPromise = this.performLoad().catch((error: unknown) => {
+        this.loadPromise = null;
+        throw error;
+      });
+    }
     return this.loadPromise;
   }
 

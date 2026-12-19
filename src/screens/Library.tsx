@@ -17,6 +17,7 @@ import type { CollectionParams } from './CollectionDetail';
 import { libraryCollections, LibraryArtist, LibraryAlbum } from './libraryCollections';
 import { Plus, X, Trash2, Pin, Download, ChevronRight, LibraryBig } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
+import { playlistInitial, playlistName } from '../core/playlistName';
 import { LibraryService } from '../services/LibraryService';
 import { importAudioFiles } from '../features/localImport/importer';
 import { Pill } from '../components/common/Pill';
@@ -318,11 +319,11 @@ export default function LibraryScreen() {
                   // A playlist with no cover shows its initial, the same way the
                   // playlist page does: a blank square reads as a broken image.
                   <View style={[styles.playlistImage, styles.likedSongsGradient, styles.playlistInitialWrap]}>
-                    <Text style={styles.playlistInitial}>{playlist.name.trim().charAt(0).toUpperCase()}</Text>
+                    <Text style={styles.playlistInitial}>{playlistInitial(playlist)}</Text>
                   </View>
                 )}
                 <View style={styles.playlistInfo}>
-                  <Text style={styles.playlistTitle} numberOfLines={1}>{playlist.name}</Text>
+                  <Text style={styles.playlistTitle} numberOfLines={1}>{playlistName(playlist)}</Text>
                   {playlist.source?.provider === 'spotify' ? (
                     <View style={styles.spotifyAttribution}>
                       <Text style={styles.playlistSubtitle}>Playlist • {playlist.tracks.length}</Text>

@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, Play, Shuffle, ListPlus, ExternalLink, Download } from 'lucide-react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
+import { playlistInitial, playlistName } from '../core/playlistName';
 import { TrackRow } from '../components/lists/TrackRow';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
 import { MiniPlayer } from '../components/player/MiniPlayer';
@@ -119,14 +120,14 @@ export default function PlaylistDetailScreen() {
   const playFromStart = useCallback(() => {
     if (!tracks.length || !playlist) return;
     if (shuffle) toggleShuffle(); // Play means in order.
-    playTrack(tracks[0], { tracks, label: playlist.name });
+    playTrack(tracks[0], { tracks, label: playlistName(playlist) });
   }, [tracks, playlist, playTrack, shuffle, toggleShuffle]);
 
   const playShuffled = useCallback(() => {
     if (!tracks.length || !playlist) return;
 
     const start = tracks[Math.floor(Math.random() * tracks.length)];
-    playTrack(start, { tracks, label: playlist.name });
+    playTrack(start, { tracks, label: playlistName(playlist) });
     if (!shuffle) toggleShuffle();
   }, [tracks, playlist, playTrack, shuffle, toggleShuffle]);
 
@@ -138,7 +139,7 @@ export default function PlaylistDetailScreen() {
   const onTrackPress = useCallback(
     (track: Track) => {
       if (!playlist) return;
-      playTrack(track, { tracks, label: playlist.name });
+      playTrack(track, { tracks, label: playlistName(playlist) });
     },
     [playTrack, tracks, playlist]
   );
@@ -189,12 +190,12 @@ export default function PlaylistDetailScreen() {
           <Image source={{ uri: artworkUrl }} style={styles.artwork} />
         ) : (
           <View style={[styles.artwork, styles.artworkFallback]}>
-            <Text style={styles.artworkInitial}>{(playlist?.name ?? '?').trim().charAt(0).toUpperCase()}</Text>
+            <Text style={styles.artworkInitial}>{playlistInitial(playlist)}</Text>
           </View>
         )}
       </View>
 
-      <Text style={styles.title} numberOfLines={2}>{playlist.name}</Text>
+      <Text style={styles.title} numberOfLines={2}>{playlistName(playlist)}</Text>
       <Text style={styles.meta} numberOfLines={1}>
         {playlist.creator ? `${playlist.creator} • ` : ''}
         {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
@@ -228,7 +229,7 @@ export default function PlaylistDetailScreen() {
           onPress={playFromStart}
           disabled={!tracks.length}
           accessibilityRole="button"
-          accessibilityLabel={`Play ${playlist.name} in order`}
+          accessibilityLabel={`Play ${playlistName(playlist)} in order`}
         >
           <Play color={COLORS.background} size={20} fill={COLORS.background} />
           <Text style={styles.primaryActionText}>Play</Text>
@@ -240,7 +241,7 @@ export default function PlaylistDetailScreen() {
           onPress={playShuffled}
           disabled={!tracks.length}
           accessibilityRole="button"
-          accessibilityLabel={`Shuffle ${playlist.name}`}
+          accessibilityLabel={`Shuffle ${playlistName(playlist)}`}
         >
           <Shuffle color={COLORS.text.primary} size={20} />
           <Text style={styles.secondaryActionText}>Shuffle</Text>
@@ -252,13 +253,13 @@ export default function PlaylistDetailScreen() {
           onPress={queueAll}
           disabled={!tracks.length}
           accessibilityRole="button"
-          accessibilityLabel={`Add all tracks from ${playlist.name} to queue`}
+          accessibilityLabel={`Add all tracks from ${playlistName(playlist)} to queue`}
         >
           <ListPlus color={COLORS.text.primary} size={20} />
         </TouchableOpacity>
       </View>
       )}
-      {tracks.length > 0 && <TouchableOpacity style={styles.downloadAction} onPress={startBulkDownload} disabled={bulkDownloading || downloadCoverage.eligible === 0} accessibilityRole="button" accessibilityLabel={`Download available songs from ${playlist.name}`} accessibilityState={{ disabled: bulkDownloading || downloadCoverage.eligible === 0 }}>
+      {tracks.length > 0 && <TouchableOpacity style={styles.downloadAction} onPress={startBulkDownload} disabled={bulkDownloading || downloadCoverage.eligible === 0} accessibilityRole="button" accessibilityLabel={`Download available songs from ${playlistName(playlist)}`} accessibilityState={{ disabled: bulkDownloading || downloadCoverage.eligible === 0 }}>
         <Download color={downloadCoverage.eligible ? COLORS.text.primary : COLORS.text.secondary} size={18} />
         <Text style={[styles.downloadActionText, !downloadCoverage.eligible && { color: COLORS.text.secondary }]}>{bulkDownloading ? `Downloading… ${bulkCompleted} complete, ${bulkActive} active` : downloadCoverage.eligible ? 'Download available songs' : 'No downloads available'}</Text>
       </TouchableOpacity>}
@@ -289,7 +290,11 @@ export default function PlaylistDetailScreen() {
           paddingBottom: SIZES.bottomInset,
         }}
         showsVerticalScrollIndicator={false}
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+        // Driven on the JS side on purpose. This is the only screen in the app
+        // that animates from a scroll offset, and the native driver needs an
+        // Animated list to attach to; a plain FlatList is not one, and this is
+        // the newest thing on the screen that crashed on his phone.
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false })}
         scrollEventThrottle={16}
         initialNumToRender={12}
         windowSize={9}

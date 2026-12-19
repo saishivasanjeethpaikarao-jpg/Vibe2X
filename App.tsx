@@ -15,27 +15,31 @@ import { ThemeProvider } from './src/theme/ThemeProvider';
 import { UpdateGate } from './src/components/update/UpdateGate';
 import { PermissionGate } from './src/components/permissions/PermissionGate';
 import { navigationRef } from './src/navigation/navigationRef';
+import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
 import { AppConnectionBar } from './src/components/common/AppConnectionBar';
 import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';
 
 function AppShell() {
   const { isLoaded } = useLibrary();
-  const { isReady: isPlayerReady, restoredResume } = usePlayer();
+  const { isReady: isPlayerReady } = usePlayer();
   const { playTrack } = usePlayer();
-  const openedOnRestore = useRef(false);
+  const routedOnLaunch = useRef(false);
 
-  // A cold start that restored a track he was partway through opens the
-  // player. The media card's tap arrives as an ordinary launch, so this is
-  // also the route it takes. Nothing starts playing.
+  // Home is the launch destination unless the media card asked for the player.
+  // The icon never does. Nothing starts playing on either route.
   useEffect(() => {
-    if (!isLoaded || !isPlayerReady || !restoredResume || openedOnRestore.current) return;
-    openedOnRestore.current = true;
-    const timer = setTimeout(() => {
-      if (navigationRef.isReady()) (navigationRef.navigate as (name: string) => void)('NowPlaying');
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [isLoaded, isPlayerReady, restoredResume]);
+    if (!isLoaded || !isPlayerReady || routedOnLaunch.current) return;
+    routedOnLaunch.current = true;
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (launchRouteFromUrl(url) !== 'player') return;
+        setTimeout(() => {
+          if (navigationRef.isReady()) (navigationRef.navigate as (name: string) => void)('NowPlaying');
+        }, 400);
+      })
+      .catch(() => undefined);
+  }, [isLoaded, isPlayerReady]);
 
   // Android hands us an audio file as a VIEW intent. Play it instead of
   // opening to Home and ignoring it.
