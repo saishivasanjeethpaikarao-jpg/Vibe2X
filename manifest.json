@@ -1,14 +1,11 @@
 {
-  "version": "0.1.28",
-  "buildNumber": 28,
+  "version": "0.1.29",
+  "buildNumber": 29,
   "notes": [
-    "The notification permission is now asked for on first run, so the now playing card can actually appear in the shade and on the lock screen",
-    "Settings has a Permissions section showing what is granted and what is not",
-    "A cold start that restores a track now opens the player, and play with nothing loaded says so instead of doing nothing",
-    "Playback no longer stops when the screen goes off and the network drops",
-    "The queue is no longer overwritten with downloaded songs when a track fails to load",
-    "The offline library and a failed audio session now retry instead of staying broken for the rest of the session"
+    "Opening a playlist no longer closes the app",
+    "Opening the app now lands on Home instead of the player",
+    "The mini player takes its colour from the album art"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.28/Vibe2X-0.1.28-android-28.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.29/Vibe2X-0.1.29-android-29.apk"
 }
