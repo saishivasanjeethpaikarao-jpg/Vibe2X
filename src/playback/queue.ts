@@ -161,6 +161,7 @@ export class Queue {
 
   /** Replace the whole queue and start at `startIndex`. */
   setTracks(tracks: Track[], startIndex = 0, context = ''): void {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.info('[queue] setTracks', JSON.stringify({ n: tracks.length, startIndex, context }));
     this.tracks = dedupe(tracks.map((track) => {
       if (!track.isAutoSuggested) return track;
       const { isAutoSuggested: _queueOnly, ...clean } = track;

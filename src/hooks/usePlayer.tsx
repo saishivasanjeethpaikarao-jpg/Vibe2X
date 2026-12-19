@@ -334,7 +334,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
         let local: Track[] = [];
         try {
-          const exclude = new Set([...queueRef.current.items.map((track) => track.id), ...discovered.map((track) => track.id)]);
+          // A refresh is replacing the automatic tail, so those tracks must be
+          // eligible again; otherwise a refresh can only find what is left.
+          const exclude = new Set([...retained.map((track) => track.id), ...discovered.map((track) => track.id)]);
           local = current && discovered.length < requested
             ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2)
             : [];
@@ -346,8 +348,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         const candidates = [...discovered, ...local.filter((track) => !seen.has(track.id))];
         let added = 0;
         if (refresh && candidates.length) {
-          queueRef.current.replaceAutoUpcoming(candidates.slice(0, 4));
-          added = Math.min(4, candidates.length);
+          const replaced = candidates.slice(0, AUTO_QUEUE_TARGET);
+          queueRef.current.replaceAutoUpcoming(replaced);
+          added = replaced.length;
           bumpQueue();
           persistQueue();
           scheduleNext();
@@ -356,7 +359,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           persistQueue();
           scheduleNext();
         }
-        if (__DEV__) console.info('[queue] fill', JSON.stringify({ requested, discovered: discovered.length, local: local.length, candidates: candidates.length, added, catalogue, history, library }));
+        if (typeof __DEV__ !== 'undefined' && __DEV__) console.info('[queue] fill', JSON.stringify({ requested, discovered: discovered.length, local: local.length, candidates: candidates.length, added, len: queueRef.current.length, auto: queueRef.current.autoUpcoming.length, up: queueRef.current.upcoming.length, catalogue, history, library }));
         const report = { at: Date.now(), requested, added, catalogue, history, library, detail: null };
         recordQueueFill(report);
         setQueueFillNotice(fillNotice(report));
