@@ -49,7 +49,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '24'
+          APK_VERSION_CODE: '25'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -256,11 +256,12 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 24'
-            echo '- Change photo now names which step failed instead of one generic message, and retries without the crop step when the crop cannot open.'
-            echo '- The blurred cover background is shared by the player and Settings.'
-            echo '- The offline bar appears on every screen and takes its own space, so it cannot cover a list or the tab bar.'
-            echo '- Search hides the Languages heading until a language has a cover.'
+            echo '### What changed in Build 25'
+            echo '- Home now leads only with real tracks: 8D and bass-boosted edits, slowed and nightcore versions, karaoke, jukebox and full-album mixes and channel re-uploads no longer take shelf space. Search still returns every result.'
+            echo '- The strip behind the status bar on Home is solid now, so the first shelf is no longer clipped under the pinned header.'
+            echo '- Skipping a build now skips only that build. Every Vibe2X build shares the version name 0.1.0, so the old skip silenced the updater for good after one tap.'
+            echo '- Check for updates in Settings now always shows the prompt when a newer build exists, even with automatic checks off or a build skipped earlier.'
+            echo '- Update messages speak in build numbers ("Build 25 is available. You are on build 24."), and a leftover placeholder address can no longer hide the update address built into the app.'
             echo '- arm64-v8a only, so the download stays about half the size.'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
