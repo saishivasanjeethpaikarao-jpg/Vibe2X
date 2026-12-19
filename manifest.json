@@ -1,11 +1,12 @@
 {
   "version": "0.1.0",
-  "buildNumber": 17,
+  "buildNumber": 19,
   "notes": [
-    "Player text and controls stay legible over bright album art, and the queue sheet is frosted over the cover.",
-    "Saving a song for offline now says why it failed and tries a second route, and mobile data is asked for per song.",
-    "Accent colour now reaches switches, the seek bar, chips, active icons, the update prompt, insights and the cards.",
-    "Settings shows the last save problem and the last cover tint sample, so a failure can be read on the phone."
+    "Updates check themselves: shortly after launch, every four hours, and when the app comes back to the foreground, with a prompt that shows the version and notes and hands the download to Android.",
+    "New artist page with About the artist and Credits, a lyrics preview card on the player, a downloaded check, and the playing track marked in lists.",
+    "Profile photo, a glass tab bar, a glass queue, and a row menu on artist rows.",
+    "Downloads gain multi-select and make playlist, and offline playback falls back to the saved copy.",
+    "Keeps everything from Build 17."
   ],
-  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-17.1/Vibe2X-0.1.0-android-17.apk"
+  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-19.1/Vibe2X-0.1.0-android-19.apk"
 }
