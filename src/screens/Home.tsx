@@ -34,6 +34,7 @@ import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { useNetworkOffline } from '../hooks/useNetworkOffline';
 import { offlineHomeState } from '../features/home/offlineHome';
 import { LanguageNotice, languageNoticeText } from '../features/home/languageNotice';
+import { LanguageTile, languageTile } from '../features/home/languageTile';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { greetingForHour } from '../core/greeting';
@@ -58,16 +59,24 @@ const LOGO = require('../../assets/icon.png');
  * The hero variant is the same card at two-up size, so the page has one card
  * anatomy and only its rhythm changes.
  */
-function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLabel, variant = 'row' }: {
+function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLabel, variant = 'row', script }: {
   uri?: string; label: string; kind: string; title: string; subtitle: string;
   onPress: () => void; accessibilityLabel: string; variant?: 'row' | 'hero';
+  /** Set for a language with no cover: the name in its own script, no glyph. */
+  script?: string;
 }) {
   const hero = variant === 'hero';
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel}
       style={hero ? styles.heroCard : styles.shelfCard}
       contentStyle={hero ? styles.heroCardContent : styles.shelfCardContent} onPress={onPress}>
-      <MusicArtwork uri={uri} style={hero ? styles.heroArt : styles.shelfArt} iconSize={hero ? 32 : 28} label={label} />
+      {!uri && script ? (
+        <View style={[hero ? styles.heroArt : styles.shelfArt, styles.scriptTile]}>
+          <Text style={styles.scriptTileText} numberOfLines={1} adjustsFontSizeToFit>{script}</Text>
+        </View>
+      ) : (
+        <MusicArtwork uri={uri} style={hero ? styles.heroArt : styles.shelfArt} iconSize={hero ? 32 : 28} label={label} />
+      )}
       <Text style={hero ? styles.heroKind : styles.shelfKind} numberOfLines={1}>{kind}</Text>
       <Text style={hero ? styles.heroTitle : styles.shelfTitle} numberOfLines={2}>{title}</Text>
       <Text style={hero ? styles.heroSub : styles.shelfSub} numberOfLines={2}>{subtitle}</Text>
@@ -167,17 +176,33 @@ export default function HomeScreen() {
     return () => { cancelled = true; };
   }, [settings.musicPreferences.languages, stats, ownedKeys]);
 
-  // A language is shown with the cover of the song played most in it, never a glyph.
-  const languageTiles = useMemo(() => {
-    const byName = new Map(stats.topLanguages.map((entry) => [entry.name.toLowerCase(), entry]));
-    return settings.musicPreferences.languages
+  // A language tile shows the cover of the song its tap plays, never a glyph.
+  const [languageCovers, setLanguageCovers] = useState<Record<string, Track>>({});
+  const languageNames = useMemo(
+    () => settings.musicPreferences.languages
       .map((name) => name.trim())
-      .filter((name) => name && name.toLowerCase() !== 'other')
-      .map((name) => {
-        const hit = byName.get(name.toLowerCase());
-        return { name, artworkUri: hit?.artworkUri, plays: hit?.plays ?? 0 };
-      });
-  }, [stats, settings.musicPreferences.languages]);
+      .filter((name) => name && name.toLowerCase() !== 'other'),
+    [settings.musicPreferences.languages],
+  );
+  const languageTiles: LanguageTile[] = useMemo(() => {
+    const byName = new Map(stats.topLanguages.map((entry) => [entry.name.toLowerCase(), entry]));
+    return languageNames.map((name) => languageTile(name, languageCovers[name], byName.get(name.toLowerCase())?.artworkUri));
+  }, [languageNames, languageCovers, stats]);
+
+  // One search per language, for the cover of the song the tile will play.
+  // A failure leaves the tile typographic; it never falls back to a glyph.
+  useEffect(() => {
+    let cancelled = false;
+    for (const name of languageNames) {
+      void MusicService.search(`${name} songs`, { limit: 1 })
+        .then((results) => {
+          const cover = results.tracks[0];
+          if (!cancelled && cover) setLanguageCovers((current) => ({ ...current, [name]: cover }));
+        })
+        .catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [languageNames]);
   const { show: showSnackbar } = useSnackbar();
 
   const [starter, setStarter] = useState<Track[]>([]);
@@ -254,12 +279,15 @@ export default function HomeScreen() {
           return;
         }
         setLanguageNotice(null);
-        playTrack(results.tracks[0], { tracks: results.tracks, label: language });
+        // Play the track whose cover the tile shows, when that is the same song.
+        const cover = languageCovers[language];
+        const first = cover && results.tracks.some((item) => item.id === cover.id) ? cover : results.tracks[0];
+        playTrack(first, { tracks: results.tracks, label: language });
       } catch {
         setLanguageNotice({ language, kind: 'failed', attempts });
       }
     },
-    [playTrack]
+    [playTrack, languageCovers]
   );
 
   const listTracks = useMemo(
@@ -515,7 +543,7 @@ export default function HomeScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfRow}>
               {languageTiles.map((tile) => (
                 <ShelfCard key={tile.name} uri={tile.artworkUri} label={tile.name} kind="Language"
-                  title={tile.name} subtitle={tile.plays ? `${tile.plays} plays` : 'No plays yet'}
+                  title={tile.name} subtitle={tile.subtitle} script={tile.script}
                   accessibilityLabel={`Play ${tile.name} music`}
                   onPress={() => void playLanguage(tile.name)} />
               ))}
@@ -792,6 +820,8 @@ const styles = StyleSheet.create({
   offlineNoticeTitle: { ...TYPE.section, color: THEME.text.primary },
   offlineNoticeBody: { ...TYPE.caption, color: THEME.text.secondary },
   offlineEmpty: { ...TYPE.body, color: THEME.text.secondary, marginTop: SIZES.md },
+  scriptTile: { alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.surface.raised },
+  scriptTileText: { fontFamily: FONTS.bold, fontSize: 26, color: THEME.text.primary, paddingHorizontal: 6 },
   languageNotice: { marginTop: SIZES.sm, borderRadius: 14, padding: SIZES.md, gap: SIZES.sm, backgroundColor: THEME.surface.raised },
   languageNoticeText: { ...TYPE.caption, color: THEME.text.primary },
   languageNoticeActions: { flexDirection: 'row', alignItems: 'center', gap: SIZES.md },
