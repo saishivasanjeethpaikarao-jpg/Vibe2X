@@ -91,12 +91,12 @@ export function PermissionSheet({ visible, onClose, onSettled, reports: given }:
 
         {!!stuck.length && (
           <TouchableOpacity
-            style={styles.primary}
+            style={styles.outline}
             onPress={openSettings}
             accessibilityRole="button"
             accessibilityLabel="Open Android settings to allow permissions"
           >
-            <Text style={styles.primaryText}>Open settings</Text>
+            <Text style={styles.outlineText}>Open settings</Text>
           </TouchableOpacity>
         )}
 
@@ -127,6 +127,8 @@ const styles = StyleSheet.create({
   primary: { marginTop: SIZES.md, minHeight: 54, borderRadius: SIZES.radius.pill, backgroundColor: THEME.text.primary, alignItems: 'center', justifyContent: 'center' },
   primaryBusy: { opacity: 0.7 },
   primaryText: { fontFamily: FONTS.medium, fontSize: 16, color: THEME.text.inverse },
+  outline: { minHeight: 52, borderRadius: SIZES.radius.pill, borderWidth: 1, borderColor: THEME.surface.selected, alignItems: 'center', justifyContent: 'center', marginTop: SIZES.sm },
+  outlineText: { fontFamily: FONTS.medium, fontSize: 15, color: THEME.text.primary },
   footnote: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 18, color: THEME.text.secondary, marginTop: SIZES.xs },
   secondary: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { fontFamily: FONTS.medium, fontSize: 15, color: THEME.text.secondary },
