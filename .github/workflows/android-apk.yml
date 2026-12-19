@@ -48,7 +48,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '14'
+          APK_VERSION_CODE: '15'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -254,11 +254,13 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 14 ]]; then
-              echo '### What changed in Build 14'
+            if [[ "$GITHUB_RUN_NUMBER" == 15 ]]; then
+              echo '### What changed in Build 15'
               echo '- Smart Continue keeps about fifteen picks queued ahead and refills as the queue drains, instead of leaving a queue of one or two after a tap from Search or any other list.'
               echo '- A refill keeps going when one of its sources cannot be read, and Settings shows the last fill so a short queue can be traced to the source that did not answer.'
-              echo '- Optional mood matching from the recommendation service, best effort: it only changes the order when the service answers, and it stops calling when the provider reports a billing problem.'
+              echo '- Now Playing tints itself from the cover art, sampled on the device, and falls back cleanly when a cover cannot be loaded.'
+              echo '- The player has an overflow sheet, and a format badge that only appears when the app can actually name the stream format.'
+              echo '- Optional mood matching from the recommendation service, best effort: it only orders the queue when the service answers, and it stops calling when the provider reports a billing problem.'
               echo
             fi
             echo '### Commit history'
