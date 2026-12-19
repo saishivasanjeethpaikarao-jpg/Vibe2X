@@ -47,16 +47,11 @@ jobs:
       - name: Test playback and queue behaviour
         run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts
 
-      - name: Set the APK version code
-        env:
-          APK_VERSION_CODE: '26'
-        run: |
-          node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const config = JSON.parse(fs.readFileSync("app.json", "utf8"));
-            config.expo.android.versionCode = Number(process.env.APK_VERSION_CODE);
-            fs.writeFileSync("app.json", JSON.stringify(config, null, 2) + "\n");
-          '
+      # The build number lives in app.json and is never chosen here: the version
+      # name carries it (0.1.27), versionCode is the same number, and this stops
+      # the build if the three disagree instead of bumping one of them.
+      - name: Check the version the tree declares
+        run: node scripts/build-version.mjs --check
 
       - name: Generate clean Android project
         run: npx expo prebuild --platform android --clean --no-install
@@ -110,7 +105,7 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           version="$(node -p "require('./app.json').expo.version")"
           version_code="$(node -p "require('./app.json').expo.android.versionCode")"
-          asset="Vibe2X-${version}-android-${GITHUB_RUN_NUMBER}.apk"
+          asset="Vibe2X-${version}-android-${version_code}.apk"
           "$zipalign" -P 16 -f 4 "$unsigned_apk" "$aligned"
           "$apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
             --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
@@ -247,7 +242,10 @@ jobs:
           SIGNING: ${{ needs.apk.outputs.signing }}
         run: |
           set -euo pipefail
-          tag="android-v${APP_VERSION}-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          tag="android-v${APP_VERSION}"
+          if [[ "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
+          fi
           {
             printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
             if [[ "$SIGNING" == ephemeral ]]; then
@@ -256,18 +254,19 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 26'
-            echo '- The media card on the lock screen and in the notification now shows the real cover instead of an empty square: the cover is saved locally where Android can read it.'
-            echo '- Tapping that media card opens Vibe2X.'
-            echo '- The play, pause and skip buttons on that card keep working while the app is rebuilding its player in the background, instead of the card disappearing when a tap arrives.'
-            echo '- Warming the next track now waits for Wi-Fi unless you have allowed downloads over mobile data.'
-            echo '- arm64-v8a only, so the download stays about half the size.'
+            echo '### What changed in Build 27'
+            echo '- The media card now appears whenever you play, not only after a restart, and keeps working when you tap it.'
+            echo '- The update screen tells you which build you are on, and says Completed once an update is installed.'
+            echo '- Playlist import no longer gives up on your tracks. It retries by itself, keeps what it already matched if the app closes, and lets you find any missing track yourself.'
+            echo '- Tapping a song plays it. Artist and album moved into the 3-dot menu.'
+            echo '- New: exclude a track from your taste profile.'
+            echo '- Language tiles show the cover of what they tap into.'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION Android build $GITHUB_RUN_NUMBER" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the update manifest
@@ -286,7 +285,8 @@ jobs:
           version = os.environ['APP_VERSION']
           code = int(os.environ['VERSION_CODE'])
           apk = os.environ['APK']
-          tag = f"android-v{version}-{os.environ['GITHUB_RUN_NUMBER']}.{os.environ['GITHUB_RUN_ATTEMPT']}"
+          attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          tag = f"android-v{version}" + (f".{attempt}" if attempt != "1" else "")
           sha = os.environ['GITHUB_SHA']
 
           # The notes are whatever the release notes already say under
