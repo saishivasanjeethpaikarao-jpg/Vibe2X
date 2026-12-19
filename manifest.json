@@ -6,5 +6,6 @@
     "Same app as Build 20: queue fill, player, artist page, update checker, downloads and theme settings.",
     "Installs over the existing Vibe2X as a normal update, keeping the library and settings."
   ],
-  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-22.1/Vibe2X-0.1.0-android-22.apk"
+  "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-22.1/Vibe2X-0.1.0-android-22.apk"
 }
