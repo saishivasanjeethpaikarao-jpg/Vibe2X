@@ -1,9 +1,13 @@
 {
   "version": "0.1.0",
-  "buildNumber": 22,
+  "buildNumber": 24,
   "notes": [
-    "Android build 22 of Vibe2X 0.1.0."
+    "Change photo now names which step failed instead of one generic message, and retries without the crop step when the crop cannot open.",
+    "The blurred cover background is shared by the player and Settings.",
+    "The offline bar appears on every screen and takes its own space, so it cannot cover a list or the tab bar.",
+    "Search hides the Languages heading until a language has a cover.",
+    "arm64-v8a only, so the download stays about half the size."
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-23.1/Vibe2X-0.1.0-android-23.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-24.1/Vibe2X-0.1.0-android-24.apk"
 }
