@@ -19,6 +19,7 @@ import HistorySectionScreen from '../screens/HistorySection';
 import CollectionDetail from '../screens/CollectionDetail';
 import ShelfScreen from '../screens/Shelf';
 import DownloadsStorageScreen from '../screens/DownloadsStorage';
+import LyricsScreen from '../screens/Lyrics';
 
 const Stack = createNativeStackNavigator();
 
@@ -62,6 +63,7 @@ export const RootNavigator = () => {
         <Stack.Screen name="Playlist" component={PlaylistDetailScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="DownloadsStorage" component={DownloadsStorageScreen} />
+        <Stack.Screen name="Lyrics" component={LyricsScreen} options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="MusicPreferences" component={MusicPreferencesScreen} />
         <Stack.Screen name="AboutVibe2X" component={AboutVibe2XScreen} />
         <Stack.Screen name="LegalCredits" component={LegalCreditsScreen} />

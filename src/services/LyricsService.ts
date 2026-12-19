@@ -1,5 +1,6 @@
 import { metadataCache } from '../core/cache';
 import { Track } from '../core/types';
+import { lrclibProvider } from './lrclib';
 
 export type LyricLine = {
   /** Seconds into the track. Undefined for unsynced lyrics. */
@@ -77,3 +78,7 @@ class LyricsServiceImpl {
 }
 
 export const LyricsService = new LyricsServiceImpl();
+
+// LRCLIB is free, needs no key, and asks only for client identification; see
+// services/lrclib.ts. Lyrics stay a per-song fetch, never a bulk mirror.
+LyricsService.use(lrclibProvider);

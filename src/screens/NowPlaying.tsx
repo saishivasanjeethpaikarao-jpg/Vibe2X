@@ -27,6 +27,7 @@ import {
   SkipForward,
   Sparkles,
   Download,
+  Quote,
   Timer,
   Share2,
   Trash2,
@@ -319,6 +320,15 @@ export default function NowPlayingScreen() {
               fill={liked ? THEME.accent.secondary : 'transparent'}
               size={27}
             />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.iconButton}
+            onPress={() => (navigation as any).navigate('Lyrics')}
+            accessibilityRole="button"
+            accessibilityLabel="Show lyrics"
+            disabled={!currentTrack}
+          >
+            <Quote color={THEME.text.primary} size={24} />
           </TouchableOpacity>
         </View>
 
