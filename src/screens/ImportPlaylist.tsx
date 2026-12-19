@@ -1001,9 +1001,13 @@ const styles = StyleSheet.create({
   resumedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SIZES.sm },
   sheetTitle: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.text.primary },
   sheetSubtitle: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.text.secondary, marginBottom: SIZES.sm },
-  manualSearchRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginTop: SIZES.sm },
-  manualInput: { flex: 1, minHeight: 46, borderRadius: 12, paddingHorizontal: SIZES.md, backgroundColor: THEME.surface.raised, color: COLORS.text.primary, fontFamily: FONTS.regular, fontSize: 14 },
-  manualSearchButton: { minHeight: 46, paddingHorizontal: SIZES.md, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.text.primary },
+  // The field and the button share the row: the field takes what is left after
+  // the button, never the space under it.
+  manualSearchRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginTop: SIZES.sm, width: '100%' },
+  // A visible edge: without it the field and the sheet are the same colour, and
+  // the clipped end of a long query reads as text running under the button.
+  manualInput: { flex: 1, flexShrink: 1, minWidth: 0, minHeight: 46, borderRadius: 12, paddingHorizontal: SIZES.md, backgroundColor: THEME.surface.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder, color: COLORS.text.primary, fontFamily: FONTS.regular, fontSize: 14 },
+  manualSearchButton: { minHeight: 46, paddingHorizontal: SIZES.md, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.text.primary, flexShrink: 0 },
   manualSearchText: { fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.inverse },
   manualResult: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, minHeight: 56 },
   manualArt: { width: 40, height: 40, borderRadius: 8 },
