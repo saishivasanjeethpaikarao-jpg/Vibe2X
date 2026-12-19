@@ -5,6 +5,7 @@ import { NativeStreamResult, PlatformInfo } from './NoteNative.types';
 declare class NoteNativeModule extends NativeModule<{}> {
   getPlatformInfo(): PlatformInfo;
   resolveYouTubeStream(videoId: string): Promise<NativeStreamResult>;
+  sampleArtworkColor(url: string): Promise<{ r: number; g: number; b: number } | null>;
 }
 
 /**

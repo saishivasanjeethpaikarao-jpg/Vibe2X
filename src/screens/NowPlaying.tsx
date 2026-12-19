@@ -54,6 +54,14 @@ import { COLORS, FONTS, SIZES, THEME, TYPE } from '../constants/theme';
 import { Track } from '../core/types';
 import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
 import { useArtworkTint } from '../hooks/useArtworkTint';
+import { LinearGradient } from 'expo-linear-gradient';
+import { hexToRgb } from '../theme/artworkTint';
+
+/** The tint as an rgba string, so the wash can fade without washing out the ground. */
+function tintAlpha(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 import { TINT_OPACITY } from '../theme/artworkTint';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
@@ -92,6 +100,7 @@ export default function NowPlayingScreen() {
     stopAtEndOfQueue,
     setStopAtEndOfQueue,
     connectionNotice,
+    streamFormat,
   } = usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { show } = useSnackbar();
@@ -183,7 +192,7 @@ export default function NowPlayingScreen() {
     });
   }, [artworkTint, tintColor, tintOpacity]);
   useEffect(() => {
-    if (tintColor) tintOpacity.value = withTiming(TINT_OPACITY, { duration: 260 });
+    if (tintColor) tintOpacity.value = withTiming(1, { duration: 260 });
   }, [tintColor, tintOpacity]);
   if (!shownTrack) return null;
 
@@ -196,12 +205,26 @@ export default function NowPlayingScreen() {
 
   return (
     <View style={styles.container}>
+      {/*
+        The whole screen takes its colour from the cover: a soft vertical wash
+        from the sampled tint down into the ground, so white text keeps its
+        contrast. No cover, or a cover that cannot be read, leaves the plain
+        ground and nothing is invented.
+      */}
       <Animated.View
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={[StyleSheet.absoluteFill, { backgroundColor: tintColor ?? 'transparent' }, tintStyle]}
-      />
+        style={[StyleSheet.absoluteFill, tintStyle]}
+      >
+        {!!tintColor && (
+          <LinearGradient
+            colors={[tintAlpha(tintColor, 0.95), tintAlpha(tintColor, 0.45), tintAlpha(tintColor, 0)]}
+            locations={[0, 0.45, 0.9]}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+      </Animated.View>
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -367,6 +390,14 @@ export default function NowPlayingScreen() {
           </TouchableOpacity>
         </View>
 
+        {!!streamFormat && (
+          <View style={styles.formatRow}>
+            <View style={styles.formatPill}>
+              <Text style={styles.formatText}>{streamFormat}</Text>
+            </View>
+          </View>
+        )}
+
         <View style={styles.utilities}>
           <UtilityButton label="Queue" Icon={QueueIcon} onPress={() => (navigation as any).navigate('Queue')} />
           <UtilityButton label="Tools" Icon={MoreHorizontal} active={Boolean(sleepTimerExpiration) || !canPlayCurrent} onPress={() => setPanel('tools')} />
@@ -469,6 +500,16 @@ const styles = StyleSheet.create({
   iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SIZES.md },
   transportButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  formatRow: { alignItems: 'center', marginTop: SIZES.sm },
+  formatPill: {
+    paddingHorizontal: SIZES.md,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: THEME.surface.raised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.border.glass,
+  },
+  formatText: { fontFamily: FONTS.medium, fontSize: 11, letterSpacing: 1.2, color: THEME.text.secondary },
   playButton: {
     width: 66,
     height: 66,

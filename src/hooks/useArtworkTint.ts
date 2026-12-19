@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { averagePixels, tintFromArtwork } from '../theme/artworkTint';
+import { sampleArtworkColor } from '../../modules/note-native';
 
 const cache = new Map<string, string | null>();
 
 /**
- * Web can read pixels through a canvas. Native has no pixel API in this
- * project's dependency set, so it reports "no tint" and the screen keeps its
- * flat ground until a sampler is added. Nothing is invented from the file name.
+ * Web reads pixels through a canvas; Android decodes the cover in the app's own
+ * native module. Both report null when the cover cannot be read, and the screen
+ * keeps its flat ground. Nothing is invented from the file name.
  */
 async function sampleOnWeb(uri: string): Promise<string | null> {
   if (typeof document === 'undefined') return null;
@@ -34,7 +35,9 @@ export async function sampleArtworkTint(uri: string | null | undefined): Promise
   if (cache.has(uri)) return cache.get(uri) ?? null;
   let tint: string | null = null;
   try {
-    tint = Platform.OS === 'web' ? await sampleOnWeb(uri) : null;
+    tint = Platform.OS === 'web'
+      ? await sampleOnWeb(uri)
+      : tintFromArtwork(await sampleArtworkColor(uri));
   } catch {
     // A cover that cannot be read (cross-origin, corrupt, missing) leaves the flat screen.
     tint = null;

@@ -22,6 +22,7 @@ import { getSuppressedTrackIds, getRecentTrackIds } from '../core/lie';
 import { logicalSongKey } from '../core/logicalSong';
 import { AutoContinueManager, RecommendationSignals } from '../playback/AutoContinueManager';
 import { chooseSmartContinue } from '../playback/smartContinue';
+import { formatLabel } from '../playback/formatLabel';
 import { fillNotice, recordQueueFill, FillSourceState } from '../playback/queueDiagnostics';
 import { RemoteAIReranker } from '../playback/RecommendationReranker';
 import {
@@ -83,6 +84,8 @@ type PlayerContextType = {
   contextUpcoming: Track[];
   autoUpcoming: Track[];
   queueContext: string;
+  /** The playing stream's format, when the resolver named one. */
+  streamFormat: string | null;
   isPreparingAuto: boolean;
   /** Why the last automatic fill came up short, when it did. */
   queueFillNotice: string | null;
@@ -182,6 +185,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const transitioning = useRef(false);
   const [isPreparingAuto, setIsPreparingAuto] = useState(false);
   const [queueFillNotice, setQueueFillNotice] = useState<string | null>(null);
+  const [streamFormat, setStreamFormat] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [queueVersion, setQueueVersion] = useState(0);
@@ -519,6 +523,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           ?? await MusicService.resolveStream(track, controller.signal);
         if (!transition.current.isCurrent(id)) return; // superseded by a newer load
         timing.mark('resolverComplete');
+        setStreamFormat(formatLabel(stream.mimeType, stream.bitrate));
         transition.current.advance(id, 'preparing');
         setTransitionState('preparing');
 
@@ -1253,6 +1258,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       autoUpcoming: queueRef.current.autoUpcoming,
       context: queueRef.current.context,
       isPreparingAuto,
+      streamFormat,
       queueFillNotice,
       pendingTrack,
       shuffle: queueRef.current.shuffle,
@@ -1306,6 +1312,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       autoUpcoming: queueSnapshot.autoUpcoming,
       queueContext: queueSnapshot.context,
       isPreparingAuto: queueSnapshot.isPreparingAuto,
+      streamFormat,
       queueFillNotice: queueSnapshot.queueFillNotice,
       pendingTrack: queueSnapshot.pendingTrack,
       transitionState,

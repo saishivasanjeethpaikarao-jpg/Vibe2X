@@ -2,7 +2,12 @@ package expo.modules.notenative
 
 import android.os.Build
 import expo.modules.kotlin.modules.Module
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
@@ -60,6 +65,48 @@ class NoteNativeModule : Module() {
     // performs several blocking network round-trips.
     AsyncFunction("resolveYouTubeStream") { videoId: String ->
       resolveYouTubeStream(videoId)
+    }
+
+    // Average colour of a cover, so the now-playing screen can tint itself from
+    // the artwork. BitmapFactory does the decode on the device: no new
+    // dependency, and a cover that cannot be fetched simply reports null.
+    AsyncFunction("sampleArtworkColor") { url: String ->
+      sampleArtworkColor(url)
+    }
+  }
+
+  private fun sampleArtworkColor(url: String): Map<String, Any?>? {
+    if (url.isBlank()) return null
+    return try {
+      val bytes = if (url.startsWith("http")) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 8_000
+          readTimeout = 8_000
+          setRequestProperty("User-Agent", NoteNativeDownloader.USER_AGENT)
+        }
+        connection.inputStream.use { it.readBytes() }
+      } else {
+        File(url.removePrefix("file://")).readBytes()
+      }
+      val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      val size = 24
+      val small = Bitmap.createScaledBitmap(bitmap, size, size, true)
+      val pixels = IntArray(size * size)
+      small.getPixels(pixels, 0, size, 0, 0, size, size)
+      var r = 0L
+      var g = 0L
+      var b = 0L
+      var count = 0L
+      for (pixel in pixels) {
+        if (((pixel ushr 24) and 0xFF) < 16) continue
+        r += (pixel shr 16) and 0xFF
+        g += (pixel shr 8) and 0xFF
+        b += pixel and 0xFF
+        count++
+      }
+      if (count == 0L) null else mapOf("r" to (r / count).toInt(), "g" to (g / count).toInt(), "b" to (b / count).toInt())
+    } catch (error: Exception) {
+      null
     }
   }
 

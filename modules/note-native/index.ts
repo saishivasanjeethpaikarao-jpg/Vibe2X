@@ -18,6 +18,24 @@ export function getPlatformInfo(): PlatformInfo | null {
 }
 
 /**
+ * Average colour of a cover image, decoded on the device.
+ *
+ * Never throws: a missing module, an unreachable cover or a corrupt file all
+ * come back as null, and the caller keeps its flat ground.
+ */
+export async function sampleArtworkColor(
+  url: string
+): Promise<{ r: number; g: number; b: number } | null> {
+  const module = NoteNativeModule;
+  if (!module) return null;
+  try {
+    return await module.sampleArtworkColor(url);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve a YouTube video id to a playable progressive audio stream using the
  * native NewPipe Extractor.
  *
