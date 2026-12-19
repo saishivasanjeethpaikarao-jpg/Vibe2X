@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View } from 'react-native';
 import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
+import { useTheme } from '../../theme/ThemeProvider';
 import { useProgress } from '../../hooks/usePlayer';
 
 /** Seconds -> m:ss, for the progress labels. */
@@ -33,6 +34,7 @@ type SeekBarProps = {
  * so the rest of Now Playing no longer re-renders on every tick.
  */
 export const SeekBar: React.FC<SeekBarProps> = ({ onSeek }) => {
+  const theme = useTheme();
   const { position, duration } = useProgress();
 
   const [barWidth, setBarWidth] = useState(0);
@@ -138,9 +140,9 @@ export const SeekBar: React.FC<SeekBarProps> = ({ onSeek }) => {
           onSeek(Math.min(safeDuration, Math.max(0, shown + delta)));
         }}
       >
-        <View style={[styles.barFill, { width: percent }]} />
+        <View style={[styles.barFill, { width: percent, backgroundColor: theme.control }]} />
         <View
-          style={[styles.dot, { left: percent }, isSeeking && styles.dotActive]}
+          style={[styles.dot, { left: percent, backgroundColor: theme.control }, isSeeking && styles.dotActive]}
         />
       </View>
 

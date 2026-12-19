@@ -11,7 +11,7 @@ import { Lyrics, LyricsProvider, LyricLine } from './LyricsService';
  */
 
 const BASE = 'https://lrclib.net';
-const CLIENT = 'Vibe2X 0.1.0 (https://github.com/saishivasanajeethpaikarao-jpg/Vibe2X)';
+const CLIENT = 'Vibe2X 0.1.0 (https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X)';
 
 type LrclibRecord = {
   id?: number;

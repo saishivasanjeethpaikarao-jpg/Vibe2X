@@ -319,8 +319,8 @@ export default function NowPlayingScreen() {
             disabled={!currentTrack}
           >
             <Heart
-              color={liked ? THEME.accent.secondary : THEME.text.primary}
-              fill={liked ? THEME.accent.secondary : 'transparent'}
+              color={liked ? theme.control : THEME.text.primary}
+              fill={liked ? theme.control : 'transparent'}
               size={27}
             />
           </TouchableOpacity>
@@ -337,7 +337,7 @@ export default function NowPlayingScreen() {
 
         {(pendingTrack || (isBuffering && currentTrack)) && busy && (
           <View style={styles.transitionBanner} accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color={THEME.accent.secondary} />
+            <ActivityIndicator size="small" color={theme.control} />
             <View style={styles.transitionCopy}>
               <Text style={styles.transitionTitle} numberOfLines={1}>Preparing {pendingTrack?.title ?? currentTrack?.title}</Text>
               <Text style={styles.transitionHint}>{pendingMessage}</Text>
@@ -382,7 +382,7 @@ export default function NowPlayingScreen() {
             accessibilityLabel={shuffle ? 'Turn shuffle off' : 'Turn shuffle on'}
             accessibilityState={{ selected: shuffle }}
           >
-            <Shuffle color={shuffle ? THEME.accent.secondary : THEME.text.secondary} size={23} />
+            <Shuffle color={shuffle ? theme.control : THEME.text.secondary} size={23} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.transportButton} onPress={previous} accessibilityLabel="Previous track">
             <SkipBack color={THEME.text.primary} size={30} fill={THEME.text.primary} />
@@ -415,9 +415,9 @@ export default function NowPlayingScreen() {
             accessibilityState={{ selected: repeat !== 'off' }}
           >
             {repeat === 'one' ? (
-              <Repeat1 color={THEME.accent.secondary} size={23} />
+              <Repeat1 color={theme.control} size={23} />
             ) : (
-              <Repeat color={repeat === 'all' ? THEME.accent.secondary : THEME.text.secondary} size={23} />
+              <Repeat color={repeat === 'all' ? theme.control : THEME.text.secondary} size={23} />
             )}
           </TouchableOpacity>
         </View>
@@ -539,10 +539,11 @@ function UtilityButton({
   active?: boolean;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
     <TouchableOpacity style={styles.utilityButton} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Icon color={active ? THEME.accent.secondary : THEME.text.secondary} size={22} />
-      <Text style={[styles.utilityLabel, active && styles.utilityLabelActive]}>{label}</Text>
+      <Icon color={active ? theme.control : THEME.text.secondary} size={22} />
+      <Text style={[styles.utilityLabel, active && { color: theme.control }]}>{label}</Text>
     </TouchableOpacity>
   );
 }

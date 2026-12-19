@@ -33,12 +33,12 @@ const GENDERS: { value: Gender; label: string }[] = [
 ];
 
 /** Product settings. Detailed attribution lives one tap away in Legal & Credits. */
-const SWITCH_LOOK = {
-  trackColor: { false: THEME.surface.selected, true: THEME.accent.action },
+const switchLook = (control: string) => ({
+  trackColor: { false: THEME.surface.selected, true: control },
   thumbColor: THEME.text.primary,
   ios_backgroundColor: THEME.surface.selected,
   ...({ activeThumbColor: THEME.text.primary } as Record<string, unknown>),
-};
+});
 
 const ACCENT_LABELS: { id: keyof typeof VIBE_ACCENTS; name: string }[] = [
   { id: 'acid', name: 'Acid' },
@@ -211,7 +211,7 @@ export default function SettingsScreen() {
               <Text style={styles.infoDescription}>Pure black ground, for OLED screens</Text>
             </View>
             <Switch
-              {...SWITCH_LOOK}
+              {...switchLook(theme.control)}
               value={settings.amoledBlack === true}
               onValueChange={(value) => updateSettings({ amoledBlack: value })}
               accessibilityLabel="AMOLED black"
@@ -223,7 +223,7 @@ export default function SettingsScreen() {
               <Text style={styles.infoDescription}>Take the accent from the cover art</Text>
             </View>
             <Switch
-              {...SWITCH_LOOK}
+              {...switchLook(theme.control)}
               value={settings.dynamicColour === true}
               onValueChange={(value) => updateSettings({ dynamicColour: value })}
               accessibilityLabel="Dynamic colour"
@@ -242,7 +242,7 @@ export default function SettingsScreen() {
               <Text style={styles.infoDescription}>Prepare related tracks while music plays, after your Up Next songs</Text>
             </View>
             <Switch
-              {...SWITCH_LOOK}
+              {...switchLook(theme.control)}
               value={settings.autoplayRelated}
               onValueChange={(value) => updateSettings({ autoplayRelated: value })}
               accessibilityLabel="Smart Continue"
@@ -256,7 +256,7 @@ export default function SettingsScreen() {
               {!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT && <Text style={styles.infoDescription}>Not configured in this build.</Text>}
             </View>
             <Switch value={settings.aiRecommendationsEnabled} onValueChange={(value) => updateSettings({ aiRecommendationsEnabled: value })}
-              {...SWITCH_LOOK}
+              {...switchLook(theme.control)}
               accessibilityLabel="AI-assisted suggestions" disabled={!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT} />
           </View>
           {recommendationQAEnabled && <View style={styles.infoRow}>

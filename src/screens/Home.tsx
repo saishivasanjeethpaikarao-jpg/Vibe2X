@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { LocalFilesIcon, VibeIcon } from '../components/brand/VibeGlyph';
+import { useTheme } from '../theme/ThemeProvider';
 import { useVibeTypography } from '../components/brand/VibeTypography';
 import { TrackMark } from '../components/brand/TrackMark';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -69,6 +70,7 @@ function ShelfCard({ uri, label, kind, title, subtitle, onPress, accessibilityLa
 }
 
 export default function HomeScreen() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { display, body } = useVibeTypography();
   const { tabBarHeight, contentBottom } = usePlayerClearance();
@@ -289,7 +291,7 @@ export default function HomeScreen() {
             return (
               <TouchableOpacity
                 key={option.id}
-                style={[styles.chip, active && styles.chipActive]}
+                style={[styles.chip, active && { backgroundColor: theme.chipFill, borderColor: theme.chipFill }]}
                 onPress={() => setFilter(option.id)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, Download, Pause, Play, Trash2 } from 'lucide-react-native';
 import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { useLibrary } from '../hooks/useLibrary';
+import { useTheme } from '../theme/ThemeProvider';
 import { usePlayer } from '../hooks/usePlayer';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
@@ -26,14 +27,15 @@ const formatChip = (record: DownloadRecord) => {
   return match ? match[1].toUpperCase() : null;
 };
 
-const SWITCH_LOOK = {
-  trackColor: { false: THEME.surface.selected, true: THEME.accent.action },
+const switchLook = (control: string) => ({
+  trackColor: { false: THEME.surface.selected, true: control },
   thumbColor: THEME.text.primary,
   ios_backgroundColor: THEME.surface.selected,
   ...({ activeThumbColor: THEME.text.primary } as Record<string, unknown>),
-};
+});
 
 export default function DownloadsStorageScreen() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { settings, updateSettings } = useLibrary();
@@ -79,7 +81,7 @@ export default function DownloadsStorageScreen() {
         </Text>
 
         <View style={styles.storageStrip}>
-          <View style={[styles.storageFill, { flex: Math.max(0.02, Math.min(1, storageUsed / Math.max(1, storageUsed + 4 * 1024 ** 3))) }]} />
+          <View style={[styles.storageFill, { backgroundColor: theme.control, flex: Math.max(0.02, Math.min(1, storageUsed / Math.max(1, storageUsed + 4 * 1024 ** 3))) }]} />
           <View style={{ flex: Math.max(0.02, Math.min(1, (4 * 1024 ** 3) / Math.max(1, storageUsed + 4 * 1024 ** 3))) }} />
         </View>
         <Text style={styles.storageCaption}>{`${formatBytes(storageUsed)} saved in this app`}</Text>
@@ -166,14 +168,14 @@ export default function DownloadsStorageScreen() {
               <Text style={styles.label}>Wi-Fi only</Text>
               <Text style={styles.detail}>Downloads wait for Wi-Fi.</Text>
             </View>
-            <Switch value={settings.wifiOnlyDownloads} onValueChange={(value) => updateSettings({ wifiOnlyDownloads: value })} accessibilityLabel="Wi-Fi only downloads" {...SWITCH_LOOK} />
+            <Switch value={settings.wifiOnlyDownloads} onValueChange={(value) => updateSettings({ wifiOnlyDownloads: value })} accessibilityLabel="Wi-Fi only downloads" {...switchLook(theme.control)} />
           </View>
           <View style={styles.row}>
             <View style={styles.copy}>
               <Text style={styles.label}>Offline mode</Text>
               <Text style={styles.detail}>Play local and saved files only.</Text>
             </View>
-            <Switch value={settings.offlineMode} onValueChange={(value) => updateSettings({ offlineMode: value })} accessibilityLabel="Offline mode" {...SWITCH_LOOK} />
+            <Switch value={settings.offlineMode} onValueChange={(value) => updateSettings({ offlineMode: value })} accessibilityLabel="Offline mode" {...switchLook(theme.control)} />
           </View>
         </View>
 

@@ -11,6 +11,10 @@ export type AppTheme = {
   /** Cards, sheets and raised rows. */
   surface: string;
   accent: string;
+  /** Fine controls: progress fill, switches, active icons, selection rings. */
+  control: string;
+  /** Fill of the selected chip. */
+  chipFill: string;
   textPrimary: string;
   textSecondary: string;
   amoled: boolean;
@@ -26,6 +30,8 @@ const DEFAULT_THEME: AppTheme = {
   background: THEME.background.primary,
   surface: THEME.background.elevated,
   accent: THEME.accent.action,
+  control: THEME.text.primary,
+  chipFill: THEME.accent.chipFill,
   textPrimary: THEME.text.primary,
   textSecondary: THEME.text.secondary,
   amoled: false,
@@ -40,10 +46,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppTheme>(() => {
     const accentName = (settings.accentName ?? 'acid') as AccentName;
     const amoled = settings.amoledBlack === true;
+    const accent = VIBE_ACCENTS[accentName] ?? DEFAULT_THEME.accent;
+    // Today's look is lime actions with white controls and a cobalt chip, so the
+    // default accent keeps those; any other accent paints them in itself.
+    const tuned = accentName !== 'acid';
     return {
       ...DEFAULT_THEME,
       accentName,
-      accent: VIBE_ACCENTS[accentName] ?? DEFAULT_THEME.accent,
+      accent,
+      control: tuned ? accent : DEFAULT_THEME.control,
+      chipFill: tuned ? accent : DEFAULT_THEME.chipFill,
       amoled,
       dynamicColour: settings.dynamicColour === true,
       background: amoled ? '#000000' : DEFAULT_THEME.background,
@@ -89,4 +101,9 @@ export function readableAccent(hex: string, minimum = 0.32): string {
 /** The accent a screen should paint with, honouring dynamic colour when it has a cover colour. */
 export function accentFor(theme: AppTheme, artworkTint: string | null): string {
   return theme.dynamicColour && artworkTint ? readableAccent(artworkTint) : theme.accent;
+}
+
+/** The control colour, which follows the cover too when dynamic colour is on. */
+export function controlFor(theme: AppTheme, artworkTint: string | null): string {
+  return theme.dynamicColour && artworkTint ? readableAccent(artworkTint) : theme.control;
 }
