@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronDown,
   Check,
+  Headphones,
   Heart,
   ListPlus,
   MonitorSpeaker,
@@ -56,6 +57,8 @@ import { PlaybackSourceSheet } from '../components/player/PlaybackSourceSheet';
 import { SeekBar } from '../components/player/SeekBar';
 import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 import { SleepTimerSheet } from '../components/player/SleepTimerSheet';
+import { LyricsPreview } from '../components/player/LyricsPreview';
+import { openArtist } from '../navigation/navigationRef';
 import { COLORS, FONTS, SIZES, THEME, TYPE } from '../constants/theme';
 import { Track } from '../core/types';
 import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
@@ -247,7 +250,7 @@ export default function NowPlayingScreen() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* The song's own cover, blurred, behind everything. The sampled colour
           is only the fallback for when there is no cover at all. */}
-      <ArtworkBackdrop uri={shownTrack?.albumImageUrl} fallbackColor={artworkTint} />
+      <ArtworkBackdrop uri={shownTrack?.albumImageUrl} fallbackColor={artworkTint} scrim="player" />
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -298,7 +301,13 @@ export default function NowPlayingScreen() {
         <View style={styles.trackInfo}>
           <View style={styles.trackCopy}>
             <Text style={[styles.trackTitle, display(shownTrack.title)]} numberOfLines={2}>{shownTrack.title}</Text>
-            <Text style={[styles.trackArtist, body(shownTrack.artist.name)]} numberOfLines={1}>{shownTrack.artist.name}</Text>
+            <TouchableOpacity
+              onPress={() => openArtist({ artistId: shownTrack.artist.id, name: shownTrack.artist.name, imageUrl: shownTrack.albumImageUrl })}
+              accessibilityRole="button"
+              accessibilityLabel={`About ${shownTrack.artist.name}`}
+            >
+              <Text style={[styles.trackArtist, body(shownTrack.artist.name)]} numberOfLines={1}>{shownTrack.artist.name}</Text>
+            </TouchableOpacity>
           </View>
           <TouchableOpacity
             style={styles.iconButton}
@@ -435,15 +444,39 @@ export default function NowPlayingScreen() {
           </View>
         )}
 
+        <View style={styles.deviceRow}>
+          <Headphones color={THEME.text.secondary} size={17} />
+          <Text style={styles.deviceName} numberOfLines={1}>This device</Text>
+          <View style={styles.deviceActions}>
+            <TouchableOpacity
+              style={styles.deviceButton}
+              onPress={() => setPanel('card')}
+              accessibilityRole="button"
+              accessibilityLabel="Share song card"
+            >
+              <Share2 color={THEME.text.primary} size={19} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.deviceButton}
+              onPress={() => (navigation as any).navigate('Queue')}
+              accessibilityRole="button"
+              accessibilityLabel="Open queue"
+            >
+              <QueueIcon color={THEME.text.primary} size={20} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <LyricsPreview track={shownTrack} onOpen={() => (navigation as any).navigate('Lyrics')} />
+
         <View style={styles.utilities}>
-          <UtilityButton label="Queue" Icon={QueueIcon} onPress={() => (navigation as any).navigate('Queue')} />
           <UtilityButton label={savedOffline ? 'Downloaded' : downloading ? 'Saving…' : canDownload ? 'Download' : 'Streaming only'}
             Icon={savedOffline ? Check : Download}
+            saved={savedOffline}
             featured={canDownload && !savedOffline && !downloading}
             disabled={!canDownload || savedOffline || downloading}
             onPress={() => { if (currentTrack) void hasMobileDataConsent(currentTrack.id).then((allowed) => saveOffline(currentTrack, allowed)); }} />
           <UtilityButton label="Tools" Icon={MoreHorizontal} active={Boolean(sleepTimerExpiration) || !canPlayCurrent} onPress={() => setPanel('tools')} />
-          <UtilityButton label="Share card" Icon={Share2} onPress={() => setPanel('card')} />
         </View>
 
         {upcoming.length > 0 && (
@@ -572,6 +605,7 @@ function UtilityButton({
   Icon,
   active = false,
   featured = false,
+  saved = false,
   disabled = false,
   onPress,
 }: {
@@ -579,13 +613,15 @@ function UtilityButton({
   Icon: React.ComponentType<{ color: string; size: number }>;
   active?: boolean;
   featured?: boolean;
+  /** A saved song: the accent check, the way a download reads at a glance. */
+  saved?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const ink = featured ? theme.accent : active ? theme.control : THEME.text.secondary;
+  const ink = featured || saved ? theme.accent : active ? theme.control : THEME.text.secondary;
   return (
-    <TouchableOpacity style={[styles.utilityButton, featured && { backgroundColor: `${theme.accent}22` }]} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}>
+    <TouchableOpacity style={[styles.utilityButton, (featured || saved) && { backgroundColor: `${theme.accent}1F` }]} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}>
       <Icon color={ink} size={22} />
       <Text style={[styles.utilityLabel, { color: ink }]}>{label}</Text>
     </TouchableOpacity>
@@ -668,7 +704,11 @@ const styles = StyleSheet.create({
   toolsTitle: { ...TYPE.section, color: THEME.text.primary, paddingHorizontal: SIZES.sm },
   wifiReason: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, color: THEME.text.secondary, paddingHorizontal: SIZES.sm, paddingBottom: SIZES.sm },
   toolsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', gap: SIZES.sm },
-  utilities: { marginTop: SIZES.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
+  deviceRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginTop: SIZES.md, paddingHorizontal: SIZES.xs },
+  deviceName: { flex: 1, fontFamily: FONTS.medium, fontSize: 13, color: THEME.text.secondary },
+  deviceActions: { flexDirection: 'row', alignItems: 'center' },
+  deviceButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  utilities: { marginTop: SIZES.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
   utilityButton: { flexGrow: 1, minWidth: 64, borderRadius: SIZES.radius.sm, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
   utilityLabel: { marginTop: 4, ...TYPE.caption, color: THEME.text.secondary, textAlign: 'center' },

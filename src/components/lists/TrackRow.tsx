@@ -10,6 +10,9 @@ import { MoreVertical } from 'lucide-react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Track } from '../../core/types';
 import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
+import { useTheme } from '../../theme/ThemeProvider';
+import { DownloadedCheck } from '../common/DownloadedCheck';
+import { openArtist } from '../../navigation/navigationRef';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { QueueIcon } from '../brand/VibeGlyph';
 import { TrackMark } from '../brand/TrackMark';
@@ -42,6 +45,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
   );
   const ReanimatedSwipeableRef = useRef<any>(null);
   const { show } = useSnackbar();
+  const theme = useTheme();
 
   const renderLeftActions = () => (
     <View style={styles.swipeAction}>
@@ -66,17 +70,29 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
       accessibilityState={{ selected: Boolean(isPlaying), busy: Boolean(isLoading) }}
     >
       <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={18} label={track.title} />
-      {isPlaying && <View style={styles.playingIndicator} />}
+      {isPlaying && (
+        <View style={styles.equaliser} accessible accessibilityLabel="Now playing">
+          {[9, 15, 7].map((height, index) => (
+            <View key={index} style={[styles.equaliserBar, { height, backgroundColor: theme.accent }]} />
+          ))}
+        </View>
+      )}
 
       <View style={styles.infoContainer}>
-        <Text style={[styles.title, isPlaying && styles.playingTitle]} numberOfLines={1}>
+        <Text style={[styles.title, isPlaying && { color: theme.accent }]} numberOfLines={1}>
           {track.title}
         </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {track.artist.name}
-        </Text>
+        <TouchableOpacity
+          onPress={() => openArtist({ artistId: track.artist.id, name: track.artist.name, imageUrl: track.albumImageUrl })}
+          accessibilityRole="button"
+          accessibilityLabel={`About ${track.artist.name}`}
+          hitSlop={6}
+        >
+          <Text style={styles.artist} numberOfLines={1}>{track.artist.name}</Text>
+        </TouchableOpacity>
       </View>
 
+      <DownloadedCheck trackId={track.id} />
       <TrackMark trackId={track.id} />
       {isLoading ? (
         <View style={styles.moreButton}>
@@ -135,13 +151,14 @@ const styles = StyleSheet.create({
     borderRadius: SIZES.radius.sm,
     backgroundColor: COLORS.surfaceLight,
   },
-  playingIndicator: {
-    width: 3,
-    height: 28,
-    borderRadius: 2,
+  equaliser: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 16,
     marginLeft: SIZES.xs,
-    backgroundColor: THEME.accent.secondary,
   },
+  equaliserBar: { width: 2.5, borderRadius: 1.5 },
   infoContainer: {
     flex: 1,
     marginLeft: SIZES.md,
@@ -152,9 +169,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.text.primary,
     marginBottom: 2,
-  },
-  playingTitle: {
-    color: COLORS.accent.magenta,
   },
   artist: {
     fontFamily: FONTS.regular,

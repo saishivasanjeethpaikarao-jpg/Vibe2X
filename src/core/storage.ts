@@ -101,4 +101,5 @@ export const STORAGE_KEYS = {
   history: 'history',
   offlineDownloads: 'offline-downloads',
   localImports: 'local-imports',
+  followedArtists: 'followed-artists',
 } as const;

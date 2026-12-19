@@ -14,7 +14,7 @@ type Props = {
   /** Used only when there is no cover, so a missing one gives a clean ground. */
   fallbackColor?: string | null;
   /** The player darkens toward the transport; a list wants an even scrim. */
-  scrim?: 'bottom' | 'even' | 'queue';
+  scrim?: 'bottom' | 'even' | 'queue' | 'player';
 };
 
 function alpha(hex: string, value: number): string {
@@ -81,12 +81,14 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
       )}
       {/* Protect both the header and transport; keep the middle open for art. */}
       <LinearGradient
-        colors={scrim === 'queue'
+        colors={scrim === 'player'
+          ? ['rgba(0,0,0,0.74)', 'rgba(0,0,0,0.54)', 'rgba(0,0,0,0.38)', 'rgba(0,0,0,0.66)']
+          : scrim === 'queue'
           ? ['rgba(7,7,13,0.56)', 'rgba(8,8,13,0.43)', 'rgba(6,6,12,0.50)']
           : scrim === 'even'
           ? ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.52)']
           : ['rgba(0,0,0,0.78)', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.92)']}
-        locations={scrim === 'bottom' ? [0, 0.16, 0.42, 1] : [0, 0.44, 1]}
+        locations={scrim === 'player' ? [0, 0.2, 0.55, 1] : scrim === 'bottom' ? [0, 0.16, 0.42, 1] : [0, 0.44, 1]}
         style={StyleSheet.absoluteFill}
       />
     </View>

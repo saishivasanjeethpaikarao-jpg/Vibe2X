@@ -20,6 +20,8 @@ import CollectionDetail from '../screens/CollectionDetail';
 import ShelfScreen from '../screens/Shelf';
 import DownloadsStorageScreen from '../screens/DownloadsStorage';
 import LyricsScreen from '../screens/Lyrics';
+import ArtistScreen from '../screens/Artist';
+import { navigationRef } from './navigationRef';
 
 const Stack = createNativeStackNavigator();
 
@@ -43,6 +45,7 @@ export const RootNavigator = () => {
 
   return (
     <NavigationContainer
+      ref={navigationRef}
       theme={VibeTheme}
       linking={{
         prefixes: ['vibe2x://'],
@@ -63,6 +66,7 @@ export const RootNavigator = () => {
         <Stack.Screen name="Playlist" component={PlaylistDetailScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="DownloadsStorage" component={DownloadsStorageScreen} />
+        <Stack.Screen name="Artist" component={ArtistScreen} options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="Lyrics" component={LyricsScreen} options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="MusicPreferences" component={MusicPreferencesScreen} />
         <Stack.Screen name="AboutVibe2X" component={AboutVibe2XScreen} />
