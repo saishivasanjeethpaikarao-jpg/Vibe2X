@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Disc3, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Share2 } from 'lucide-react-native';
 import { Track } from '../../core/types';
@@ -37,6 +37,7 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
   const navigation = useNavigation();
   const { addToQueue, currentTrack, queue } = usePlayer();
   const { liked, playlists, recentlyPlayed } = useLibrary();
+  const { height: windowHeight } = useWindowDimensions();
 
   const albumTracks = useMemo(() => {
     if (!track) return [];
@@ -89,6 +90,9 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
         <Text style={styles.title} numberOfLines={1}>{track?.title ?? ''}</Text>
         <Text style={styles.subtitle} numberOfLines={1}>{track?.artist.name ?? ''}</Text>
       </View>
+      {/* A long menu scrolls rather than running past the bottom of a short
+          screen: the last item has to be reachable, not clipped. */}
+      <ScrollView style={{ maxHeight: Math.round(windowHeight * 0.6) }} showsVerticalScrollIndicator={false}>
       {items.map((item) => {
         const Icon = ICONS[item.id];
         return (
@@ -104,6 +108,7 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
           </TouchableOpacity>
         );
       })}
+      </ScrollView>
     </LiquidSheet>
   );
 }
