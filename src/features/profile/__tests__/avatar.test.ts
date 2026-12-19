@@ -47,3 +47,13 @@ describe('a profile photo the user picked', () => {
     await expect(removeAvatarFile(null)).resolves.toBeUndefined();
   });
 });
+
+describe('the permissions the app asks for', () => {
+  it('blocks the camera and the microphone, which nothing in the app uses', async () => {
+    const { readFileSync } = await import('node:fs');
+    const config = JSON.parse(readFileSync('app.json', 'utf8'));
+    const blocked: string[] = config.expo.android.blockedPermissions ?? [];
+    expect(blocked).toContain('android.permission.CAMERA');
+    expect(blocked).toContain('android.permission.RECORD_AUDIO');
+  });
+});

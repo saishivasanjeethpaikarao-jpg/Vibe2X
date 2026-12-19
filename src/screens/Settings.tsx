@@ -105,14 +105,16 @@ export default function SettingsScreen() {
     Keyboard.dismiss();
   }, [name, profile.name, saveProfile]);
 
-  /** Picks a picture from the gallery and keeps a copy that survives a restart. */
+  /**
+   * Picks a picture from the gallery and keeps a copy that survives a restart.
+   *
+   * No permission is requested: the gallery picker is the system photo picker,
+   * which needs none, and this app asks for no camera or microphone access at
+   * all. Asking here would be refused on Android 13+ for a permission the
+   * manifest deliberately does not declare.
+   */
   const chooseAvatar = useCallback(async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        show('Photo access is needed to pick a picture');
-        return;
-      }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
