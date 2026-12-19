@@ -362,7 +362,7 @@ export default function HomeScreen() {
                   {downloadedTracks.map((track) => (
                     <TrackRow key={track.id} track={track}
                       onPress={() => playTrack(track, { tracks: downloadedTracks, label: 'Downloads' })}
-                      onMorePress={setAddingTrack}
+                      onAddToPlaylist={setAddingTrack}
                       onSwipeRight={addToQueue}
                       isPlaying={currentTrack?.id === track.id && isPlaying} />
                   ))}
@@ -646,7 +646,7 @@ export default function HomeScreen() {
             actionLabel={hasRecents ? 'See history' : 'Search'} onAction={() => hasRecents ? navigation.navigate('HistoryTab' as never) : openSearch()} />
           <View style={styles.listContainer}>
             {listTracks.filter((track) => track.id !== featured?.id).map((track) => (
-              <TrackRow key={track.id} track={track} onPress={handleTrackPress} onMorePress={setAddingTrack}
+              <TrackRow key={track.id} track={track} onPress={handleTrackPress} onAddToPlaylist={setAddingTrack}
                 onSwipeRight={addToQueue} isPlaying={currentTrack?.id === track.id && isPlaying} />
             ))}
           </View>

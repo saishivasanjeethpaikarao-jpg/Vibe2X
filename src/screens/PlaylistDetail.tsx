@@ -45,7 +45,7 @@ export default function PlaylistDetailScreen() {
   const { show } = useSnackbar();
   const [bulkDownloading, setBulkDownloading] = useState(false);
 
-  const { playlists, likedPlaylist } = useLibrary();
+  const { playlists, likedPlaylist, removeFromPlaylist } = useLibrary();
   const {
     playTrack,
     addToQueue,
@@ -136,16 +136,23 @@ export default function PlaylistDetailScreen() {
     [playTrack, tracks, playlist]
   );
 
+  // Removing from this playlist is the only place the menu can offer it.
+  const removeTrack = useCallback((track: Track) => {
+    removeFromPlaylist(playlistId, track.id);
+    show(`Removed ${track.title} from this playlist`);
+  }, [removeFromPlaylist, playlistId, show]);
+
   const renderItem = useCallback(
     ({ item }: { item: Track }) => (
       <TrackRow onSwipeRight={addToQueue}
         track={item}
         onPress={onTrackPress}
-        onMorePress={setAddingTrack}
+        onAddToPlaylist={setAddingTrack}
+        onRemoveFromPlaylist={removeTrack}
         isPlaying={currentTrack?.id === item.id && isPlaying}
       />
     ),
-    [onTrackPress, addToQueue, currentTrack?.id, isPlaying]
+    [onTrackPress, addToQueue, currentTrack?.id, isPlaying, removeTrack]
   );
 
   if (!playlist) {

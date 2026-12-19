@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,7 +12,7 @@ import { Track } from '../../core/types';
 import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
 import { useTheme } from '../../theme/ThemeProvider';
 import { DownloadedCheck } from '../common/DownloadedCheck';
-import { openArtist } from '../../navigation/navigationRef';
+import { TrackMenuSheet } from './TrackMenuSheet';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { QueueIcon } from '../brand/VibeGlyph';
 import { TrackMark } from '../brand/TrackMark';
@@ -26,7 +26,10 @@ interface TrackRowProps {
   isPlaying?: boolean;
   /** Shown while the row's target is being expanded or resolved. */
   isLoading?: boolean;
-  onMorePress?: (track: Track) => void;
+  /** Opens the song menu, which every list row has. */
+  onAddToPlaylist?: (track: Track) => void;
+  /** Only a playlist row passes this, and it is what puts Remove in the menu. */
+  onRemoveFromPlaylist?: (track: Track) => void;
   onSwipeRight?: (track: Track) => boolean;
 }
 
@@ -35,14 +38,13 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
   onPress,
   isPlaying,
   isLoading,
-  onMorePress,
+  onAddToPlaylist,
+  onRemoveFromPlaylist,
   onSwipeRight,
 }) => {
   const handlePress = useCallback(() => onPress(track), [onPress, track]);
-  const handleMorePress = useCallback(
-    () => onMorePress?.(track),
-    [onMorePress, track]
-  );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const handleMorePress = useCallback(() => setMenuOpen(true), []);
   const ReanimatedSwipeableRef = useRef<any>(null);
   const { show } = useSnackbar();
   const theme = useTheme();
@@ -82,14 +84,10 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
         <Text style={[styles.title, isPlaying && { color: theme.accent }]} numberOfLines={1}>
           {track.title}
         </Text>
-        <TouchableOpacity
-          onPress={() => openArtist({ artistId: track.artist.id, name: track.artist.name, imageUrl: track.albumImageUrl })}
-          accessibilityRole="button"
-          accessibilityLabel={`About ${track.artist.name}`}
-          hitSlop={6}
-        >
-          <Text style={styles.artist} numberOfLines={1}>{track.artist.name}</Text>
-        </TouchableOpacity>
+        {/* Information, not a control: the whole row plays, and the artist
+            page lives in the menu. A second tap target here meant people
+            tapped the artist name expecting the song and nothing played. */}
+        <Text style={styles.artist} numberOfLines={1}>{track.artist.name}</Text>
       </View>
 
       <DownloadedCheck trackId={track.id} />
@@ -98,7 +96,7 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
         <View style={styles.moreButton}>
           <ActivityIndicator size="small" color={COLORS.text.secondary} />
         </View>
-      ) : onMorePress ? (
+      ) : (
         <TouchableOpacity
           style={styles.moreButton}
           onPress={handleMorePress}
@@ -107,8 +105,21 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
         >
           <MoreVertical color={COLORS.text.secondary} size={20} />
         </TouchableOpacity>
-      ) : null}
+      )}
     </TouchableOpacity>
+  );
+
+  const withMenu = (
+    <>
+      {row}
+      <TrackMenuSheet
+        track={track}
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onAddToPlaylist={(item) => onAddToPlaylist?.(item)}
+        onRemoveFromPlaylist={onRemoveFromPlaylist}
+      />
+    </>
   );
 
   return onSwipeRight ? (
@@ -118,10 +129,10 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
       onSwipeableOpen={onSwipeableOpen}
       overshootLeft={false}
     >
-      {row}
+      {withMenu}
     </ReanimatedSwipeable>
   ) : (
-    row
+    withMenu
   );
 };
 

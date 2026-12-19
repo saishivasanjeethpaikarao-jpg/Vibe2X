@@ -400,7 +400,7 @@ export default function SearchScreen() {
               <TrackRow
                 track={row}
                 onPress={onPlayTrack}
-                onMorePress={setAddingTrack}
+                onAddToPlaylist={setAddingTrack}
                 onSwipeRight={addToQueue}
                 isPlaying={currentTrack?.id === row.id && isPlaying}
               />

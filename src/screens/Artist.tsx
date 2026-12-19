@@ -198,7 +198,7 @@ export default function ArtistScreen() {
               track={track}
               isPlaying={currentTrack?.id === track.id && isPlaying}
               onPress={() => playTrack(track, { tracks: songs, label: `Artist • ${name}` })}
-              onMorePress={setAddingTrack}
+              onAddToPlaylist={setAddingTrack}
             />
           ))
         )}

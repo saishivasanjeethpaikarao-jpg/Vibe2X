@@ -92,7 +92,7 @@ export default function CollectionDetail() {
           <Text style={styles.meta}>Couldn't load this collection.</Text>
           <TouchableOpacity style={styles.action} onPress={() => setRetry((value) => value + 1)} accessibilityRole="button"><Text style={styles.actionText}>Try again</Text></TouchableOpacity>
         </View> : <Text style={[styles.meta, styles.empty]}>No tracks to show.</Text>}
-      renderItem={({ item }) => <TrackRow track={item} onPress={play} onMorePress={setAdding}
+      renderItem={({ item }) => <TrackRow track={item} onPress={play} onAddToPlaylist={setAdding}
         isPlaying={currentTrack?.id === item.id && isPlaying} onSwipeRight={addToQueue} />}
     />
     <MiniPlayer track={currentTrack} isPlaying={isPlaying} onPlayPause={togglePlayPause} onNext={next}

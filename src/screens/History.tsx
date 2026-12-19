@@ -115,7 +115,7 @@ export default function HistoryScreen() {
         <TrackRow onSwipeRight={addToQueue}
           track={item.track}
           onPress={onPlay}
-          onMorePress={setAddingTrack}
+          onAddToPlaylist={setAddingTrack}
           isPlaying={currentTrack?.id === item.track.id && isPlaying}
         />
         <Text style={styles.listenMeta} accessibilityLabel={`${item.playCount} meaningful listens. Last listened ${formatWhen(item.playedAt)}`}>
