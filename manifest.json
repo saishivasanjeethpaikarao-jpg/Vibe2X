@@ -1,14 +1,14 @@
 {
-  "version": "0.1.27",
-  "buildNumber": 27,
+  "version": "0.1.28",
+  "buildNumber": 28,
   "notes": [
-    "The media card now appears whenever you play, not only after a restart, and keeps working when you tap it.",
-    "The update screen tells you which build you are on, and says Completed once an update is installed.",
-    "Playlist import no longer gives up on your tracks. It retries by itself, keeps what it already matched if the app closes, and lets you find any missing track yourself.",
-    "Tapping a song plays it. Artist and album moved into the 3-dot menu.",
-    "New: exclude a track from your taste profile.",
-    "Language tiles show the cover of what they tap into."
+    "The notification permission is now asked for on first run, so the now playing card can actually appear in the shade and on the lock screen",
+    "Settings has a Permissions section showing what is granted and what is not",
+    "A cold start that restores a track now opens the player, and play with nothing loaded says so instead of doing nothing",
+    "Playback no longer stops when the screen goes off and the network drops",
+    "The queue is no longer overwritten with downloaded songs when a track fails to load",
+    "The offline library and a failed audio session now retry instead of staying broken for the rest of the session"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.27/Vibe2X-0.1.27-android-27.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.28/Vibe2X-0.1.28-android-28.apk"
 }
