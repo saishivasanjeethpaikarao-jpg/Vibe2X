@@ -171,10 +171,12 @@ export default function ArtistScreen() {
               <Text style={styles.statValue}>{savedOffline}</Text>
               <Text style={styles.statLabel}>Saved offline</Text>
             </View>
-            <View style={styles.stat}>
-              <Text style={styles.statValue}>{albums}</Text>
-              <Text style={styles.statLabel}>{albums === 1 ? 'Album' : 'Albums'}</Text>
-            </View>
+            {albums > 0 && (
+              <View style={styles.stat}>
+                <Text style={styles.statValue}>{albums}</Text>
+                <Text style={styles.statLabel}>{albums === 1 ? 'Album' : 'Albums'}</Text>
+              </View>
+            )}
           </View>
         </View>
 
