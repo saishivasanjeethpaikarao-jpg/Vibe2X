@@ -1,14 +1,13 @@
 {
   "version": "0.1.0",
-  "buildNumber": 25,
+  "buildNumber": 26,
   "notes": [
-    "Home now leads only with real tracks: 8D and bass-boosted edits, slowed and nightcore versions, karaoke, jukebox and full-album mixes and channel re-uploads no longer take shelf space. Search still returns every result.",
-    "The strip behind the status bar on Home is solid now, so the first shelf is no longer clipped under the pinned header.",
-    "Skipping a build now skips only that build. Every Vibe2X build shares the version name 0.1.0, so the old skip silenced the updater for good after one tap.",
-    "Check for updates in Settings now always shows the prompt when a newer build exists, even with automatic checks off or a build skipped earlier.",
-    "Update messages speak in build numbers (\"Build 25 is available. You are on build 24.\"), and a leftover placeholder address can no longer hide the update address built into the app.",
+    "The media card on the lock screen and in the notification now shows the real cover instead of an empty square: the cover is saved locally where Android can read it.",
+    "Tapping that media card opens Vibe2X.",
+    "The play, pause and skip buttons on that card keep working while the app is rebuilding its player in the background, instead of the card disappearing when a tap arrives.",
+    "Warming the next track now waits for Wi-Fi unless you have allowed downloads over mobile data.",
     "arm64-v8a only, so the download stays about half the size."
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-25.1/Vibe2X-0.1.0-android-25.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-26.1/Vibe2X-0.1.0-android-26.apk"
 }
