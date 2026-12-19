@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, Pause, Play, SkipForward } from 'lucide-react-native';
 import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { usePlayer, useProgress } from '../hooks/usePlayer';
 import { Lyrics, LyricsService } from '../services/LyricsService';
+import { useArtworkTint } from '../hooks/useArtworkTint';
 import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 
 type State = 'loading' | 'ready' | 'empty';
@@ -51,9 +52,11 @@ export default function LyricsScreen() {
     scroll.current?.scrollTo({ y: Math.max(0, offset - 160), animated: true });
   }, [active]);
 
+  const fallbackColor = useArtworkTint(currentTrack?.albumImageUrl);
+
   return (
     <View style={styles.container}>
-      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} />
+      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} fallbackColor={fallbackColor} />
 
       <View style={[styles.header, { paddingTop: insets.top + SIZES.sm }]}>
         <TouchableOpacity
@@ -139,7 +142,6 @@ export default function LyricsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary },
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.55)' },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIZES.md, paddingBottom: SIZES.sm },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, alignItems: 'center' },

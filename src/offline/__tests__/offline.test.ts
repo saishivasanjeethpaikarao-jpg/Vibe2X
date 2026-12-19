@@ -8,7 +8,7 @@ vi.mock('../../core/storage', () => ({
   writeJson: async (_key: string, value: unknown) => { diagnosticsStore.value = value; return true; },
 }));
 import { Track } from '../../core/types';
-import { DownloadManager, DownloadFiles, DownloadSource } from '../DownloadManager';
+import { DownloadManager, DownloadFiles, DownloadSource, WifiConsentNeeded } from '../DownloadManager';
 import { OfflineLibrary, OfflinePersistence } from '../OfflineLibrary';
 import { OfflineMediaService } from '../OfflineMediaService';
 import { DownloadRecord } from '../types';
@@ -146,6 +146,41 @@ describe('authorized offline media', () => {
     expect(report?.wifiOnly).toBe(true);
     expect(report?.onWifi).toBe(false);
     expect(report?.routesTried).toEqual([]);
+  });
+
+  it('asks before using mobile data, and saves when the answer is yes', async () => {
+    const { library, files } = setup();
+    await library.init(files.exists);
+    const source: DownloadSource = { capability: () => 'AUTHORIZED_DOWNLOAD', authorizedAsset: async () => ({ url: 'https://licensed.example/a', extension: 'm4a' }) };
+    const mobile = { ...files, onWifi: async () => false };
+    const manager = new DownloadManager(source, library, mobile, () => true);
+
+    await expect(manager.download([track('M')])).rejects.toBeInstanceOf(WifiConsentNeeded);
+
+    const summary = await manager.download([track('M')], { allowMobileData: true });
+    expect(summary.completed).toBe(1);
+    expect(library.get('M')?.status).toBe('completed');
+  });
+
+  it('does not let a mobile exception leak to a different queued song', async () => {
+    vi.useFakeTimers();
+    try {
+      const { library, files } = setup();
+      await library.init(files.exists);
+      const source: DownloadSource = { capability: () => 'AUTHORIZED_DOWNLOAD', authorizedAsset: async () => ({ url: 'https://licensed.example/a', extension: 'm4a' }) };
+      let wifi = true;
+      const manager = new DownloadManager(source, library, { ...files, onWifi: async () => wifi }, () => true, 1);
+      manager.pause();
+      const ordinary = manager.download([track('ordinary')]);
+      await vi.waitFor(() => expect(manager.queuedCount).toBe(1));
+      wifi = false;
+      const approved = manager.download([track('approved')], { allowMobileData: true });
+      await vi.waitFor(() => expect(manager.queuedCount).toBe(2));
+      manager.resume();
+      await vi.runAllTimersAsync();
+      expect((await ordinary).failed).toBe(1);
+      expect((await approved).completed).toBe(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it('records the stage, the status and whether headers were attached when every route fails', async () => {

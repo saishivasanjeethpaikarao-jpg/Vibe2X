@@ -231,8 +231,8 @@ export default function QueueScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,8,10,0.55)' }]} />
+      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} scrim="even" />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,8,10,0.12)' }]} />
       <TouchableOpacity
         style={StyleSheet.absoluteFill}
         activeOpacity={1}
@@ -452,11 +452,11 @@ const styles = StyleSheet.create({
     height: '92%',
     paddingHorizontal: SIZES.md,
     paddingTop: SIZES.sm,
-    backgroundColor: THEME.background.elevated,
+    backgroundColor: 'rgba(20,20,23,0.55)',
     borderTopLeftRadius: SIZES.radius.lg,
     borderTopRightRadius: SIZES.radius.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.border.glass,
+    borderColor: 'rgba(255,255,255,0.22)',
     overflow: 'hidden',
   },
   countsRow: {
@@ -579,7 +579,7 @@ const styles = StyleSheet.create({
   nowPlayingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.surface.interactive,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: SIZES.radius.md,
     padding: SIZES.sm,
     borderWidth: StyleSheet.hairlineWidth,
@@ -617,7 +617,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.glassBorder,
   },
   dragCell: {
-    backgroundColor: THEME.background.elevated,
+    backgroundColor: 'rgba(12,12,16,0.14)',
   },
   trackRowMain: {
     flex: 1,

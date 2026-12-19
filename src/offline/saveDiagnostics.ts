@@ -52,7 +52,7 @@ const STAGE_WORDS: Record<SaveStage, string> = {
 /** The one line Settings shows, and the same words the toast uses. */
 export function saveFailureLine(attempt: SaveAttempt): string {
   const status = attempt.httpStatus ? `HTTP ${attempt.httpStatus}` : 'no status';
-  const headers = attempt.headersAttached ? 'headers sent' : 'no headers';
+  const headers = attempt.headersAttached ? 'headers attached' : 'no headers';
   const routes = attempt.routesTried.length ? attempt.routesTried.join(' then ') : 'no route tried';
   return `${STAGE_WORDS[attempt.stage]}: ${attempt.message} · ${status} · ${headers} · ${routes}`;
 }

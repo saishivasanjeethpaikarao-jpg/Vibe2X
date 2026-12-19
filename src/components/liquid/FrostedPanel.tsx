@@ -1,6 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArtworkBackdrop } from '../player/ArtworkBackdrop';
 
@@ -25,7 +24,7 @@ export function FrostedPanel({ uri, style, children, accessibilityLabel }: Props
     <View accessibilityLabel={accessibilityLabel} style={[styles.panel, style]}>
       {!!uri && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
-          <ArtworkBackdrop uri={uri} />
+          <ArtworkBackdrop uri={uri} scrim="even" />
           {/* Darkens the photo so text keeps its contrast, and lets the panel
               read as glass rather than as a photo with text on it. */}
           <View style={[StyleSheet.absoluteFill, styles.tint]} />
@@ -35,9 +34,6 @@ export function FrostedPanel({ uri, style, children, accessibilityLabel }: Props
             style={StyleSheet.absoluteFill}
           />
         </View>
-      )}
-      {Platform.OS !== 'web' && (
-        <BlurView intensity={28} tint="dark" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} pointerEvents="none" />
       )}
       <View style={styles.highlight} pointerEvents="none" />
       {children}

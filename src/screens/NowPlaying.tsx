@@ -62,7 +62,9 @@ import { useArtworkTint } from '../hooks/useArtworkTint';
 import { LinearGradient } from 'expo-linear-gradient';
 import { accentFor, useTheme } from '../theme/ThemeProvider';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
-import { readSaveFailure, saveFailureLine } from '../offline/saveDiagnostics';
+import { readSaveFailure } from '../offline/saveDiagnostics';
+import { WifiConsentNeeded } from '../offline/DownloadManager';
+import { grantMobileDataConsent, hasMobileDataConsent } from '../offline/saveConsent';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { hexToRgb } from '../theme/artworkTint';
 
@@ -123,9 +125,10 @@ export default function NowPlayingScreen() {
     streamFormat,
     startMix,
   } = usePlayer();
-  const { isLiked, toggleLike } = useLibrary();
+  const { isLiked, toggleLike, updateSettings } = useLibrary();
   const { show } = useSnackbar();
   const [panel, setPanel] = useState<'tools' | 'card' | 'more' | null>(null);
+  const [wifiPrompt, setWifiPrompt] = useState<Track | null>(null);
   const { completed } = useOfflineDownloads();
   const [showSource, setShowSource] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
@@ -205,6 +208,26 @@ export default function NowPlayingScreen() {
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
   const accent = accentFor(theme, artworkTint);
   if (!shownTrack) return null;
+
+  /**
+   * One path for saving, whether it is the first attempt or the answer to the
+   * mobile-data question. A refusal by the Wi-Fi rule opens that question
+   * instead of ending in a toast telling him to go change a setting.
+   */
+  const saveOffline = async (track: Track, allowMobileData: boolean) => {
+    try {
+      const summary = await downloadManager.download([track], { allowMobileData });
+      if (summary.failed) {
+        const last = await readSaveFailure();
+        show(last?.trackId === track.id ? `Could not save offline. ${last.message} See Settings > Playback.` : 'Could not save offline. See Settings > Playback.');
+        return;
+      }
+      show(summary.streamingOnly === summary.total ? 'This song cannot be saved offline' : 'Saved for offline');
+    } catch (error) {
+      if (error instanceof WifiConsentNeeded) { setWifiPrompt(track); return; }
+      show(error instanceof Error ? error.message : 'Could not save offline');
+    }
+  };
 
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
   const savedOffline = Boolean(currentTrack && completed.some((record) => record.trackId === currentTrack.id));
@@ -424,6 +447,34 @@ export default function NowPlayingScreen() {
       </ScrollView>
 
       <AddToPlaylistSheet track={addingTrack} onClose={() => setAddingTrack(null)} />
+      <LiquidSheet visible={wifiPrompt !== null} onClose={() => setWifiPrompt(null)} artUri={shownTrack?.albumImageUrl} accessibilityLabel="Save on mobile data">
+        <Text style={styles.toolsTitle}>Save on mobile data?</Text>
+        <Text style={styles.wifiReason}>
+          Wi-Fi only is on and you are not on Wi-Fi. Saving now can use mobile data. We’ll remember your choice for this song.
+        </Text>
+        <MoreRow
+          label="Save this song now"
+          Icon={Download}
+          onPress={() => {
+            const track = wifiPrompt;
+            setWifiPrompt(null);
+            if (!track) return;
+            void grantMobileDataConsent(track.id).then(() => saveOffline(track, true));
+          }}
+        />
+        <MoreRow
+          label="Turn off Wi-Fi only and save"
+          Icon={Download}
+          onPress={() => {
+            const track = wifiPrompt;
+            setWifiPrompt(null);
+            updateSettings({ wifiOnlyDownloads: false });
+            if (track) void saveOffline(track, false);
+          }}
+        />
+        <MoreRow label="Not now" Icon={X} onPress={() => setWifiPrompt(null)} />
+      </LiquidSheet>
+
       <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} artUri={shownTrack?.albumImageUrl} accessibilityLabel={panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelContent}>
         <View style={styles.panelHeader}>
@@ -449,17 +500,8 @@ export default function NowPlayingScreen() {
                 if (!currentTrack) return;
                 if (savedOffline) { void offlineMediaService.remove(currentTrack.id).then(() => show('Offline copy removed')); return; }
                 void (async () => {
-                  try {
-                    const summary = await downloadManager.download([currentTrack]);
-                    if (summary.failed) {
-                      const last = await readSaveFailure();
-                      show(last ? `Could not save offline. ${saveFailureLine(last)}` : 'Could not save offline');
-                      return;
-                    }
-                    show(summary.streamingOnly === summary.total ? 'This song cannot be saved offline' : 'Saved for offline');
-                  } catch (error) {
-                    show(error instanceof Error ? error.message : 'Could not save offline');
-                  }
+                  const allowed = await hasMobileDataConsent(currentTrack.id);
+                  await saveOffline(currentTrack, allowed);
                 })();
               }}
             />
@@ -600,6 +642,7 @@ const styles = StyleSheet.create({
   },
   panelContent: { paddingBottom: SIZES.sm }, panelHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   toolsTitle: { ...TYPE.section, color: THEME.text.primary, paddingHorizontal: SIZES.sm },
+  wifiReason: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, color: THEME.text.secondary, paddingHorizontal: SIZES.sm, paddingBottom: SIZES.sm },
   toolsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', gap: SIZES.sm },
   utilities: { marginTop: SIZES.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },

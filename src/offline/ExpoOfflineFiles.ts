@@ -1,3 +1,4 @@
+import { fetch as streamingFetch } from 'expo/fetch';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Network from 'expo-network';
@@ -22,7 +23,7 @@ function hostOf(url: string): string | null {
 
 function statusFrom(error: unknown): number | null {
   const text = error instanceof Error ? error.message : String(error);
-  const match = /\b(4\d{2}|5\d{2})\b/.exec(text);
+  const match = /(?:HTTP(?: status)?|status(?: code)?)[: =]+(4\d{2}|5\d{2})\b/i.exec(text);
   return match ? Number(match[1]) : null;
 }
 
@@ -116,7 +117,7 @@ export class ExpoOfflineFiles {
       if (signal.aborted) throw error;
       const known = error instanceof SaveError
         ? error
-        : new SaveError('transfer', error instanceof Error ? error.message : 'The download task failed', statusFrom(error), headersAttached, hostOf(asset.url));
+        : new SaveError('transfer', 'The platform download did not complete', statusFrom(error), headersAttached, hostOf(asset.url));
       // A wrong-size or bad-checksum file will not improve on a second transport.
       if (known.stage === 'verify') throw known;
       failures.push(known);
@@ -126,30 +127,47 @@ export class ExpoOfflineFiles {
     // origin answered, which the download task cannot.
     report.routesTried.push('fetch');
     try {
-      const response = await fetch(asset.url, { headers, signal });
-      if (!response.ok) {
-        throw new SaveError('transfer', `The server refused the download`, response.status, headersAttached, hostOf(asset.url));
+      const response = await streamingFetch(asset.url, { headers, signal });
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new SaveError('transfer', 'The server did not return a full download', response.status, headersAttached, hostOf(asset.url));
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (signal.aborted) throw new SaveError('transfer', 'The download was interrupted', null, headersAttached, hostOf(asset.url));
-      if (!bytes.byteLength) throw new SaveError('verify', 'The server returned no bytes', response.status, headersAttached, hostOf(asset.url));
-      if (asset.expectedBytes !== undefined && bytes.byteLength !== asset.expectedBytes) {
-        throw new SaveError('verify', `The server returned ${bytes.byteLength} bytes, expected ${asset.expectedBytes}`, response.status, headersAttached, hostOf(asset.url));
+      const reader = response.body?.getReader();
+      if (!reader) throw new SaveError('transfer', 'The server returned no readable body', response.status, headersAttached, hostOf(asset.url));
+      let written = 0;
+      const total = Number(response.headers.get('content-length')) || 0;
+      try {
+        temporary.create();
+        const file = temporary.open();
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (signal.aborted) throw new Error('Download interrupted');
+            if (done) break;
+            file.writeBytes(value);
+            written += value.byteLength;
+            onProgress(written, total);
+          }
+        } finally { file.close(); }
+      } finally {
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
       }
-      const file = new File(directory, `${name}.${extension}`);
-      if (file.exists) file.delete();
-      file.create({ intermediates: true });
-      file.write(bytes);
-      const written = new File(file.uri).size ?? 0;
-      if (written <= 0) throw new SaveError('verify', 'Nothing was written to disk', response.status, headersAttached, hostOf(asset.url));
-      onProgress(written, written);
-      if (destination.exists && destination.uri !== file.uri) destination.delete();
-      return { localUri: file.uri, fileSize: written };
+      if (!written || temporary.size !== written || (asset.expectedBytes !== undefined && written !== asset.expectedBytes)) {
+        throw new SaveError('verify', 'The downloaded file is empty or incomplete', response.status, headersAttached, hostOf(asset.url));
+      }
+      if (asset.checksum?.startsWith('md5:') && temporary.info({ md5: true }).md5?.toLowerCase() !== asset.checksum.slice(4).toLowerCase()) {
+        throw new SaveError('verify', 'The downloaded file did not match its checksum', response.status, headersAttached, hostOf(asset.url));
+      }
+      if (destination.exists) destination.delete();
+      temporary.move(destination);
+      return { localUri: destination.uri, fileSize: written };
     } catch (error) {
+      if (temporary.exists) temporary.delete();
       if (signal.aborted) throw error;
       const known = error instanceof SaveError
         ? error
-        : new SaveError('transfer', error instanceof Error ? error.message : 'The fetch failed', statusFrom(error), headersAttached, hostOf(asset.url));
+        : new SaveError('transfer', 'The streaming download did not complete', statusFrom(error), headersAttached, hostOf(asset.url));
       failures.push(known);
     }
 

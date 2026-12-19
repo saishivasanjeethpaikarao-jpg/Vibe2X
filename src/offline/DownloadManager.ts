@@ -20,9 +20,18 @@ type Pending = {
   resolve: (status: 'completed' | 'failed' | 'cancelled') => void;
   promise: Promise<'completed' | 'failed' | 'cancelled'>;
   controller: AbortController;
+  allowMobileData: boolean;
 };
 
 const RETRY_DELAYS = [0, 700, 1400];
+
+/** The Wi-Fi rule blocked the save; the caller may ask him and try again. */
+export class WifiConsentNeeded extends Error {
+  constructor(readonly track: Track) {
+    super('Wi-Fi only is on, so nothing was downloaded. Connect to Wi-Fi or turn Wi-Fi only off in Downloads & Storage.');
+    this.name = 'WifiConsentNeeded';
+  }
+}
 
 /** Bounded shared worker queue. The service owns jobs; screens only request them. */
 export class DownloadManager {
@@ -55,10 +64,10 @@ export class DownloadManager {
     return { total: unique.length, eligible, alreadyAvailable, streamingOnly };
   }
 
-  async download(tracks: Track[]): Promise<DownloadSummary> {
+  async download(tracks: Track[], options: { allowMobileData?: boolean } = {}): Promise<DownloadSummary> {
     const unique = [...new Map(tracks.map((track) => [track.id, track])).values()];
     const preview = this.preview(unique);
-    if (preview.eligible > 0 && this.wifiOnly() && !await this.files.onWifi()) {
+    if (preview.eligible > 0 && this.wifiOnly() && !options.allowMobileData && !await this.files.onWifi()) {
       const first = unique.find((track) => this.source.capability(track) === 'AUTHORIZED_DOWNLOAD');
       if (first) {
         recordSaveFailure({
@@ -68,7 +77,7 @@ export class DownloadManager {
           resolvedBy: null, wifiOnly: true, onWifi: false,
         });
       }
-      throw new Error('Wi-Fi only is on, so nothing was downloaded. Connect to Wi-Fi or turn Wi-Fi only off in Downloads & Storage.');
+      throw new WifiConsentNeeded(first ?? unique[0]);
     }
     const eligible = unique.filter((track) => this.source.capability(track) === 'AUTHORIZED_DOWNLOAD' && this.library.get(track.id)?.status !== 'completed');
     const newJobs = eligible.filter((track) => !this.jobs.has(track.id));
@@ -79,7 +88,7 @@ export class DownloadManager {
         throw new Error('Could not save download queue');
       }
     }
-    const statuses = await Promise.all(eligible.map((track) => this.enqueue(track)));
+    const statuses = await Promise.all(eligible.map((track) => this.enqueue(track, options.allowMobileData === true)));
     return {
       ...preview,
       completed: preview.alreadyAvailable + statuses.filter((status) => status === 'completed').length,
@@ -98,12 +107,12 @@ export class DownloadManager {
     try { await this.download(interrupted); } catch { /* Retry stays available in Downloads & Storage. */ }
   }
 
-  private enqueue(track: Track): Promise<'completed' | 'failed' | 'cancelled'> {
+  private enqueue(track: Track, allowMobileData: boolean): Promise<'completed' | 'failed' | 'cancelled'> {
     const existing = this.jobs.get(track.id);
     if (existing) return existing.promise;
     let resolve!: Pending['resolve'];
     const promise = new Promise<'completed' | 'failed' | 'cancelled'>((done) => { resolve = done; });
-    const job: Pending = { track, resolve, promise, controller: new AbortController() };
+    const job: Pending = { track, resolve, promise, allowMobileData, controller: new AbortController() };
     this.jobs.set(track.id, job);
     this.pending.push(job);
     void this.pump();
@@ -136,7 +145,7 @@ export class DownloadManager {
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
       if (controller.signal.aborted) break;
       try {
-        if (this.wifiOnly() && !await this.files.onWifi()) throw new Error('Wi-Fi connection lost');
+        if (this.wifiOnly() && !job.allowMobileData && !await this.files.onWifi()) throw new Error('Wi-Fi connection lost');
         const asset = await this.source.authorizedAsset(track, controller.signal);
         headersAttached = Boolean(asset.headers && Object.keys(asset.headers).length);
         try { urlHost = new URL(asset.url).host; } catch { urlHost = null; }

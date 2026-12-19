@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Platform, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SIZES, THEME } from '../../constants/theme';
+import { GlassSurface } from './GlassSurface';
 import { FrostedPanel } from './FrostedPanel';
 
 type Props = {
@@ -25,9 +26,10 @@ export function LiquidSheet({
   artUri,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const Surface = artUri ? FrostedPanel : GlassSurface;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modal}>
+      <View style={[styles.modal, artUri && styles.artModal]}>
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
           activeOpacity={1}
@@ -35,7 +37,7 @@ export function LiquidSheet({
           accessibilityRole="button"
           accessibilityLabel="Close sheet"
         />
-        <FrostedPanel
+        <Surface
           uri={artUri}
           style={[
             styles.sheet,
@@ -43,20 +45,22 @@ export function LiquidSheet({
               bottom: keyboardOffset,
               paddingBottom: keyboardOffset > 0 ? SIZES.lg : insets.bottom + SIZES.lg,
             },
+            !artUri && { backgroundColor: Platform.OS === 'android' ? THEME.surface.raised : THEME.surface.glassStrong },
             style,
           ]}
           accessibilityLabel={accessibilityLabel}
         >
           <View style={styles.handle} />
           {children}
-        </FrostedPanel>
+        </Surface>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.26)' },
+  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.44)' },
+  artModal: { backgroundColor: 'rgba(0, 0, 0, 0.26)' },
   sheet: {
     position: 'absolute',
     left: 0,
