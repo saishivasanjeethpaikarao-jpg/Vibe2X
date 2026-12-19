@@ -29,7 +29,8 @@ import { usePlayer } from '../hooks/usePlayer';
 import { ArtworkPageBackground } from '../components/player/ArtworkPageBackground';
 import { LibraryService } from '../services/LibraryService';
 import { getRecommendationQA, recommendationQAEnabled, subscribeRecommendationQA } from '../playback/recommendationQA';
-import { checkForUpdate, currentBuild } from '../features/appUpdate/updateService';
+import { checkForUpdate, currentBuild, requestUpdateCheck } from '../features/appUpdate/updateService';
+import { DEFAULT_UPDATE_MANIFEST_URL } from '../features/appUpdate/versionManifest';
 import { persistAvatar, removeAvatarFile } from '../features/profile/avatar';
 import { ProfileAvatar } from '../components/common/ProfileAvatar';
 import { useSnackbar } from '../components/common/SnackbarContext';
@@ -87,13 +88,18 @@ export default function SettingsScreen() {
     setUpdateStatus(null);
     await commitUpdateUrl();
     const result = await checkForUpdate(updateUrl);
+    // Builds share a version name and only move by build number, so the build
+    // number is what "newer" and the message both mean.
     setUpdateStatus(
-      result.status === 'available' ? `Version ${result.manifest.version} is available. You are on ${build.version}.`
-        : result.status === 'current' ? `You are on the newest build (${build.version}).`
+      result.status === 'available'
+        ? `Build ${result.manifest.buildNumber ?? '?'} is available. You are on build ${build.buildNumber ?? '?'}.`
+        : result.status === 'current' ? `You are on the newest build (build ${build.buildNumber ?? '?'}).`
           : result.status === 'disabled' ? 'No update address is set for this build.'
             : result.reason,
     );
     setCheckingUpdate(false);
+    // A manual check asks the gate to offer it, whatever was skipped before.
+    if (result.status === 'available') requestUpdateCheck();
   };
   const recommendationQA = useSyncExternalStore(subscribeRecommendationQA, getRecommendationQA);
 
@@ -372,14 +378,14 @@ export default function SettingsScreen() {
             onChangeText={setUpdateUrl}
             onBlur={commitUpdateUrl}
             onSubmitEditing={commitUpdateUrl}
-            placeholder="https://example.com/vibe2x-version.json"
+            placeholder={DEFAULT_UPDATE_MANIFEST_URL}
             placeholderTextColor={COLORS.text.secondary}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
             returnKeyType="done"
           />
-          <Text style={styles.updateHint}>A small JSON file with version, notes and an https download link. Leave it empty to use the address built into the app.</Text>
+          <Text style={styles.updateHint}>A small JSON file with version, notes and an https download link. Leave it empty to use the address built into the app; anything that is not a usable https address is ignored in favour of that one.</Text>
           <View style={styles.updateRow}>
             <View style={styles.updateRowCopy}>
               <Text style={styles.updateRowLabel}>Check automatically</Text>

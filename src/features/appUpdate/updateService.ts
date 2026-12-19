@@ -8,7 +8,7 @@ import {
   evaluateUpdate,
   isHttpsUrl,
   resolveManifestUrl,
-  shouldOfferVersion,
+  shouldOfferBuild,
   UpdateCheck,
   UpdateManifest,
 } from './versionManifest';
@@ -61,13 +61,28 @@ export function markChecked(): void {
   void LibraryService.saveUpdateSettings({ updateLastCheckedAt: Date.now() });
 }
 
-/** The prompt is worth showing only for a version this user has not skipped. */
+/** The prompt is worth showing only for a build this user has not skipped. */
 export function isWorthOffering(manifest: UpdateManifest): boolean {
-  return shouldOfferVersion(manifest.version, LibraryService.getSettings().updateSkippedVersion);
+  return shouldOfferBuild(manifest.buildNumber, LibraryService.getSettings().updateSkippedVersion);
 }
 
-export function skipVersion(version: string): void {
-  void LibraryService.saveUpdateSettings({ updateSkippedVersion: version });
+export function skipVersion(buildNumber: number | undefined, version: string): void {
+  // The build number when there is one, so a skip silences only that build.
+  const key = typeof buildNumber === 'number' ? String(buildNumber) : `v${version}`;
+  void LibraryService.saveUpdateSettings({ updateSkippedVersion: key });
+}
+
+type UpdateRequest = () => void;
+const updateRequests = new Set<UpdateRequest>();
+
+/** Settings' manual check asks the gate to run and to show the prompt. */
+export function requestUpdateCheck(): void {
+  for (const listener of updateRequests) listener();
+}
+
+export function subscribeUpdateRequest(listener: UpdateRequest): () => void {
+  updateRequests.add(listener);
+  return () => { updateRequests.delete(listener); };
 }
 
 const APK_NAME = 'vibe2x-update.apk';

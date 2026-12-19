@@ -11,6 +11,7 @@ import {
   downloadAndInstall,
   isWorthOffering,
   markChecked,
+  subscribeUpdateRequest,
   shouldAutoCheck,
   skipVersion,
 } from '../../features/appUpdate/updateService';
@@ -37,14 +38,17 @@ export function UpdateGate() {
 
   const run = async (force = false) => {
     if (running.current) return;
-    if (!LibraryService.getSettings().updateChecksEnabled) return;
+    // A manual check is the user asking: it runs even with automatic checks off.
+    if (!force && !LibraryService.getSettings().updateChecksEnabled) return;
     if (!force && !shouldAutoCheck()) return;
     running.current = true;
     try {
       const result = await checkForUpdate(url);
       if (!alive.current) return;
       markChecked();
-      if (result.status === 'available' && isWorthOffering(result.manifest)) setManifest(result.manifest);
+      // A forced check always offers: the user asked for it, so a skip from an
+      // earlier session does not hide it.
+      if (result.status === 'available' && (force || isWorthOffering(result.manifest))) setManifest(result.manifest);
     } finally {
       running.current = false;
     }
@@ -56,7 +60,8 @@ export function UpdateGate() {
     const first = setTimeout(() => { void run(); }, FIRST_CHECK_DELAY_MS);
     const cadence = setInterval(() => { void run(); }, CHECK_INTERVAL_MS);
     const resume = AppState.addEventListener('change', (state) => { if (state === 'active') void run(); });
-    return () => { clearTimeout(first); clearInterval(cadence); resume.remove(); };
+    const manual = subscribeUpdateRequest(() => { void run(true); });
+    return () => { clearTimeout(first); clearInterval(cadence); resume.remove(); manual(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, url, settings.updateChecksEnabled]);
 
@@ -66,7 +71,7 @@ export function UpdateGate() {
       manifest={manifest}
       currentVersion={currentBuild().version}
       onDownload={() => downloadAndInstall(manifest)}
-      onSkip={() => { skipVersion(manifest.version); setManifest(null); }}
+      onSkip={() => { skipVersion(manifest.buildNumber, manifest.version); setManifest(null); }}
       onDismiss={() => setManifest(null)}
     />
   );

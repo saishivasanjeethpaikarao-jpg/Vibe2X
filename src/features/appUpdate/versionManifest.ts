@@ -23,16 +23,41 @@ export type UpdateCheck =
 export const DEFAULT_UPDATE_MANIFEST_URL =
   'https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/';
 
-/** The address to check: an address the user typed wins over the built-in one. */
+/**
+ * Whether a stored address is worth using.
+ *
+ * An address that is not https, or that still points at a documentation
+ * placeholder, is not an address at all: falling back to the built-in one is
+ * what keeps an old placeholder in preferences from silencing the updater.
+ */
+export function isUsableManifestUrl(value: string | undefined | null): boolean {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return false;
+  if (/example\.(com|org|net)/i.test(trimmed)) return false;
+  if (/\bplaceholder\b/i.test(trimmed)) return false;
+  return isHttpsUrl(trimmed);
+}
+
+/** The address to check: a usable typed address wins over the built-in one. */
 export function resolveManifestUrl(configured: string | undefined | null): string {
   const trimmed = (configured ?? '').trim();
-  return trimmed || DEFAULT_UPDATE_MANIFEST_URL;
+  return isUsableManifestUrl(trimmed) ? trimmed : DEFAULT_UPDATE_MANIFEST_URL;
 }
 
 /**
- * A version the user skipped stays skipped until a newer one appears, so the
- * prompt does not return on every launch.
+ * A build the user skipped stays skipped until a newer one appears.
+ *
+ * Keyed on the build number, not the version name: every Vibe2X build shares
+ * the version name 0.1.0 and only the build number moves, so skipping by name
+ * would silence the updater for good after one tap.
  */
+export function shouldOfferBuild(buildNumber: number | undefined, skipped: string | undefined | null): boolean {
+  const skippedBuild = Number.parseInt((skipped ?? '').trim(), 10);
+  if (!Number.isFinite(skippedBuild)) return true;
+  return (buildNumber ?? 0) > skippedBuild;
+}
+
+/** Kept for callers comparing version names. */
 export function shouldOfferVersion(version: string, skippedVersion: string | undefined | null): boolean {
   const skipped = (skippedVersion ?? '').trim();
   if (!skipped) return true;
