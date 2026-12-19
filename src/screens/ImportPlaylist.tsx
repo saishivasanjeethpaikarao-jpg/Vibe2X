@@ -23,10 +23,14 @@ import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { AppError, messageFor } from '../core/errors';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { useLibrary } from '../hooks/useLibrary';
+import { MusicService } from '../services/MusicService';
+import { Track } from '../core/types';
+import { LiquidSheet } from '../components/liquid/LiquidSheet';
+import { MusicArtwork } from '../components/common/MusicArtwork';
 import { playlistImportEngine } from '../features/playlistImport/runtime';
 import { pickPlaylistFiles } from '../features/playlistImport/filePicker';
 import { parsePlaylistFile, PlaylistColumnMappingRequired } from '../features/playlistImport/fileSource';
-import { flushWrite, STORAGE_KEYS } from '../core/storage';
+import { flushWrite, readJson, removeKey, writeJson, STORAGE_KEYS } from '../core/storage';
 import {
   ImportProgress,
   PreparedImport,
@@ -104,6 +108,39 @@ export default function ImportPlaylistScreen() {
   }, [sourcePlaylist, matches]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // A draft is written as matches arrive, so a killed app resumes with the
+  // work it already paid for instead of starting the 108 rows again.
+  const DRAFT_KEY = 'import-draft';
+  const [resumed, setResumed] = useState(false);
+
+  useEffect(() => {
+    if (!sourcePlaylist || !matches.length) return;
+    void writeJson(DRAFT_KEY, {
+      playlist: sourcePlaylist,
+      matches,
+      name: playlistName,
+      at: Date.now(),
+    });
+  }, [sourcePlaylist, matches, playlistName]);
+
+  useEffect(() => {
+    let alive = true;
+    void readJson<{ playlist: SourcePlaylist; matches: SpotifyTrackMatch[]; name: string; at: number } | null>(DRAFT_KEY, null)
+      .then((draft) => {
+        if (!alive || !draft || !draft.matches?.length) return;
+        // A draft older than a day is stale enough that resuming it would be a
+        // surprise rather than a kindness.
+        if (Date.now() - draft.at > 24 * 60 * 60 * 1000) { void removeKey(DRAFT_KEY); return; }
+        setSourcePlaylist(draft.playlist);
+        setMatches(draft.matches);
+        setPlaylistName(draft.name);
+        setResumed(true);
+        setPhase(draft.matches.some((match) => match.alternatives.length > 0) ? 'review' : 'preview');
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     const announcements: Partial<Record<Phase, string>> = {
@@ -245,6 +282,8 @@ export default function ImportPlaylistScreen() {
   };
 
   const cancelActive = () => {
+    void removeKey(DRAFT_KEY);
+    setResumed(false);
     abortRef.current?.abort();
     abortRef.current = null;
     setProgress(null);
@@ -277,6 +316,50 @@ export default function ImportPlaylistScreen() {
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
     }
+  };
+
+  // A row the matcher could not resolve is not a dead end: he can search for it
+  // and pick the right result, which is what makes 108 in, 108 out possible.
+  const [manualFor, setManualFor] = useState<SpotifyTrackMatch | null>(null);
+  const [manualQuery, setManualQuery] = useState('');
+  const [manualResults, setManualResults] = useState<Track[]>([]);
+  const [manualBusy, setManualBusy] = useState(false);
+
+  const searchForMatch = async (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setManualBusy(true);
+    try {
+      const found = await MusicService.search(trimmed, { limit: 10 });
+      setManualResults(found.tracks);
+    } catch {
+      setManualResults([]);
+      showSnackbar('Could not search just now. Try again.');
+    } finally {
+      setManualBusy(false);
+    }
+  };
+
+  const openManual = (match: SpotifyTrackMatch) => {
+    setManualFor(match);
+    const query = [match.source.title, ...match.source.artists].filter(Boolean).join(' ');
+    setManualQuery(query);
+    setManualResults([]);
+    void searchForMatch(query);
+  };
+
+  const applyManual = (track: Track) => {
+    if (!manualFor) return;
+    const key = manualFor.source.key;
+    setMatches((current) => current.map((match) => match.source.key !== key ? match : {
+      ...match,
+      alternatives: [{ track, score: 1, confidence: 'HIGH', reasons: ['picked by hand'] }],
+      selectedTrack: track,
+      reviewed: true,
+      failureReason: undefined,
+    }));
+    setManualFor(null);
+    setManualResults([]);
   };
 
   const setMatchChoice = (key: string, trackId: string | null) => {
@@ -328,6 +411,8 @@ export default function ImportPlaylistScreen() {
       createdId = saved.id;
       if (!(await flushWrite(STORAGE_KEYS.playlists))) throw new Error('Playlist storage failed');
       setSavedId(saved.id);
+      // Saved means the draft has done its job.
+      void removeKey(DRAFT_KEY);
       setPhase('success');
       showSnackbar(`Playlist imported · ${prepared.tracks.length} songs added`);
     } catch (cause) {
@@ -378,11 +463,21 @@ export default function ImportPlaylistScreen() {
         {match.source.album ? ` · ${match.source.album}` : ''}
       </Text>
       {match.alternatives.length === 0 ? (
-        <Text style={styles.reviewMissing}>
-          {match.failureReason === 'NETWORK_TIMEOUT' || match.failureReason === 'PROVIDER_ERROR'
-            ? 'Could not be checked right now. Retry before saving.'
-            : 'No Vibe2X result for this row. It is skipped.'}
-        </Text>
+        <>
+          <Text style={styles.reviewMissing}>
+            {match.failureReason === 'NETWORK_TIMEOUT' || match.failureReason === 'PROVIDER_ERROR'
+              ? 'Search failed for this row after several tries.'
+              : 'No Vibe2X result for this row.'}
+          </Text>
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={() => openManual(match)}
+            accessibilityRole="button"
+            accessibilityLabel={`Find ${match.source.title} yourself`}
+          >
+            <Text style={styles.secondaryButtonText}>Find it myself</Text>
+          </TouchableOpacity>
+        </>
       ) : (
         <Text style={styles.confidence}>{reviewLabel(match)}</Text>
       )}
@@ -748,6 +843,24 @@ export default function ImportPlaylistScreen() {
                 {nameTaken && (
                   <Text style={styles.inlineError}>Choose another name; playlists are never overwritten.</Text>
                 )}
+                {resumed && (
+                  <View style={styles.resumedRow}>
+                    <Text style={styles.notice}>Resumed from where the last import stopped. Nothing has been saved yet.</Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        void removeKey(DRAFT_KEY);
+                        setResumed(false);
+                        setSourcePlaylist(null);
+                        setMatches([]);
+                        setPhase('idle');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Discard the resumed import"
+                    >
+                      <Text style={styles.secondaryButtonText}>Start over</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
 
                 {prepared.needsReview > 0 && (
                   <TouchableOpacity style={styles.secondaryButton} onPress={() => setPhase('review')}>
@@ -757,6 +870,13 @@ export default function ImportPlaylistScreen() {
                 {prepared.temporaryFailureCount > 0 && (
                   <TouchableOpacity style={styles.secondaryButton} onPress={() => void retryTemporary()} accessibilityRole="button">
                     <Text style={styles.secondaryButtonText}>Retry {prepared.temporaryFailureCount} temporary failures</Text>
+                  </TouchableOpacity>
+                )}
+                {(notFoundItems.length > 0 || temporaryItems.length > 0) && (
+                  <TouchableOpacity style={styles.secondaryButton} onPress={() => setPhase('review')} accessibilityRole="button">
+                    <Text style={styles.secondaryButtonText}>
+                      Find {notFoundItems.length + temporaryItems.length} missing track{notFoundItems.length + temporaryItems.length === 1 ? '' : 's'} myself
+                    </Text>
                   </TouchableOpacity>
                 )}
                 {notFoundItems.length > 0 && (
@@ -797,6 +917,61 @@ export default function ImportPlaylistScreen() {
         )}
       </ScrollView>
       )}
+
+      <LiquidSheet
+        visible={Boolean(manualFor)}
+        onClose={() => { setManualFor(null); setManualResults([]); }}
+        artUri={null}
+        accessibilityLabel="Find a track"
+      >
+        <Text style={styles.sheetTitle} numberOfLines={1}>
+          Find “{manualFor?.source.title ?? ''}”
+        </Text>
+        <Text style={styles.sheetSubtitle} numberOfLines={1}>
+          {manualFor?.source.artists.join(', ') || 'No artist in the file'}
+        </Text>
+        <View style={styles.manualSearchRow}>
+          <TextInput
+            style={styles.manualInput}
+            value={manualQuery}
+            onChangeText={setManualQuery}
+            onSubmitEditing={() => void searchForMatch(manualQuery)}
+            placeholder="Search Vibe2X"
+            placeholderTextColor={COLORS.text.secondary}
+            accessibilityLabel="Search for this track"
+            returnKeyType="search"
+          />
+          <TouchableOpacity
+            style={styles.manualSearchButton}
+            onPress={() => void searchForMatch(manualQuery)}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+          >
+            <Text style={styles.manualSearchText}>Search</Text>
+          </TouchableOpacity>
+        </View>
+        {manualBusy && <ActivityIndicator color={COLORS.text.secondary} style={{ marginTop: SIZES.md }} />}
+        {!manualBusy && manualResults.length === 0 && (
+          <Text style={styles.notice}>Nothing found for that search. Try fewer words, or the song title alone.</Text>
+        )}
+        <ScrollView style={{ maxHeight: 320 }}>
+          {manualResults.map((result) => (
+            <TouchableOpacity
+              key={result.id}
+              style={styles.manualResult}
+              onPress={() => applyManual(result)}
+              accessibilityRole="button"
+              accessibilityLabel={`Use ${result.title} by ${result.artist.name}`}
+            >
+              <MusicArtwork uri={result.albumImageUrl} style={styles.manualArt} iconSize={16} label={result.title} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.manualResultTitle} numberOfLines={1}>{result.title}</Text>
+                <Text style={styles.manualResultArtist} numberOfLines={1}>{result.artist.name}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </LiquidSheet>
     </KeyboardAvoidingView>
   );
 }
@@ -823,6 +998,17 @@ function ImportStep({ number, title, detail }: { number: string; title: string; 
 }
 
 const styles = StyleSheet.create({
+  resumedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SIZES.sm },
+  sheetTitle: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.text.primary },
+  sheetSubtitle: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.text.secondary, marginBottom: SIZES.sm },
+  manualSearchRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, marginTop: SIZES.sm },
+  manualInput: { flex: 1, minHeight: 46, borderRadius: 12, paddingHorizontal: SIZES.md, backgroundColor: THEME.surface.raised, color: COLORS.text.primary, fontFamily: FONTS.regular, fontSize: 14 },
+  manualSearchButton: { minHeight: 46, paddingHorizontal: SIZES.md, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.text.primary },
+  manualSearchText: { fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.inverse },
+  manualResult: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, minHeight: 56 },
+  manualArt: { width: 40, height: 40, borderRadius: 8 },
+  manualResultTitle: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
+  manualResultArtist: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.secondary },
   container: { flex: 1, backgroundColor: COLORS.background },
   topBar: {
     minHeight: 64,
