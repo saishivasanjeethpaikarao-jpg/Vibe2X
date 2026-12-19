@@ -264,7 +264,8 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + SIZES.md }]}>
+      <View style={[styles.headerBand, { paddingTop: insets.top }]}>
+      <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image source={LOGO} style={styles.brandMark} accessibilityIgnoresInvertColors />
           <Text style={[styles.brandName, display()]}>Vibe2X</Text>
@@ -277,6 +278,7 @@ export default function HomeScreen() {
         >
           <ProfileAvatar uri={profile.avatarUri} size={48} />
         </TouchableOpacity>
+      </View>
       </View>
 
       <ScrollView
@@ -541,8 +543,11 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary },
+  // Opaque band across the status bar, with the pinned header inside it.
+  headerBand: { backgroundColor: THEME.background.primary, zIndex: 20 },
   header: {
     minHeight: 65,
+    paddingTop: SIZES.md,
     paddingHorizontal: SIZES.md,
     paddingBottom: SIZES.sm,
     flexDirection: 'row',
