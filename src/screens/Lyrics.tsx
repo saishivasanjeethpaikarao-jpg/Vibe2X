@@ -6,6 +6,7 @@ import { ChevronDown, Pause, Play, SkipForward } from 'lucide-react-native';
 import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { usePlayer, useProgress } from '../hooks/usePlayer';
 import { Lyrics, LyricsService } from '../services/LyricsService';
+import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 
 type State = 'loading' | 'ready' | 'empty';
 
@@ -52,10 +53,7 @@ export default function LyricsScreen() {
 
   return (
     <View style={styles.container}>
-      {!!currentTrack?.albumImageUrl && (
-        <Image source={{ uri: currentTrack.albumImageUrl }} style={StyleSheet.absoluteFill} blurRadius={60} />
-      )}
-      <View style={styles.scrim} />
+      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} />
 
       <View style={[styles.header, { paddingTop: insets.top + SIZES.sm }]}>
         <TouchableOpacity

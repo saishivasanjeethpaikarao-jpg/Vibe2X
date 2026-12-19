@@ -53,6 +53,7 @@ import { MusicArtwork } from '../components/common/MusicArtwork';
 import { PressableScale } from '../components/liquid/PressableScale';
 import { PlaybackSourceSheet } from '../components/player/PlaybackSourceSheet';
 import { SeekBar } from '../components/player/SeekBar';
+import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 import { SleepTimerSheet } from '../components/player/SleepTimerSheet';
 import { COLORS, FONTS, SIZES, THEME, TYPE } from '../constants/theme';
 import { Track } from '../core/types';
@@ -61,6 +62,7 @@ import { useArtworkTint } from '../hooks/useArtworkTint';
 import { LinearGradient } from 'expo-linear-gradient';
 import { accentFor, useTheme } from '../theme/ThemeProvider';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
+import { readSaveFailure, saveFailureLine } from '../offline/saveDiagnostics';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { hexToRgb } from '../theme/artworkTint';
 
@@ -69,7 +71,6 @@ function tintAlpha(hex: string, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
-import { TINT_OPACITY } from '../theme/artworkTint';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { confirmLocalMutation } from '../core/confirmedMutation';
@@ -203,20 +204,6 @@ export default function NowPlayingScreen() {
   const theme = useTheme();
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
   const accent = accentFor(theme, artworkTint);
-  const [tintColor, setTintColor] = useState<string | null>(artworkTint);
-  const tintOpacity = useSharedValue(0);
-  const tintStyle = useAnimatedStyle(() => ({ opacity: tintOpacity.value }));
-  useEffect(() => {
-    if (artworkTint === tintColor) return;
-    // Fade through the ground rather than cutting. Opacity only, so it stays on
-    // the UI thread and costs nothing per frame on a low-end device.
-    tintOpacity.value = withTiming(0, { duration: 140 }, (finished) => {
-      if (finished) runOnJS(setTintColor)(artworkTint);
-    });
-  }, [artworkTint, tintColor, tintOpacity]);
-  useEffect(() => {
-    if (tintColor) tintOpacity.value = withTiming(1, { duration: 260 });
-  }, [tintColor, tintOpacity]);
   if (!shownTrack) return null;
 
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
@@ -229,26 +216,9 @@ export default function NowPlayingScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {/*
-        The whole screen takes its colour from the cover: a soft vertical wash
-        from the sampled tint down into the ground, so white text keeps its
-        contrast. No cover, or a cover that cannot be read, leaves the plain
-        ground and nothing is invented.
-      */}
-      <Animated.View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={[StyleSheet.absoluteFill, tintStyle]}
-      >
-        {!!tintColor && (
-          <LinearGradient
-            colors={[tintAlpha(tintColor, 0.95), tintAlpha(tintColor, 0.45), tintAlpha(tintColor, 0)]}
-            locations={[0, 0.45, 0.9]}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-      </Animated.View>
+      {/* The song's own cover, blurred, behind everything. The sampled colour
+          is only the fallback for when there is no cover at all. */}
+      <ArtworkBackdrop uri={shownTrack?.albumImageUrl} fallbackColor={artworkTint} />
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -454,7 +424,7 @@ export default function NowPlayingScreen() {
       </ScrollView>
 
       <AddToPlaylistSheet track={addingTrack} onClose={() => setAddingTrack(null)} />
-      <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} accessibilityLabel={panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}>
+      <LiquidSheet visible={panel !== null} onClose={() => setPanel(null)} artUri={shownTrack?.albumImageUrl} accessibilityLabel={panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelContent}>
         <View style={styles.panelHeader}>
           <Text style={[styles.toolsTitle, display()]} accessibilityRole="header">{panel === 'card' ? 'Track card' : panel === 'more' ? 'More' : 'Player tools'}</Text>
@@ -466,7 +436,7 @@ export default function NowPlayingScreen() {
               onPress={() => { setPanel(null); startMix(); }}
               accessibilityRole="button"
               accessibilityLabel="Start a mix with this song"
-              contentStyle={[styles.mixPill, tintColor ? { backgroundColor: tintColor } : null]}
+              contentStyle={[styles.mixPill, accent ? { backgroundColor: accent } : null]}
             >
               <View style={styles.mixPillIcon}><Sparkles color={THEME.text.primary} size={18} /></View>
               <Text style={styles.mixPillText}>Start Mix with this song</Text>
@@ -478,9 +448,19 @@ export default function NowPlayingScreen() {
                 setPanel(null);
                 if (!currentTrack) return;
                 if (savedOffline) { void offlineMediaService.remove(currentTrack.id).then(() => show('Offline copy removed')); return; }
-                void downloadManager.download([currentTrack])
-                  .then((summary) => show(summary.failed ? 'Could not save offline' : summary.streamingOnly === summary.total ? 'This song cannot be saved offline' : 'Saved for offline'))
-                  .catch(() => show('Could not save offline'));
+                void (async () => {
+                  try {
+                    const summary = await downloadManager.download([currentTrack]);
+                    if (summary.failed) {
+                      const last = await readSaveFailure();
+                      show(last ? `Could not save offline. ${saveFailureLine(last)}` : 'Could not save offline');
+                      return;
+                    }
+                    show(summary.streamingOnly === summary.total ? 'This song cannot be saved offline' : 'Saved for offline');
+                  } catch (error) {
+                    show(error instanceof Error ? error.message : 'Could not save offline');
+                  }
+                })();
               }}
             />
             <MoreRow

@@ -1,6 +1,7 @@
 import { Track } from '../core/types';
 import { OfflineLibrary } from './OfflineLibrary';
 import { AuthorizedOfflineAsset, DownloadRecord, DownloadSummary, OfflineCapability } from './types';
+import { recordSaveFailure, SaveError, SaveStage } from './saveDiagnostics';
 
 export type DownloadSource = {
   capability(track: Track): OfflineCapability;
@@ -9,7 +10,7 @@ export type DownloadSource = {
 
 export type DownloadFiles = {
   exists(uri: string, size?: number): Promise<boolean>;
-  transfer(track: Track, asset: AuthorizedOfflineAsset, onProgress: (written: number, total: number) => void, signal: AbortSignal): Promise<{ localUri: string; fileSize: number }>;
+  transfer(track: Track, asset: AuthorizedOfflineAsset, onProgress: (written: number, total: number) => void, signal: AbortSignal, report?: { routesTried: string[] }): Promise<{ localUri: string; fileSize: number }>;
   remove(uri: string): Promise<void>;
   onWifi(): Promise<boolean>;
 };
@@ -58,7 +59,16 @@ export class DownloadManager {
     const unique = [...new Map(tracks.map((track) => [track.id, track])).values()];
     const preview = this.preview(unique);
     if (preview.eligible > 0 && this.wifiOnly() && !await this.files.onWifi()) {
-      throw new Error('Connect to Wi-Fi or turn off Wi-Fi only in Downloads & Storage.');
+      const first = unique.find((track) => this.source.capability(track) === 'AUTHORIZED_DOWNLOAD');
+      if (first) {
+        recordSaveFailure({
+          at: Date.now(), trackId: first.id, title: first.title, stage: 'policy',
+          message: 'Wi-Fi only is on and this connection is mobile data',
+          httpStatus: null, headersAttached: false, urlHost: null, routesTried: [],
+          resolvedBy: null, wifiOnly: true, onWifi: false,
+        });
+      }
+      throw new Error('Wi-Fi only is on, so nothing was downloaded. Connect to Wi-Fi or turn Wi-Fi only off in Downloads & Storage.');
     }
     const eligible = unique.filter((track) => this.source.capability(track) === 'AUTHORIZED_DOWNLOAD' && this.library.get(track.id)?.status !== 'completed');
     const newJobs = eligible.filter((track) => !this.jobs.has(track.id));
@@ -117,6 +127,10 @@ export class DownloadManager {
     const startedAt = Date.now();
     let lastError: unknown;
     let lastProgressAt = 0;
+    const transferReport = { routesTried: [] as string[] };
+    let resolvedBy: string | null = null;
+    let headersAttached = false;
+    let urlHost: string | null = null;
     for (const delay of RETRY_DELAYS) {
       if (controller.signal.aborted) break;
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -124,6 +138,8 @@ export class DownloadManager {
       try {
         if (this.wifiOnly() && !await this.files.onWifi()) throw new Error('Wi-Fi connection lost');
         const asset = await this.source.authorizedAsset(track, controller.signal);
+        headersAttached = Boolean(asset.headers && Object.keys(asset.headers).length);
+        try { urlHost = new URL(asset.url).host; } catch { urlHost = null; }
         if (controller.signal.aborted) break;
         const record: DownloadRecord = { trackId: track.id, title: track.title, track: { ...track, audioUrl: undefined }, source: track.provider, status: 'downloading' };
         this.library.setTransient(record);
@@ -133,7 +149,7 @@ export class DownloadManager {
             lastProgressAt = now;
             this.library.setTransient({ ...record, bytesWritten: written, totalBytes: total });
           }
-        }, controller.signal);
+        }, controller.signal, transferReport);
         if (controller.signal.aborted) {
           await this.files.remove(result.localUri);
           break;
@@ -150,13 +166,35 @@ export class DownloadManager {
         return;
       } catch (error) {
         lastError = error;
+        if (error instanceof SaveError) {
+          headersAttached = headersAttached || error.headersAttached;
+          urlHost = urlHost ?? error.urlHost;
+        }
         if (controller.signal.aborted) break;
       }
     }
     const status = controller.signal.aborted ? 'cancelled' : 'failed';
-    const failureCode = lastError instanceof Error && /wi-fi/i.test(lastError.message) ? 'Wi-Fi unavailable'
-      : lastError instanceof Error && /space|storage|disk full/i.test(lastError.message) ? 'Not enough storage'
-        : 'Download failed';
+    const stage: SaveStage = lastError instanceof SaveError
+      ? lastError.stage
+      : lastError instanceof Error && /wi-fi/i.test(lastError.message) ? 'policy'
+        : lastError instanceof Error && /space|storage|disk full/i.test(lastError.message) ? 'policy'
+          : lastError instanceof Error && /checksum|incomplete|empty/i.test(lastError.message) ? 'verify'
+            : 'transfer';
+    const reason = lastError instanceof Error ? lastError.message : 'The download failed';
+    const httpStatus = lastError instanceof SaveError ? lastError.httpStatus : null;
+    const failureCode = stage === 'policy'
+      ? (/wi-fi/i.test(reason) ? 'Wi-Fi unavailable' : 'Not enough storage')
+      : httpStatus
+        ? `HTTP ${httpStatus}`
+        : stage === 'verify' ? 'File check failed' : 'Download failed';
+    if (status === 'failed') {
+      recordSaveFailure({
+        at: Date.now(), trackId: track.id, title: track.title, stage,
+        message: reason, httpStatus, headersAttached, urlHost,
+        routesTried: [...transferReport.routesTried], resolvedBy,
+        wifiOnly: this.wifiOnly(), onWifi: null,
+      });
+    }
     await this.library.set({ trackId: track.id, title: track.title, track: { ...track, audioUrl: undefined }, source: track.provider, status,
       error: status === 'failed' ? failureCode : undefined });
     job.resolve(status);

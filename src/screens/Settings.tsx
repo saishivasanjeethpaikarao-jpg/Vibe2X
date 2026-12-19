@@ -1,6 +1,8 @@
 import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
 import { LastQueueFill } from '../components/settings/LastQueueFill';
+import { LastSaveError } from '../components/settings/LastSaveError';
+import { LastTintSample } from '../components/settings/LastTintSample';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
 
@@ -312,6 +314,8 @@ export default function SettingsScreen() {
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
         <LastPlaybackProblem />
         <LastQueueFill />
+        <LastSaveError />
+        <LastTintSample />
 
         <Text style={styles.sectionLabel}>ABOUT</Text>
         <View style={styles.card}>

@@ -3,8 +3,28 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Network from 'expo-network';
 import { Track } from '../core/types';
 import { AuthorizedOfflineAsset } from './types';
+import { SaveError } from './saveDiagnostics';
 
-const ALLOWED_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'opus', 'ogg', 'flac', 'wav']);
+const ALLOWED_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'opus', 'ogg', 'flac', 'wav', 'webm']);
+
+/** What the caller may watch happen, so a failure can say where it stopped. */
+export type TransferReport = {
+  routesTried: string[];
+};
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
+function statusFrom(error: unknown): number | null {
+  const text = error instanceof Error ? error.message : String(error);
+  const match = /\b(4\d{2}|5\d{2})\b/.exec(text);
+  return match ? Number(match[1]) : null;
+}
 
 /** App-private files only. No YouTube/stream resolver URL is accepted here. */
 export class ExpoOfflineFiles {
@@ -28,19 +48,31 @@ export class ExpoOfflineFiles {
     return state.type === Network.NetworkStateType.WIFI;
   }
 
+  /**
+   * Two transports, tried in order, because they fail differently.
+   *
+   * The download task writes straight to disk and is the cheap route. If the
+   * origin refuses it, a plain fetch with the same headers gives a status code
+   * and the bytes can be written by hand. Only when both fail does the save
+   * report, and then it says which routes it tried.
+   */
   async transfer(
     track: Track,
     asset: AuthorizedOfflineAsset,
     onProgress: (written: number, total: number) => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    report: TransferReport = { routesTried: [] },
   ): Promise<{ localUri: string; fileSize: number }> {
-    if (!/^https:\/\//i.test(asset.url)) throw new Error('Authorized asset must use HTTPS');
+    if (!/^https:\/\//i.test(asset.url)) throw new SaveError('resolve', 'The stream URL is not https', null, false, hostOf(asset.url));
     const extension = asset.extension.toLowerCase().replace(/^\./, '');
-    if (!ALLOWED_EXTENSIONS.has(extension)) throw new Error('Unsupported offline audio format');
+    if (!ALLOWED_EXTENSIONS.has(extension)) throw new SaveError('resolve', `This stream's format (${extension || 'unknown'}) cannot be stored`);
     const freeBytes = Paths.availableDiskSpace;
     if (asset.expectedBytes && Number.isFinite(freeBytes) && freeBytes > 0 && asset.expectedBytes + 10 * 1024 * 1024 > freeBytes) {
-      throw new Error('Not enough storage');
+      throw new SaveError('policy', 'Not enough storage for this song');
     }
+
+    const headers = { ...(asset.headers ?? {}) };
+    const headersAttached = Object.keys(headers).length > 0;
 
     const directory = new Directory(Paths.document, 'vibe2x-offline');
     directory.create({ idempotent: true, intermediates: true });
@@ -49,32 +81,80 @@ export class ExpoOfflineFiles {
     const destination = new File(directory, `${name}.${extension}`);
     if (temporary.exists) temporary.delete();
 
-    const task = File.createDownloadTask(asset.url, temporary, {
-      headers: asset.headers,
-      signal,
-      onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes),
-    });
+    const failures: SaveError[] = [];
+
+    // Route 1: the platform download task, which streams the body to disk.
+    report.routesTried.push('download-task');
     try {
-      const result = await task.downloadAsync();
-      if (!result || signal.aborted) throw new Error('Download interrupted');
-      const size = result.size ?? 0;
-      if (size <= 0 || (asset.expectedBytes !== undefined && size !== asset.expectedBytes)) {
-        throw new Error('Downloaded file is incomplete');
-      }
-      if (asset.checksum?.startsWith('md5:')) {
-        const actual = result.info({ md5: true }).md5;
-        if (!actual || actual.toLowerCase() !== asset.checksum.slice(4).toLowerCase()) {
-          throw new Error('Downloaded file checksum mismatch');
+      const task = File.createDownloadTask(asset.url, temporary, {
+        headers,
+        signal,
+        onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes),
+      });
+      try {
+        const result = await task.downloadAsync();
+        if (!result || signal.aborted) throw new SaveError('transfer', 'The download was interrupted', null, headersAttached, hostOf(asset.url));
+        const size = result.size ?? 0;
+        if (size <= 0) throw new SaveError('verify', 'The downloaded file is empty', null, headersAttached, hostOf(asset.url));
+        if (asset.expectedBytes !== undefined && size !== asset.expectedBytes) {
+          throw new SaveError('verify', `The downloaded file is ${size} bytes, expected ${asset.expectedBytes}`, null, headersAttached, hostOf(asset.url));
         }
+        if (asset.checksum?.startsWith('md5:')) {
+          const actual = result.info({ md5: true }).md5;
+          if (!actual || actual.toLowerCase() !== asset.checksum.slice(4).toLowerCase()) {
+            throw new SaveError('verify', 'The downloaded file did not match its checksum', null, headersAttached, hostOf(asset.url));
+          }
+        }
+        if (destination.exists) destination.delete();
+        result.move(destination);
+        return { localUri: destination.uri, fileSize: size };
+      } finally {
+        task.release();
       }
-      if (destination.exists) destination.delete();
-      result.move(destination);
-      return { localUri: destination.uri, fileSize: size };
     } catch (error) {
       if (temporary.exists) temporary.delete();
-      throw error;
-    } finally {
-      task.release();
+      if (signal.aborted) throw error;
+      const known = error instanceof SaveError
+        ? error
+        : new SaveError('transfer', error instanceof Error ? error.message : 'The download task failed', statusFrom(error), headersAttached, hostOf(asset.url));
+      // A wrong-size or bad-checksum file will not improve on a second transport.
+      if (known.stage === 'verify') throw known;
+      failures.push(known);
     }
+
+    // Route 2: fetch the bytes, then write them. This route can say what the
+    // origin answered, which the download task cannot.
+    report.routesTried.push('fetch');
+    try {
+      const response = await fetch(asset.url, { headers, signal });
+      if (!response.ok) {
+        throw new SaveError('transfer', `The server refused the download`, response.status, headersAttached, hostOf(asset.url));
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (signal.aborted) throw new SaveError('transfer', 'The download was interrupted', null, headersAttached, hostOf(asset.url));
+      if (!bytes.byteLength) throw new SaveError('verify', 'The server returned no bytes', response.status, headersAttached, hostOf(asset.url));
+      if (asset.expectedBytes !== undefined && bytes.byteLength !== asset.expectedBytes) {
+        throw new SaveError('verify', `The server returned ${bytes.byteLength} bytes, expected ${asset.expectedBytes}`, response.status, headersAttached, hostOf(asset.url));
+      }
+      const file = new File(directory, `${name}.${extension}`);
+      if (file.exists) file.delete();
+      file.create({ intermediates: true });
+      file.write(bytes);
+      const written = new File(file.uri).size ?? 0;
+      if (written <= 0) throw new SaveError('verify', 'Nothing was written to disk', response.status, headersAttached, hostOf(asset.url));
+      onProgress(written, written);
+      if (destination.exists && destination.uri !== file.uri) destination.delete();
+      return { localUri: file.uri, fileSize: written };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      const known = error instanceof SaveError
+        ? error
+        : new SaveError('transfer', error instanceof Error ? error.message : 'The fetch failed', statusFrom(error), headersAttached, hostOf(asset.url));
+      failures.push(known);
+    }
+
+    const last = failures[failures.length - 1];
+    const summary = failures.map((failure) => `${failure.message}${failure.httpStatus ? ` (HTTP ${failure.httpStatus})` : ''}`).join('; ');
+    throw new SaveError(last.stage, summary || 'Every route to the file failed', last.httpStatus, headersAttached, last.urlHost);
   }
 }

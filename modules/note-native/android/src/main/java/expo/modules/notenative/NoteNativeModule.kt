@@ -75,20 +75,34 @@ class NoteNativeModule : Module() {
     }
   }
 
-  private fun sampleArtworkColor(url: String): Map<String, Any?>? {
-    if (url.isBlank()) return null
+  /**
+   * The average colour of a cover, or the reason there is none.
+   *
+   * A null told the caller nothing: a 403, a decode failure and an all-black
+   * image looked identical. The reason travels back with the result so Settings
+   * can show it on the phone, where there is no logcat.
+   */
+  private fun sampleArtworkColor(url: String): Map<String, Any?> {
+    if (url.isBlank()) return mapOf("reason" to "decode", "detail" to "empty cover address")
     return try {
       val bytes = if (url.startsWith("http")) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
           connectTimeout = 8_000
           readTimeout = 8_000
+          instanceFollowRedirects = true
           setRequestProperty("User-Agent", NoteNativeDownloader.USER_AGENT)
+        }
+        val status = connection.responseCode
+        if (status !in 200..299) {
+          return mapOf("reason" to "http", "status" to status, "detail" to "cover answered HTTP $status")
         }
         connection.inputStream.use { it.readBytes() }
       } else {
         File(url.removePrefix("file://")).readBytes()
       }
-      val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      if (bytes.isEmpty()) return mapOf("reason" to "http", "detail" to "cover returned no bytes")
+      val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        ?: return mapOf("reason" to "decode", "detail" to "decoded nothing from ${bytes.size} bytes")
       val size = 24
       val small = Bitmap.createScaledBitmap(bitmap, size, size, true)
       val pixels = IntArray(size * size)
@@ -104,9 +118,10 @@ class NoteNativeModule : Module() {
         b += pixel and 0xFF
         count++
       }
-      if (count == 0L) null else mapOf("r" to (r / count).toInt(), "g" to (g / count).toInt(), "b" to (b / count).toInt())
+      if (count == 0L) mapOf("reason" to "empty", "detail" to "every sampled pixel was transparent")
+      else mapOf("r" to (r / count).toInt(), "g" to (g / count).toInt(), "b" to (b / count).toInt())
     } catch (error: Exception) {
-      null
+      mapOf("reason" to "http", "detail" to (error.message ?: error.javaClass.simpleName))
     }
   }
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { Modal, Platform, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SIZES, THEME } from '../../constants/theme';
-import { GlassSurface } from './GlassSurface';
+import { FrostedPanel } from './FrostedPanel';
 
 type Props = {
   visible: boolean;
@@ -11,6 +11,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   keyboardOffset?: number;
   accessibilityLabel?: string;
+  /** The cover to let read through the panel. Without it the sheet stays solid. */
+  artUri?: string | null;
 };
 
 export function LiquidSheet({
@@ -20,6 +22,7 @@ export function LiquidSheet({
   style,
   keyboardOffset = 0,
   accessibilityLabel,
+  artUri,
 }: Props) {
   const insets = useSafeAreaInsets();
   return (
@@ -32,29 +35,28 @@ export function LiquidSheet({
           accessibilityRole="button"
           accessibilityLabel="Close sheet"
         />
-        <GlassSurface
-          strength="strong"
+        <FrostedPanel
+          uri={artUri}
           style={[
             styles.sheet,
             {
               bottom: keyboardOffset,
               paddingBottom: keyboardOffset > 0 ? SIZES.lg : insets.bottom + SIZES.lg,
             },
-            Platform.OS === 'android' && styles.androidSheet,
             style,
           ]}
           accessibilityLabel={accessibilityLabel}
         >
           <View style={styles.handle} />
           {children}
-        </GlassSurface>
+        </FrostedPanel>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.44)' },
+  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.26)' },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -65,9 +67,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: SIZES.radius.lg,
     borderTopRightRadius: SIZES.radius.lg,
     borderBottomWidth: 0,
-    backgroundColor: THEME.surface.glassStrong,
   },
-  androidSheet: { backgroundColor: THEME.surface.raised },
   handle: {
     width: 38,
     height: 4,

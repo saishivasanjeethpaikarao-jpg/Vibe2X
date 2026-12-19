@@ -1,17 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { averagePixels, tintFromArtwork } from '../theme/artworkTint';
-import { sampleArtworkColor } from '../../modules/note-native';
+import { recordTintSample } from '../theme/tintDiagnostics';
+import { sampleArtworkColorDetailed } from '../../modules/note-native';
 
 const cache = new Map<string, string | null>();
 
+function hostOf(uri: string): string | null {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Web reads pixels through a canvas; Android decodes the cover in the app's own
- * native module. Both report null when the cover cannot be read, and the screen
- * keeps its flat ground. Nothing is invented from the file name.
+ * native module. Both report why they got nothing, and the player keeps its
+ * blurred cover regardless: the sampled colour is only the fallback.
  */
-async function sampleOnWeb(uri: string): Promise<string | null> {
-  if (typeof document === 'undefined') return null;
+async function sampleOnWeb(uri: string): Promise<{ r: number; g: number; b: number }> {
+  if (typeof document === 'undefined') throw new Error('no document');
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const element = new Image();
     element.crossOrigin = 'anonymous';
@@ -24,23 +33,54 @@ async function sampleOnWeb(uri: string): Promise<string | null> {
   canvas.width = size;
   canvas.height = size;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return null;
+  if (!context) throw new Error('no canvas context');
   context.drawImage(image, 0, 0, size, size);
   const { data } = context.getImageData(0, 0, size, size);
-  return tintFromArtwork(averagePixels(data));
+  const average = averagePixels(data);
+  if (!average) throw new Error('no pixels read');
+  return average;
 }
 
 export async function sampleArtworkTint(uri: string | null | undefined): Promise<string | null> {
-  if (!uri) return null;
+  const source: 'native' | 'web' = Platform.OS === 'web' ? 'web' : 'native';
+  if (!uri) {
+    recordTintSample({ at: Date.now(), host: null, source, reason: 'no-artwork', colour: null, rgb: null, detail: null });
+    return null;
+  }
   if (cache.has(uri)) return cache.get(uri) ?? null;
+
   let tint: string | null = null;
-  try {
-    tint = Platform.OS === 'web'
-      ? await sampleOnWeb(uri)
-      : tintFromArtwork(await sampleArtworkColor(uri));
-  } catch {
-    // A cover that cannot be read (cross-origin, corrupt, missing) leaves the flat screen.
-    tint = null;
+  if (source === 'web') {
+    try {
+      const rgb = await sampleOnWeb(uri);
+      tint = tintFromArtwork(rgb);
+      recordTintSample({
+        at: Date.now(), host: hostOf(uri), source, reason: tint ? 'ok' : 'rejected',
+        colour: tint, rgb, detail: null,
+      });
+    } catch (error) {
+      recordTintSample({
+        at: Date.now(), host: hostOf(uri), source, reason: 'fetch-failed', colour: null, rgb: null,
+        detail: error instanceof Error ? error.message : null,
+      });
+      tint = null;
+    }
+  } else {
+    const sample = await sampleArtworkColorDetailed(uri);
+    if (sample.ok) {
+      const rgb = { r: sample.r, g: sample.g, b: sample.b };
+      tint = tintFromArtwork(rgb);
+      recordTintSample({
+        at: Date.now(), host: hostOf(uri), source, reason: tint ? 'ok' : 'rejected',
+        colour: tint, rgb, detail: null,
+      });
+    } else {
+      recordTintSample({
+        at: Date.now(), host: hostOf(uri), source, reason: sample.reason,
+        colour: null, rgb: null, detail: sample.detail,
+      });
+      tint = null;
+    }
   }
   cache.set(uri, tint);
   return tint;

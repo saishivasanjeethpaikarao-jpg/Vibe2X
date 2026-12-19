@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The diagnostics live in the same key-value store the app uses; a plain object
+// stands in so a test can read back exactly what a failure recorded.
+const diagnosticsStore: { value: unknown } = { value: null };
+vi.mock('../../core/storage', () => ({
+  readJson: async () => diagnosticsStore.value,
+  writeJson: async (_key: string, value: unknown) => { diagnosticsStore.value = value; return true; },
+}));
 import { Track } from '../../core/types';
 import { DownloadManager, DownloadFiles, DownloadSource } from '../DownloadManager';
 import { OfflineLibrary, OfflinePersistence } from '../OfflineLibrary';
 import { OfflineMediaService } from '../OfflineMediaService';
 import { DownloadRecord } from '../types';
+import { SaveError, readSaveFailure } from '../saveDiagnostics';
 
 const track = (id: string): Track => ({ id, provider: 'youtube', sourceId: id,
   title: `Song ${id}`, artist: { id: 'artist', name: 'Artist' }, albumImageUrl: '', duration: 180 });
@@ -123,6 +132,45 @@ describe('authorized offline media', () => {
     const manager = new DownloadManager(source, library, transfer, () => true);
     await expect(manager.download([track('A')])).rejects.toThrow('Wi-Fi');
     expect(library.get('A')).toBeUndefined();
+  });
+
+  it('says the Wi-Fi rule refused the save, rather than reporting a failed download', async () => {
+    diagnosticsStore.value = null;
+    const { library, files } = setup();
+    await library.init(files.exists);
+    const source: DownloadSource = { capability: () => 'AUTHORIZED_DOWNLOAD', authorizedAsset: async () => ({ url: 'https://licensed.example/a', extension: 'm4a' }) };
+    const manager = new DownloadManager(source, library, { ...files, onWifi: async () => false }, () => true);
+    await expect(manager.download([track('W')])).rejects.toThrow('Wi-Fi only is on');
+    const report = await readSaveFailure();
+    expect(report?.stage).toBe('policy');
+    expect(report?.wifiOnly).toBe(true);
+    expect(report?.onWifi).toBe(false);
+    expect(report?.routesTried).toEqual([]);
+  });
+
+  it('records the stage, the status and whether headers were attached when every route fails', async () => {
+    diagnosticsStore.value = null;
+    const { library, files } = setup();
+    await library.init(files.exists);
+    const source: DownloadSource = {
+      capability: () => 'AUTHORIZED_DOWNLOAD',
+      authorizedAsset: async () => ({ url: 'https://licensed.example/a', extension: 'm4a', headers: { 'User-Agent': 'test' } }),
+    };
+    const refusing = {
+      ...files,
+      transfer: async () => { throw new SaveError('transfer', 'The server refused the download', 403, true, 'licensed.example'); },
+    };
+    const manager = new DownloadManager(source, library, refusing, () => false);
+    const summary = await manager.download([track('F')]);
+    expect(summary.failed).toBe(1);
+    const record = library.get('F');
+    expect(record?.status).toBe('failed');
+    expect(record?.error).toBe('HTTP 403');
+    const report = await readSaveFailure();
+    expect(report?.stage).toBe('transfer');
+    expect(report?.httpStatus).toBe(403);
+    expect(report?.headersAttached).toBe(true);
+    expect(report?.urlHost).toBe('licensed.example');
   });
 
   it('offline mode accepts device-local media but rejects streaming-only tracks', async () => {

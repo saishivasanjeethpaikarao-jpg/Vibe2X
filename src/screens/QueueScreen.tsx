@@ -18,6 +18,7 @@ import DraggableFlatList, { RenderItemParams } from 'react-native-draggable-flat
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { TrackMark } from '../components/brand/TrackMark';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
+import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
 import { formatDateLong } from '../core/dateFormat';
@@ -230,6 +231,8 @@ export default function QueueScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,8,10,0.55)' }]} />
       <TouchableOpacity
         style={StyleSheet.absoluteFill}
         activeOpacity={1}
@@ -408,7 +411,7 @@ export default function QueueScreen() {
           />
         )}
       </View>
-      <LiquidSheet visible={confirmClear} onClose={() => setConfirmClear(false)} accessibilityLabel="Clear Up Next">
+      <LiquidSheet visible={confirmClear} onClose={() => setConfirmClear(false)} artUri={currentTrack?.albumImageUrl} accessibilityLabel="Clear Up Next">
         <Text style={styles.sheetTitle}>Clear Up Next?</Text>
         <Text style={styles.sheetBody}>
           {manualCount === 1 ? 'This removes the song you added.' : `This removes the ${manualCount} songs you added.`} The song playing now keeps playing.
@@ -427,7 +430,7 @@ export default function QueueScreen() {
         </TouchableOpacity>
       </LiquidSheet>
 
-      <LiquidSheet visible={selectedUpcoming !== null} onClose={() => setSelectedUpcoming(null)} accessibilityLabel="Queue actions">
+      <LiquidSheet visible={selectedUpcoming !== null} onClose={() => setSelectedUpcoming(null)} artUri={currentTrack?.albumImageUrl} accessibilityLabel="Queue actions">
         <Text style={styles.sheetTitle} numberOfLines={1}>{selectedUpcoming?.title}</Text>
         {selectedUpcoming && <>
           <TouchableOpacity style={styles.sheetAction} onPress={() => { playNext(selectedUpcoming); setSelectedUpcoming(null); }} accessibilityRole="button"><Text style={styles.sheetActionText}>Play next</Text></TouchableOpacity>

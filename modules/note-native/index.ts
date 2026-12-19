@@ -26,12 +26,28 @@ export function getPlatformInfo(): PlatformInfo | null {
 export async function sampleArtworkColor(
   url: string
 ): Promise<{ r: number; g: number; b: number } | null> {
+  const detailed = await sampleArtworkColorDetailed(url);
+  return detailed.ok ? { r: detailed.r, g: detailed.g, b: detailed.b } : null;
+}
+
+export type ArtworkSample =
+  | { ok: true; r: number; g: number; b: number }
+  | { ok: false; reason: 'module-missing' | 'fetch-failed' | 'decode-failed' | 'empty-image'; detail: string | null };
+
+/** The same sample, with the reason when it produced nothing. */
+export async function sampleArtworkColorDetailed(url: string): Promise<ArtworkSample> {
   const module = NoteNativeModule;
-  if (!module) return null;
+  if (!module) return { ok: false, reason: 'module-missing', detail: 'the native module is not registered' };
   try {
-    return await module.sampleArtworkColor(url);
-  } catch {
-    return null;
+    const raw = (await module.sampleArtworkColor(url)) as { r?: number; g?: number; b?: number; reason?: string; detail?: string } | null;
+    if (raw && typeof raw.r === 'number') return { ok: true, r: raw.r, g: raw.g ?? 0, b: raw.b ?? 0 };
+    const reason = raw?.reason;
+    const detail = typeof raw?.detail === 'string' ? raw.detail : null;
+    if (reason === 'decode') return { ok: false, reason: 'decode-failed', detail };
+    if (reason === 'empty') return { ok: false, reason: 'empty-image', detail };
+    return { ok: false, reason: 'fetch-failed', detail };
+  } catch (error) {
+    return { ok: false, reason: 'fetch-failed', detail: error instanceof Error ? error.message : null };
   }
 }
 
