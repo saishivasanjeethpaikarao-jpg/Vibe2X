@@ -17,6 +17,12 @@ const native = vi.hoisted(() => {
 });
 
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
+vi.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  getInfoAsync: vi.fn(async () => ({ exists: true, size: 1024 })),
+  makeDirectoryAsync: vi.fn(async () => undefined),
+  downloadAsync: vi.fn(async () => ({ status: 200, uri: 'file:///cache/vibe2x-art/x.jpg' })),
+}));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => native.player,
   setAudioModeAsync: async () => undefined,

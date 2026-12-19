@@ -187,7 +187,7 @@
    private fun postOrStartForegroundNotification(startInForeground: Boolean) {
      if (startInForeground) {
        postOrStartForegroundNotificationNow(startInForeground = true)
-@@ -367,11 +359,13 @@
+@@ -367,12 +359,16 @@
  
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -197,13 +197,18 @@
 +        }.apply {
            updateMetadata(metadata)
          }
-         val session = MediaSession.Builder(context, sessionPlayer)
+-        val session = MediaSession.Builder(context, sessionPlayer)
 -          .setCallback(AudioMediaSessionCallback())
+-          .build()
++        val sessionBuilder = MediaSession.Builder(context, sessionPlayer)
 +          .setCallback(AudioMediaSessionCallback { action -> currentPlayer?.emitTransportControl(action) })
-           .build()
++        // Tapping the media card opens the player instead of doing nothing.
++        buildSessionActivity(context)?.let { sessionBuilder.setSessionActivity(it) }
++        val session = sessionBuilder.build()
  
          // Replace the basic media session with a session connected to our playback service.
-@@ -382,7 +376,6 @@
+         player.mediaSession.release()
+@@ -382,7 +378,6 @@
          mediaSession = session
          sessionMetadataPlayer = sessionPlayer
  
@@ -211,7 +216,7 @@
  
          postOrStartForegroundNotification(startInForeground = true)
  
-@@ -448,11 +441,13 @@
+@@ -448,12 +443,16 @@
        sessionMetadataPlayer = null
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -221,13 +226,18 @@
 +        }.apply {
            updateMetadata(metadata)
          }
-         val session = MediaSession.Builder(context, sessionPlayer)
+-        val session = MediaSession.Builder(context, sessionPlayer)
 -          .setCallback(AudioMediaSessionCallback())
+-          .build()
++        val sessionBuilder = MediaSession.Builder(context, sessionPlayer)
 +          .setCallback(AudioMediaSessionCallback { action -> currentPlayer?.emitTransportControl(action) })
-           .build()
++        // Tapping the media card opens the player instead of doing nothing.
++        buildSessionActivity(context)?.let { sessionBuilder.setSessionActivity(it) }
++        val session = sessionBuilder.build()
  
          player.mediaSession.release()
-@@ -462,7 +457,6 @@
+         player.mediaSession = session
+@@ -462,7 +461,6 @@
          mediaSession = session
          sessionMetadataPlayer = sessionPlayer
  
@@ -235,7 +245,7 @@
          postOrStartForegroundNotification(startInForeground = false)
        }
  
-@@ -530,11 +524,13 @@
+@@ -530,11 +528,13 @@
    private fun addPlayerListener(player: AudioPlayer) {
      val listener = object : Player.Listener {
        override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -250,7 +260,26 @@
          postOrStartForegroundNotification(startInForeground = false)
        }
      }
-@@ -558,6 +554,8 @@
+@@ -550,6 +550,18 @@
+     }
+   }
+ 
++  /** The app's own launch intent, so the system media card opens Vibe2X. */
++  private fun buildSessionActivity(context: Context): PendingIntent? {
++    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
++    launch.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
++    return PendingIntent.getActivity(
++      context,
++      0,
++      launch,
++      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
++    )
++  }
++
+   companion object {
+     private const val CHANNEL_ID = "expo_audio_channel"
+     private const val ACTION_PLAY = "expo.modules.audio.action.PLAY"
+@@ -558,6 +570,8 @@
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"

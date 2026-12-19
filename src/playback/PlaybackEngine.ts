@@ -7,6 +7,7 @@ import {
 } from 'expo-audio';
 import { appError, toAppError } from '../core/errors';
 import { recordPlaybackProblem } from './diagnostics';
+import { localArtworkUri } from './lockScreenArtwork';
 import { ResolvedStream, Track } from '../core/types';
 
 export type PlaybackStatus = {
@@ -492,12 +493,12 @@ export class PlaybackEngine {
     this.lockScreenSynced = false;
   }
 
-  private metadataFor(track: Track) {
+  private metadataFor(track: Track, artworkUrl?: string) {
     return {
       title: track.title,
       artist: track.artist.name,
       albumTitle: track.album,
-      artworkUrl: track.albumImageUrl || undefined,
+      artworkUrl: artworkUrl ?? (track.albumImageUrl || undefined),
     };
   }
 
@@ -519,11 +520,17 @@ export class PlaybackEngine {
     if (!track) return;
 
     this.lockScreenSynced = true;
+    void this.applyLockScreen(track);
+  }
+
+  /** Push one track's metadata onto the session, if it is still the track. */
+  private publishLockScreen(track: Track, artworkUrl?: string): void {
+    if (this.lockScreenTrack?.id !== track.id) return;
     try {
       if (this.lockScreenActive) {
-        this.player?.updateLockScreenMetadata(this.metadataFor(track));
+        this.player?.updateLockScreenMetadata(this.metadataFor(track, artworkUrl));
       } else {
-        this.player?.setActiveForLockScreen(true, this.metadataFor(track), {
+        this.player?.setActiveForLockScreen(true, this.metadataFor(track, artworkUrl), {
           showSeekForward: false,
           showSeekBackward: false,
         });
@@ -532,6 +539,25 @@ export class PlaybackEngine {
     } catch {
       /* best effort */
     }
+  }
+
+  /**
+   * Publish the track to the session, with a cover the system can load.
+   *
+   * Android draws the card itself and fetches the artwork in its own process,
+   * where a remote URL often never arrives. The cover is cached to a file and
+   * the file URI published instead; if that fails the remote URL is used,
+   * which is no worse than before.
+   *
+   * The metadata goes out first, without waiting for the download: a new title
+   * must never be held back by its cover. The file URI upgrades it after.
+   */
+  private async applyLockScreen(track: Track): Promise<void> {
+    this.publishLockScreen(track);
+    const artworkUrl = await localArtworkUri(track.albumImageUrl);
+    if (!artworkUrl || artworkUrl === track.albumImageUrl) return;
+    // A newer track may have taken over while the cover was downloading.
+    this.publishLockScreen(track, artworkUrl);
   }
   /** Tear down the notification/session when playback is genuinely over. */
   private clearLockScreen(): void {
