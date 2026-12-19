@@ -49,7 +49,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '21'
+          APK_VERSION_CODE: '22'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -256,11 +256,11 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 21 ]]; then
-              echo '### What changed in Build 21'
-              echo '- Installs as a new app with its own application id, so it can sit alongside the old Vibe2X instead of conflicting with it.'
-              echo '- Everything from Build 20 is here: the queue fill, the player, the artist page, the update checker, downloads and the theme settings.'
-              echo '- This is a fresh install, so library, likes and downloads start empty.'
+            if [[ "$GITHUB_RUN_NUMBER" == 22 ]]; then
+              echo '### What changed in Build 22'
+              echo '- This build ships arm64-v8a only, so the download is about half the size and installs quickly. Every modern phone uses arm64-v8a.'
+              echo '- Same app as Build 20: queue fill, player, artist page, update checker, downloads and theme settings.'
+              echo '- Installs over the existing Vibe2X as a normal update, keeping the library and settings.'
               echo
             fi
             echo '### Commit history'
