@@ -937,8 +937,15 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     (async () => {
       try {
-        await Promise.all([MusicService.init(), LibraryService.load(), offlineMediaService.init()]);
+        // One failing subsystem must not cost the others: a failed offline
+        // library used to take the queue restore down with it, so the app
+        // opened with no queue and no explanation.
+        const startup = await Promise.allSettled([MusicService.init(), LibraryService.load(), offlineMediaService.init()]);
         if (cancelled) return;
+        const offlineStart = startup[2];
+        if (offlineStart.status === 'rejected' && __DEV__) {
+          console.log('[offline] library did not load', String(offlineStart.reason));
+        }
         void downloadManager.recoverInterrupted();
 
         const settings = LibraryService.getSettings();

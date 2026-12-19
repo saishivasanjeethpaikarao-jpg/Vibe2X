@@ -22,7 +22,15 @@ export class OfflineLibrary {
   constructor(private persistence: OfflinePersistence = nativePersistence) {}
 
   init(exists: (uri: string, size?: number) => Promise<boolean>): Promise<void> {
-    if (!this.initPromise) this.initPromise = this.load(exists);
+    if (!this.initPromise) {
+      // A failed load must not be cached as the answer for the whole process:
+      // that left the offline shelf empty with nothing said, and no way back
+      // short of a restart. Clearing the promise lets the next caller retry.
+      this.initPromise = this.load(exists).catch((error: unknown) => {
+        this.initPromise = null;
+        throw error;
+      });
+    }
     return this.initPromise;
   }
 
