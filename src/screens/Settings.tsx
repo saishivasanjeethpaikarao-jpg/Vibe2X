@@ -355,8 +355,8 @@ const Divider = () => <View style={styles.divider} />;
 
 const styles = StyleSheet.create({
   appearanceRow: { flexDirection: 'column', alignItems: 'stretch', gap: SIZES.sm, paddingVertical: SIZES.md },
-  accentGrid: { flexDirection: 'row', gap: SIZES.md, flexWrap: 'wrap' },
-  accentCell: { alignItems: 'center', gap: 6, width: 64 },
+  accentGrid: { flexDirection: 'row', gap: SIZES.sm, flexWrap: 'wrap' },
+  accentCell: { alignItems: 'center', gap: 6, width: 58 },
   accentSwatch: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,

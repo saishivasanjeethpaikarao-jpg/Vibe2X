@@ -2,10 +2,12 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { THEME } from '../../constants/theme';
 import { VibeGlyph } from './VibeGlyph';
+import { useTheme } from '../../theme/ThemeProvider';
 
 export const TrackMark = React.memo(function TrackMark({ trackId, large = false }: { trackId: string; large?: boolean }) {
+  const theme = useTheme();
   return <View style={[styles.frame, large && styles.large]} pointerEvents="none" accessible={false}>
-    <VibeGlyph name="track" seed={trackId} color={THEME.accent.action} size={large ? 26 : 16} strokeWidth={large ? 1.8 : 1.65} />
+    <VibeGlyph name="track" seed={trackId} color={theme.accent} size={large ? 26 : 16} strokeWidth={large ? 1.8 : 1.65} />
   </View>;
 });
 

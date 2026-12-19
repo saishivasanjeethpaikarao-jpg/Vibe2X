@@ -56,7 +56,37 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
 export const useTheme = () => useContext(ThemeContext);
 
+function channel(hex: string, index: number): number {
+  return parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) || 0;
+}
+
+function relativeLuminance(hex: string): number {
+  const linear = [0, 1, 2].map((i) => {
+    const value = channel(hex, i) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+}
+
+/**
+ * Cover art can be almost black, and the play glyph on that button is white.
+ * Lift a dark tint until it carries the glyph, so dynamic colour can never
+ * produce a button nobody can read.
+ */
+export function readableAccent(hex: string, minimum = 0.32): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+  let out = hex;
+  for (let step = 0; step < 20 && relativeLuminance(out) < minimum; step += 1) {
+    const lifted = [0, 1, 2].map((i) => {
+      const value = channel(out, i);
+      return Math.round(value + (255 - value) * 0.18).toString(16).padStart(2, '0');
+    });
+    out = '#' + lifted.join('');
+  }
+  return out;
+}
+
 /** The accent a screen should paint with, honouring dynamic colour when it has a cover colour. */
 export function accentFor(theme: AppTheme, artworkTint: string | null): string {
-  return theme.dynamicColour && artworkTint ? artworkTint : theme.accent;
+  return theme.dynamicColour && artworkTint ? readableAccent(artworkTint) : theme.accent;
 }
