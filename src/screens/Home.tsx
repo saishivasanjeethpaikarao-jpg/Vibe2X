@@ -30,6 +30,7 @@ import { Track } from '../core/types';
 import { FEATURED_QUERY, randomQueryFor } from '../data/catalog';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
+import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { greetingForHour } from '../core/greeting';
@@ -86,6 +87,14 @@ export default function HomeScreen() {
     addToQueue,
   } = usePlayer();
   const { recentlyPlayed, playlists, profile, settings, history, liked } = useLibrary();
+  // Offline mode is a deliberate choice, not a dropped connection: when it is
+  // on, Home shows what will actually play, which is the downloads.
+  const { completed: downloads } = useOfflineDownloads();
+  const offline = settings.offlineMode;
+  const downloadedTracks = useMemo(
+    () => downloads.map((record) => record.track).filter((track): track is Track => Boolean(track)),
+    [downloads],
+  );
   // Same listen log History reads, so there is one source of truth.
   const onRepeat = useMemo(() => onRepeatTracks(history), [history]);
   const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
@@ -290,6 +299,36 @@ export default function HomeScreen() {
           {!!profile.name && <Text style={[styles.name, display(profile.name)]}>{profile.name}</Text>}
         </View>
 
+        {offline ? (
+          <>
+            <View style={styles.offlineNotice}>
+              <Text style={[styles.offlineNoticeTitle, body()]}>Offline mode</Text>
+              <Text style={[styles.offlineNoticeBody, body()]}>
+                Showing what you have downloaded. Turn offline mode off to stream.
+              </Text>
+            </View>
+            {downloadedTracks.length > 0 ? (
+              <>
+                <SectionHeader titleStyle={display()} title="Downloaded" actionLabel="Manage"
+                  onAction={() => navigation.navigate('DownloadsStorage' as never)} />
+                <View style={styles.listContainer}>
+                  {downloadedTracks.map((track) => (
+                    <TrackRow key={track.id} track={track}
+                      onPress={() => playTrack(track, { tracks: downloadedTracks, label: 'Downloads' })}
+                      onMorePress={setAddingTrack}
+                      onSwipeRight={addToQueue}
+                      isPlaying={currentTrack?.id === track.id && isPlaying} />
+                  ))}
+                </View>
+              </>
+            ) : (
+              <Text style={[styles.offlineEmpty, body()]}>
+                Nothing downloaded yet. Songs you download while online show up here.
+              </Text>
+            )}
+          </>
+        ) : (
+        <>
         <View style={styles.chipsRow}>
           {SHELF_FILTERS.map((option) => {
             const active = option.id === filter;
@@ -524,6 +563,8 @@ export default function HomeScreen() {
             ))}
           </View>
         </>}
+        </>
+        )}
 
       </ScrollView>
 
@@ -687,6 +728,10 @@ const styles = StyleSheet.create({
   featureWords: { minWidth: 0 }, featureTitle: { ...TYPE.section, letterSpacing: -0.3, color: THEME.text.primary }, featureArtist: { ...TYPE.body, color: THEME.text.secondary },
   featureMore: { width: 48, minHeight: 48, alignItems: 'center' },
   featurePlay: { width: 48, minHeight: 48, borderRadius: 24, alignItems: 'center', backgroundColor: THEME.accent.action },
+  offlineNotice: { borderRadius: 16, padding: SIZES.md, marginTop: SIZES.md, gap: 2, backgroundColor: THEME.surface.raised },
+  offlineNoticeTitle: { ...TYPE.section, color: THEME.text.primary },
+  offlineNoticeBody: { ...TYPE.caption, color: THEME.text.secondary },
+  offlineEmpty: { ...TYPE.body, color: THEME.text.secondary, marginTop: SIZES.md },
   startCard: { backgroundColor: THEME.background.elevated, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, padding: SIZES.lg, gap: SIZES.sm },
   startTitle: { ...TYPE.title, color: THEME.text.primary }, startCaption: { ...TYPE.body, color: THEME.text.secondary },
   startAction: { minHeight: 48, alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: SIZES.md, marginTop: SIZES.sm, alignItems: 'center', flexDirection: 'row', gap: SIZES.sm, backgroundColor: THEME.text.primary },
