@@ -74,6 +74,50 @@ describe('PlaybackEngine transition confirmation', () => {
     await engine.release();
   });
 
+  it('attaches the media session on a later playback, not only on the first one', async () => {
+    Platform.OS = 'android';
+    const engine = new PlaybackEngine();
+    // The first attach fails, the way a session that is not ready yet fails.
+    native.player.setActiveForLockScreen.mockImplementationOnce(() => { throw new Error('no media service'); });
+    const first = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: true, currentTime: 0, duration: 180 }));
+    await first;
+    expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(1);
+
+    // A later status update must try again rather than believe it is attached.
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: true, currentTime: 1, duration: 180 }));
+    await vi.waitFor(() => expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(2));
+    expect(native.player.setActiveForLockScreen).toHaveBeenLastCalledWith(
+      true, expect.objectContaining({ title: 'A' }),
+      expect.objectContaining({ showSeekBackward: false, showSeekForward: false })
+    );
+    await engine.release();
+  });
+
+  it('removes the card when playback stops and puts it back on the next play', async () => {
+    Platform.OS = 'android';
+    const engine = new PlaybackEngine();
+    const first = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: true, currentTime: 0, duration: 180 }));
+    await first;
+    expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(1);
+
+    engine.stop();
+    expect(native.player.clearLockScreenControls).toHaveBeenCalled();
+
+    const again = engine.load(track('B'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(2));
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: true, currentTime: 0, duration: 180 }));
+    await again;
+    expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(2);
+    expect(native.player.setActiveForLockScreen).toHaveBeenLastCalledWith(
+      true, expect.objectContaining({ title: 'B' }), expect.anything()
+    );
+    await engine.release();
+  });
+
   it('keeps system media metadata on the confirmed song until native playback changes', async () => {
     Platform.OS = 'android';
     const engine = new PlaybackEngine();

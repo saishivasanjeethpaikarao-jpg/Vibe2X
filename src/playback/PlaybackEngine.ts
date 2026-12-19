@@ -394,7 +394,12 @@ export class PlaybackEngine {
    * the metadata is the cheap, safe way to make the session re-read the player.
    */
   private refreshLockScreen(): void {
-    if (Platform.OS === 'web' || !this.lockScreenActive) return;
+    if (Platform.OS === 'web') return;
+    if (!this.lockScreenActive) {
+      // Nothing is attached yet: this is the moment to attach, not to return.
+      this.syncLockScreenOnce();
+      return;
+    }
     const track = this.lockScreenTrack;
     if (!track) return;
     try {
@@ -514,7 +519,11 @@ export class PlaybackEngine {
    */
   private syncLockScreenOnce(): void {
     if (Platform.OS === 'web') return;
-    if (this.lockScreenSynced) return;
+    // Synced means "the session is active with this track". If the session is
+    // not active, a sync that happened earlier did not stick, and the next
+    // status update has to try again: a missed attach used to latch forever,
+    // which is why the card only ever appeared after a cold start.
+    if (this.lockScreenSynced && this.lockScreenActive) return;
 
     const track = this.lockScreenTrack;
     if (!track) return;
@@ -526,18 +535,27 @@ export class PlaybackEngine {
   /** Push one track's metadata onto the session, if it is still the track. */
   private publishLockScreen(track: Track, artworkUrl?: string): void {
     if (this.lockScreenTrack?.id !== track.id) return;
+    const player = this.player;
+    // No player yet is not success: re-arm so the next status update attaches.
+    if (!player) {
+      this.lockScreenSynced = false;
+      return;
+    }
     try {
       if (this.lockScreenActive) {
-        this.player?.updateLockScreenMetadata(this.metadataFor(track, artworkUrl));
-      } else {
-        this.player?.setActiveForLockScreen(true, this.metadataFor(track, artworkUrl), {
-          showSeekForward: false,
-          showSeekBackward: false,
-        });
+        player.updateLockScreenMetadata(this.metadataFor(track, artworkUrl));
+        return;
       }
+      player.setActiveForLockScreen(true, this.metadataFor(track, artworkUrl), {
+        showSeekForward: false,
+        showSeekBackward: false,
+      });
       this.lockScreenActive = true;
     } catch {
-      /* best effort */
+      // The session is native state we do not own; a failed attach must not
+      // look like a successful one, or nothing will ever try again.
+      this.lockScreenActive = false;
+      this.lockScreenSynced = false;
     }
   }
 
