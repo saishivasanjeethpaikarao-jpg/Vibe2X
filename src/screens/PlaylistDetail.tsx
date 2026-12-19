@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Animated } from 'react-native';
 import {
   Alert,
   FlatList,
@@ -67,6 +68,12 @@ export default function PlaylistDetailScreen() {
 
   const tracks = playlist?.tracks ?? [];
   const downloadCoverage = downloadManager.preview(tracks);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const backScrimOpacity = scrollY.interpolate({
+    inputRange: [0, 48],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
   const downloadIds = new Set(tracks.map((track) => track.id));
   const bulkCompleted = records.filter((record) => downloadIds.has(record.trackId) && record.status === 'completed').length;
   const bulkActive = records.filter((record) => downloadIds.has(record.trackId) && record.status === 'downloading').length;
@@ -282,11 +289,19 @@ export default function PlaylistDetailScreen() {
           paddingBottom: SIZES.bottomInset,
         }}
         showsVerticalScrollIndicator={false}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+        scrollEventThrottle={16}
         initialNumToRender={12}
         windowSize={9}
         removeClippedSubviews
       />
 
+      {/* A scrim that fades in as the list scrolls under the back control, so
+          the control never floats over a moving cover with nothing between. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.backScrim, { height: insets.top + 72, opacity: backScrimOpacity }]}
+      />
       {/* Floating back control, above the list. */}
       <TouchableOpacity
         onPress={() => navigation.goBack()}
@@ -317,6 +332,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.background.primary,
   },
+  backScrim: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: THEME.background.primary },
   backButton: {
     position: 'absolute',
     left: SIZES.md,
