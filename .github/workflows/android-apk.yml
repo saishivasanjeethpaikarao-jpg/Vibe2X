@@ -49,7 +49,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '18'
+          APK_VERSION_CODE: '19'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -255,8 +255,8 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 18 ]]; then
-              echo '### What changed in Build 18'
+            if [[ "$GITHUB_RUN_NUMBER" == 19 ]]; then
+              echo '### What changed in Build 19'
               echo '- Updates check themselves: shortly after launch, every four hours, and when the app comes back to the foreground, with a prompt that shows the version and notes and hands the download to Android.'
               echo '- New artist page with About the artist and Credits, a lyrics preview card on the player, a downloaded check, and the playing track marked in lists.'
               echo '- Profile photo, a glass tab bar, a glass queue, and a row menu on artist rows.'
