@@ -76,7 +76,7 @@ export default function SettingsScreen() {
     setUpdateStatus(
       result.status === 'available' ? `Version ${result.manifest.version} is available. You are on ${build.version}.`
         : result.status === 'current' ? `You are on the newest build (${build.version}).`
-          : result.status === 'disabled' ? 'Add a version manifest address to check for updates.'
+          : result.status === 'disabled' ? 'No update address is set for this build.'
             : result.reason,
     );
     setCheckingUpdate(false);
@@ -304,7 +304,19 @@ export default function SettingsScreen() {
             keyboardType="url"
             returnKeyType="done"
           />
-          <Text style={styles.updateHint}>A small JSON file with version, notes and an https download link. Leave it empty to turn update checks off.</Text>
+          <Text style={styles.updateHint}>A small JSON file with version, notes and an https download link. Leave it empty to use the address built into the app.</Text>
+          <View style={styles.updateRow}>
+            <View style={styles.updateRowCopy}>
+              <Text style={styles.updateRowLabel}>Check automatically</Text>
+              <Text style={styles.updateHint}>On launch, and every few hours after that.</Text>
+            </View>
+            <Switch
+              value={settings.updateChecksEnabled !== false}
+              onValueChange={(value) => void LibraryService.saveUpdateSettings({ updateChecksEnabled: value })}
+              accessibilityLabel="Check for updates automatically"
+              {...switchLook(theme.control)}
+            />
+          </View>
           <TouchableOpacity style={styles.updateCheck} onPress={runUpdateCheck} accessibilityRole="button" accessibilityLabel="Check for updates" disabled={checkingUpdate}>
             <Text style={styles.updateCheckText}>{checkingUpdate ? 'Checking…' : `Check for updates · ${build.version}`}</Text>
           </TouchableOpacity>
@@ -372,6 +384,9 @@ const styles = StyleSheet.create({
   updateHint: { marginTop: SIZES.sm, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17, color: COLORS.text.secondary },
   updateCheck: { marginTop: SIZES.md, minHeight: 48, borderRadius: SIZES.radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder, alignItems: 'center', justifyContent: 'center' },
   updateCheckText: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
+  updateRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.md, marginTop: SIZES.sm },
+  updateRowCopy: { flex: 1 },
+  updateRowLabel: { fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.primary },
   updateStatus: { marginTop: SIZES.sm, fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18, color: COLORS.text.secondary },
   container: {
     flex: 1,

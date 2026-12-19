@@ -8,6 +8,8 @@ type Props = {
   manifest: UpdateManifest | null;
   currentVersion: string;
   onDownload: () => Promise<boolean> | void;
+  /** Remembers this version so the prompt does not come back for it. */
+  onSkip: () => void;
   onDismiss: () => void;
 };
 
@@ -16,7 +18,7 @@ type Props = {
  * it says a new build exists, what changed, and that the download opens the
  * system installer.
  */
-export function UpdatePrompt({ manifest, currentVersion, onDownload, onDismiss }: Props) {
+export function UpdatePrompt({ manifest, currentVersion, onDownload, onSkip, onDismiss }: Props) {
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -62,19 +64,22 @@ export function UpdatePrompt({ manifest, currentVersion, onDownload, onDismiss }
             onPress={download}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel={`Download version ${manifest.version}`}
+            accessibilityLabel={`Update to version ${manifest.version}`}
           >
-            {busy ? <ActivityIndicator color={THEME.text.inverse} /> : <Text style={styles.primaryText}>Download update</Text>}
+            {busy ? <ActivityIndicator color={THEME.text.inverse} /> : <Text style={styles.primaryText}>Update</Text>}
           </TouchableOpacity>
 
           <Text style={styles.hint}>
             {failed
-              ? 'Could not open the download. Copy the link from Settings and open it on this device.'
-              : 'The download opens in your browser, then Android asks you to install it.'}
+              ? 'Could not start the download. Open Settings and copy the update address to try again.'
+              : 'The build downloads here, then Android asks you to confirm the install. One tap, and it is yours.'}
           </Text>
 
           <TouchableOpacity style={styles.secondary} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Not now">
             <Text style={styles.secondaryText}>Not now</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondary} onPress={onSkip} accessibilityRole="button" accessibilityLabel={`Skip version ${manifest.version}`}>
+            <Text style={styles.secondaryText}>Skip this version</Text>
           </TouchableOpacity>
         </View>
       </View>

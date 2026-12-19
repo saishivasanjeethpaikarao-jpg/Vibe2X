@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -78,16 +78,19 @@ export default function ArtistScreen() {
     const controller = new AbortController();
     setLoading(true);
     void (async () => {
-      const tracks = params.artistId
-        ? await MusicService.getArtistTracks(params.artistId, controller.signal).catch(() => [])
-        : [];
-      if (!live) return;
-      setCatalogue(tracks);
-      const seed = tracks[0] ?? librarySongs[0];
-      const near = seed ? await MusicService.getRelated(seed, controller.signal).catch(() => []) : [];
-      if (!live) return;
-      setRelated(near.filter((track) => !sameArtist(track, name)).slice(0, 10));
-      setLoading(false);
+      try {
+        const tracks = params.artistId
+          ? await MusicService.getArtistTracks(params.artistId, controller.signal).catch(() => [])
+          : [];
+        if (!live) return;
+        setCatalogue(tracks);
+        const seed = tracks[0] ?? librarySongs[0];
+        const near = seed ? await MusicService.getRelated(seed, controller.signal).catch(() => []) : [];
+        if (!live) return;
+        setRelated(near.filter((track) => !sameArtist(track, name)).slice(0, 10));
+      } finally {
+        if (live) setLoading(false);
+      }
     })();
     return () => { live = false; controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -182,7 +185,6 @@ export default function ArtistScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Songs</Text>
-          {loading && <ActivityIndicator size="small" color={THEME.text.secondary} />}
         </View>
         {songs.length === 0 && !loading ? (
           <Text style={styles.empty}>Nothing by {name} yet. Play a song to bring it in.</Text>

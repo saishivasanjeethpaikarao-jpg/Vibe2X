@@ -48,9 +48,13 @@ export type AppSettings = {
   dynamicColour: boolean;
   wifiOnlyDownloads: boolean;
   offlineMode: boolean;
-  /** Where the app looks for a newer build. Empty means updates are off. */
+  /** Where the app looks for a newer build. Empty falls back to the built-in address. */
   updateManifestUrl: string;
   updateLastCheckedAt: number;
+  /** The switch that turns automatic update checks off. */
+  updateChecksEnabled: boolean;
+  /** A version the user chose to skip, so the prompt does not return for it. */
+  updateSkippedVersion: string;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -68,6 +72,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   offlineMode: false,
   updateManifestUrl: '',
   updateLastCheckedAt: 0,
+  updateChecksEnabled: true,
+  updateSkippedVersion: '',
 };
 
 export type SavedPlaybackState = {
@@ -501,7 +507,9 @@ class LibraryServiceImpl {
     return this.getSettings();
   }
 
-  async saveUpdateSettings(patch: Partial<Pick<AppSettings, 'updateManifestUrl' | 'updateLastCheckedAt'>>): Promise<AppSettings> {
+  async saveUpdateSettings(
+    patch: Partial<Pick<AppSettings, 'updateManifestUrl' | 'updateLastCheckedAt' | 'updateChecksEnabled' | 'updateSkippedVersion'>>,
+  ): Promise<AppSettings> {
     this.settings = { ...this.settings, ...patch };
     await writeJson(STORAGE_KEYS.settings, this.settings);
     this.notifyChanged();

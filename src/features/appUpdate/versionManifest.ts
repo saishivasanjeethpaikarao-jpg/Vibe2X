@@ -16,6 +16,28 @@ export type UpdateCheck =
   | { status: 'available'; manifest: UpdateManifest }
   | { status: 'invalid'; reason: string };
 
+/**
+ * The address the app checks on its own. Baked in at build time so nobody has
+ * to paste anything; empty means this build ships with automatic checks off.
+ */
+export const DEFAULT_UPDATE_MANIFEST_URL = '';
+
+/** The address to check: an address the user typed wins over the built-in one. */
+export function resolveManifestUrl(configured: string | undefined | null): string {
+  const trimmed = (configured ?? '').trim();
+  return trimmed || DEFAULT_UPDATE_MANIFEST_URL;
+}
+
+/**
+ * A version the user skipped stays skipped until a newer one appears, so the
+ * prompt does not return on every launch.
+ */
+export function shouldOfferVersion(version: string, skippedVersion: string | undefined | null): boolean {
+  const skipped = (skippedVersion ?? '').trim();
+  if (!skipped) return true;
+  return compareVersions(version, skipped) > 0;
+}
+
 export const isHttpsUrl = (value: string): boolean => {
   try {
     const url = new URL(value.trim());
