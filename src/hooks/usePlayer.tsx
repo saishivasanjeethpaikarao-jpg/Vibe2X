@@ -50,6 +50,25 @@ async function connectionIsOffline(): Promise<boolean> {
   } catch { return false; }
 }
 
+/**
+ * Whether warming the next track is allowed right now.
+ *
+ * Prefetching spends data on a song he may never reach, so it follows the same
+ * rule as downloads: on a metered connection it only runs when he has already
+ * said downloads may use mobile data. Anything unknown is treated as allowed,
+ * because a wrong "no" costs him an instant skip and a wrong "yes" costs a few
+ * megabytes of a stream he was about to play anyway.
+ */
+async function prefetchAllowed(): Promise<boolean> {
+  try {
+    const state = await Network.getNetworkStateAsync();
+    const kind = connectivity(state);
+    if (kind === 'offline') return false;
+    if (state.type !== 'CELLULAR') return true;
+    return !LibraryService.getSettings().wifiOnlyDownloads;
+  } catch { return true; }
+}
+
 type PlayerContextType = {
   // --- core player state used by every screen ---
   currentTrack: Track | null;
@@ -287,8 +306,26 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, []);
 
   const scheduleNext = useCallback(() => {
-    if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) preloader.cancel();
-    else preloader.schedule(queueRef.current.peekNext());
+    if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) {
+      preloader.cancel();
+      return;
+    }
+    const next = queueRef.current.peekNext();
+    if (!next) {
+      preloader.cancel();
+      return;
+    }
+    void prefetchAllowed().then((allowed) => {
+      if (!allowed) {
+        preloader.cancel();
+        return;
+      }
+      // The queue can move while the network state is being read, so warm
+      // whatever is next NOW; schedule() cancels anything that is no longer it.
+      const current = queueRef.current.peekNext();
+      if (current) preloader.schedule(current);
+      else preloader.cancel();
+    });
   }, []);
 
   const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
