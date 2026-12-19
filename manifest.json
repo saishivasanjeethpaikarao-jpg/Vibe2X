@@ -2,10 +2,8 @@
   "version": "0.1.0",
   "buildNumber": 22,
   "notes": [
-    "This build ships arm64-v8a only, so the download is about half the size and installs quickly. Every modern phone uses arm64-v8a.",
-    "Same app as Build 20: queue fill, player, artist page, update checker, downloads and theme settings.",
-    "Installs over the existing Vibe2X as a normal update, keeping the library and settings."
+    "Android build 22 of Vibe2X 0.1.0."
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-22.1/Vibe2X-0.1.0-android-22.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-23.1/Vibe2X-0.1.0-android-23.apk"
 }
