@@ -3,6 +3,8 @@ import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem'
 import { LastQueueFill } from '../components/settings/LastQueueFill';
 import { LastSaveError } from '../components/settings/LastSaveError';
 import { LastTintSample } from '../components/settings/LastTintSample';
+import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
+import { PermissionsSection } from '../components/settings/PermissionsSection';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
 
@@ -321,6 +323,9 @@ export default function SettingsScreen() {
         </View>
 
         {/* ---- Playback ---- */}
+        <Text style={styles.sectionLabel}>PERMISSIONS</Text>
+        <PermissionsSection />
+
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
         <View style={styles.card}>
           <NavigationRow label="Music Preferences" onPress={() => navigation.navigate('MusicPreferences' as never)} />
@@ -411,6 +416,7 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
+        <MediaCardDiagnostics />
         <LastPlaybackProblem />
         <LastQueueFill />
         <LastSaveError />

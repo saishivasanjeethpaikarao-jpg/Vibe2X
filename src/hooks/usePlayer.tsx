@@ -139,6 +139,12 @@ type PlayerContextType = {
 
   isReady: boolean;
   canPlayCurrent: boolean;
+  /**
+   * A cold start that restored a track he was partway through. Set once at
+   * restore and cleared as soon as he plays something: the shell uses it to
+   * open the player, which is where a tapped media card should land.
+   */
+  restoredResume: { trackId: string; position: number } | null;
 };
 
 /**
@@ -218,6 +224,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [streamFormat, setStreamFormat] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [restoredResume, setRestoredResume] = useState<{ trackId: string; position: number } | null>(null);
   const [networkStatus, setNetworkStatus] = useState<'online' | 'offline' | null>(null);
   const [reconnected, setReconnected] = useState(false);
   const [usingDownload, setUsingDownload] = useState(false);
@@ -960,10 +967,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             setCurrentTrack(restored);
             setTransitionState('paused');
             confirmedTrack.current = restored;
-            lastAttempt.current = {
-              track: restored,
-              position: saved.trackId === restored.id ? saved.position : 0,
-            };
+            const resumeAt = saved.trackId === restored.id ? saved.position : 0;
+            lastAttempt.current = { track: restored, position: resumeAt };
+            if (resumeAt > 0) setRestoredResume({ trackId: restored.id, position: resumeAt });
           }
         }
       } catch {
@@ -1033,6 +1039,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const playTrack = useCallback(
     (track: Track, context?: { tracks?: Track[]; label?: string; candidates?: Track[]; query?: string }) => {
       if (transitioning.current && loadingTrackId.current === track.id) return;
+      setRestoredResume(null);
       interruptedQueue.current = null;
       nextIntent.current++;
       sessionFailures.current = 0;
@@ -1480,6 +1487,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
       isReady,
       canPlayCurrent: currentTrack ? MusicService.canPlay(currentTrack) : false,
+      restoredResume,
     }),
     [
       currentTrack,
