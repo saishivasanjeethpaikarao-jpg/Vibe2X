@@ -301,11 +301,15 @@ jobs:
           if not notes:
               notes = [f'Android build {code} of Vibe2X {version}.']
 
+          # The app downloads from Cloudflare, which is quick on a phone; the
+          # release asset stays the source of truth and the fallback, and the
+          # worker follows assetUrl rather than downloadUrl so it cannot loop.
           manifest = {
               'version': version,
               'buildNumber': code,
               'notes': notes,
-              'downloadUrl': f'https://github.com/{repo}/releases/download/{tag}/{apk}',
+              'downloadUrl': 'https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk',
+              'assetUrl': f'https://github.com/{repo}/releases/download/{tag}/{apk}',
           }
           content = json.dumps(manifest, indent=2, ensure_ascii=False) + '\n'
           api = f'https://api.github.com/repos/{repo}'
