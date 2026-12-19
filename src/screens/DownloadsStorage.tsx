@@ -67,6 +67,14 @@ export default function DownloadsStorageScreen() {
 
   const selected = ordered.filter((record) => record.status === 'completed' && selection.has(record.trackId));
   const selectedTracks = selected.flatMap((record) => record.track ? [record.track] : []);
+  /** The first few chosen titles, so a wrong selection shows before the playlist exists. */
+  const selectionNames = (() => {
+    const names = selectedTracks.map((track) => track.title).filter(Boolean);
+    if (!names.length) return '';
+    const shown = names.slice(0, 3);
+    const rest = names.length - shown.length;
+    return rest > 0 ? `${shown.join(' · ')} · +${rest} more` : shown.join(' · ');
+  })();
   const allSelected = completed.length > 0 && completed.length === selected.length;
   const toggleSelection = (id: string) => setSelection((previous) => {
     const updated = new Set(previous);
@@ -122,7 +130,7 @@ export default function DownloadsStorageScreen() {
           <ChevronLeft color={COLORS.text.primary} size={26} />
         </TouchableOpacity>
         <Text style={styles.title}>Downloads</Text>
-        {!!completed.length || selecting ? <TouchableOpacity style={styles.selectControl} onPress={() => selecting ? finishSelection() : setSelecting(true)} accessibilityRole="button">
+        {!!completed.length || selecting ? <TouchableOpacity style={styles.selectControl} onPress={() => selecting ? finishSelection() : setSelecting(true)} accessibilityRole="button" accessibilityLabel={selecting ? 'Done selecting downloads' : 'Select downloads'} accessibilityState={{ expanded: selecting }}>
           <Text style={[styles.action, { color: theme.accent }]}>{selecting ? 'Done' : 'Select'}</Text>
         </TouchableOpacity> : null}
       </View>
@@ -259,6 +267,7 @@ export default function DownloadsStorageScreen() {
         {sheet === 'playlist' ? <>
           <Text style={styles.title}>Create playlist</Text>
           <Text style={styles.sheetDetail}>{selectedTracks.length} {selectedTracks.length === 1 ? 'song' : 'songs'} from Downloads</Text>
+          <Text style={styles.sheetNames} numberOfLines={3}>{selectionNames}</Text>
           <TextInput style={styles.nameInput} placeholder="Playlist name" placeholderTextColor={COLORS.text.secondary} value={playlistName} onChangeText={setPlaylistName} maxLength={60} editable={!working} accessibilityLabel="Playlist name" />
           <TouchableOpacity style={[styles.dockButton, { backgroundColor: theme.accent }, (!playlistName.trim() || working) && styles.weak]} disabled={!playlistName.trim() || working} onPress={() => { void saveSelection(); }} accessibilityRole="button"><Text style={styles.dockPrimary}>Create playlist</Text></TouchableOpacity>
         </> : <>
@@ -283,7 +292,8 @@ const styles = StyleSheet.create({
   removeText: { fontFamily: FONTS.medium, color: '#ffb4ba', fontSize: 15 },
   dockNote: { fontFamily: FONTS.regular, color: COLORS.text.secondary, fontSize: 11, textAlign: 'center' },
   weak: { opacity: 0.42 },
-  sheetDetail: { color: COLORS.text.secondary, marginVertical: SIZES.sm },
+  sheetDetail: { color: COLORS.text.secondary, marginTop: SIZES.sm },
+  sheetNames: { fontFamily: FONTS.medium, color: THEME.text.primary, fontSize: 13, marginBottom: SIZES.md },
   nameInput: { minHeight: 46, marginBottom: SIZES.md, paddingHorizontal: SIZES.sm, backgroundColor: THEME.surface.raised, color: THEME.text.primary, borderRadius: 10 },
   container: { flex: 1, backgroundColor: THEME.background.primary, paddingHorizontal: SIZES.md },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.sm },
