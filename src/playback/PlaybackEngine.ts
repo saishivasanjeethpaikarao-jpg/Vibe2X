@@ -40,6 +40,13 @@ type EngineEvents = {
   /** Android media-session transport requests; ordering stays in usePlayer. */
   onNext: () => void;
   onPrevious: () => void;
+  /**
+   * The system asked to play or pause and the native session could not do it
+   * itself (its player reference was gone). The controller acts instead.
+   */
+  onTransportPlay: () => void;
+  onTransportPause: () => void;
+  onTransportToggle: () => void;
 };
 
 /**
@@ -141,8 +148,12 @@ export class PlaybackEngine {
         if (process.env.EXPO_PUBLIC_PLAYBACK_QA_TIMING === '1') {
           console.info('[Vibe2XTransport] JS command received', event?.action === 'next' ? 'next' : event?.action === 'previous' ? 'previous' : 'unknown');
         }
-        if (event?.action === 'next') this.listeners.onNext?.();
-        else if (event?.action === 'previous') this.listeners.onPrevious?.();
+        const action = event?.action;
+        if (action === 'next') this.listeners.onNext?.();
+        else if (action === 'previous') this.listeners.onPrevious?.();
+        else if (action === 'play') this.listeners.onTransportPlay?.();
+        else if (action === 'pause') this.listeners.onTransportPause?.();
+        else if (action === 'togglePlayPause') this.listeners.onTransportToggle?.();
       });
     }
 
@@ -166,6 +177,7 @@ export class PlaybackEngine {
     // arrives while this load has never played is a leftover from the source
     // that was just replaced, not the end of this track.
     const wasPlaying = this.status.isPlaying;
+    const playingBefore = this.status.isPlaying;
     const duration = Number.isFinite(s?.duration) && s.duration > 0 ? s.duration : 0;
     const position = Number.isFinite(s?.currentTime) ? Math.max(0, s.currentTime) : 0;
 
@@ -206,6 +218,11 @@ export class PlaybackEngine {
     };
 
     this.listeners.onStatus?.(this.status);
+
+    // A play/pause flip that came from anywhere -- our UI, the notification, a
+    // headset button -- re-asserts the session so the notification's icon and
+    // state follow the audio.
+    if (playingBefore !== Boolean(s?.playing)) this.refreshLockScreen();
 
     // Any update from this load that reports playing is proof the source the
     // player holds has actually played. It is set here rather than only on
@@ -355,6 +372,7 @@ export class PlaybackEngine {
     } catch (e) {
       this.listeners.onError?.(toAppError(e, 'playback_failed'));
     }
+    this.refreshLockScreen();
   }
 
   pause(): void {
@@ -362,6 +380,26 @@ export class PlaybackEngine {
       this.player?.pause();
     } catch {
       /* pausing a released player is harmless */
+    }
+    this.refreshLockScreen();
+  }
+
+  /**
+   * Push the current track back onto the live session.
+   *
+   * The notification's play/pause icon is the session's own state, and a
+   * session that is never told about a change keeps drawing the old one, which
+   * is how it came to show a Play button while audio was playing. Re-sending
+   * the metadata is the cheap, safe way to make the session re-read the player.
+   */
+  private refreshLockScreen(): void {
+    if (Platform.OS === 'web' || !this.lockScreenActive) return;
+    const track = this.lockScreenTrack;
+    if (!track) return;
+    try {
+      this.player?.updateLockScreenMetadata(this.metadataFor(track));
+    } catch {
+      /* best effort: the session is native state we do not own */
     }
   }
 

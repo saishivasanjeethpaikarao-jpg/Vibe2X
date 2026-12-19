@@ -1137,7 +1137,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   useEffect(() => {
     playbackEngine.on('onNext', () => { void next(); });
     playbackEngine.on('onPrevious', previous);
-  }, [next, previous]);
+    // These only fire when the native session could not carry out the request,
+    // so they are a fallback rather than a second opinion on the same tap.
+    playbackEngine.on('onTransportPlay', () => playbackEngine.play());
+    playbackEngine.on('onTransportPause', () => playbackEngine.pause());
+    playbackEngine.on('onTransportToggle', () => togglePlayPause());
+  }, [next, previous, togglePlayPause]);
 
   const seekTo = useCallback((seconds: number) => {
     void playbackEngine.seekTo(seconds);
