@@ -293,6 +293,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const session = autoSession.current;
     setIsPreparingAuto(true);
     const requested = refresh ? AUTO_QUEUE_TARGET : Math.max(1, AUTO_QUEUE_TARGET - queueRef.current.autoUpcoming.length);
+    // A fill belongs to the selection that started it. If the queue is replaced
+    // while it is in flight, its result must not land on the new queue: that is
+    // how a sixteen-deep queue collapsed to three.
+    const startedWith = queueRef.current.current?.id ?? null;
     const work = (async () => {
       try {
         // Every source is independent. One failing read must never end the
@@ -316,7 +320,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         } catch {
           catalogue = 'failed';
         }
-        if (session !== autoSession.current || !LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || stopAtEndRef.current) return;
+        if (session !== autoSession.current || queueRef.current.current?.id !== startedWith) return;
+        if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || stopAtEndRef.current) return;
         if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
         const current = queueRef.current.current;
         let liked: Track[] = [];
@@ -351,6 +356,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           persistQueue();
           scheduleNext();
         }
+        if (__DEV__) console.info('[queue] fill', JSON.stringify({ requested, discovered: discovered.length, local: local.length, candidates: candidates.length, added, catalogue, history, library }));
         const report = { at: Date.now(), requested, added, catalogue, history, library, detail: null };
         recordQueueFill(report);
         setQueueFillNotice(fillNotice(report));
