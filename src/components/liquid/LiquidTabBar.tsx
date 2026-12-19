@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -9,8 +10,18 @@ import Animated, {
 import type { VibeGlyphProps } from '../brand/VibeGlyph';
 import { MOTION, THEME } from '../../constants/theme';
 
+/**
+ * The bar is glass, not a panel: whatever scrolls behind it shows through a
+ * blurred, slightly dimmed layer, and the dimming is what keeps the labels and
+ * the active tab readable over a white or bright cover.
+ */
 export function LiquidTabBarBackground() {
-  return <View style={styles.background} />;
+  return (
+    <View style={styles.background}>
+      <BlurView tint="dark" intensity={70} style={StyleSheet.absoluteFill} />
+      <View style={styles.scrim} pointerEvents="none" />
+    </View>
+  );
 }
 
 export function LiquidTabIcon({
@@ -48,9 +59,16 @@ export function LiquidTabIcon({
 const styles = StyleSheet.create({
   background: {
     flex: 1,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.border.glass,
-    backgroundColor: THEME.background.primary,
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+  },
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(9, 9, 12, 0.42)',
   },
   iconWrap: {
     width: 46,

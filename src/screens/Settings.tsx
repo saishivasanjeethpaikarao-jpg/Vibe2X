@@ -7,6 +7,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
 
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import {
   Keyboard,
@@ -19,7 +20,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight, ExternalLink, User } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS, SIZES, FONTS, THEME } from '../constants/theme';
 import { Gender } from '../services/LibraryService';
@@ -27,6 +28,9 @@ import { useLibrary } from '../hooks/useLibrary';
 import { LibraryService } from '../services/LibraryService';
 import { getRecommendationQA, recommendationQAEnabled, subscribeRecommendationQA } from '../playback/recommendationQA';
 import { checkForUpdate, currentBuild } from '../features/appUpdate/updateService';
+import { persistAvatar, removeAvatarFile } from '../features/profile/avatar';
+import { ProfileAvatar } from '../components/common/ProfileAvatar';
+import { useSnackbar } from '../components/common/SnackbarContext';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'male', label: 'Male' },
@@ -51,6 +55,7 @@ const ACCENT_LABELS: { id: keyof typeof VIBE_ACCENTS; name: string }[] = [
 
 export default function SettingsScreen() {
   const theme = useTheme();
+  const { show } = useSnackbar();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { profile, saveProfile, history, playlists, liked, settings, updateSettings } = useLibrary();
@@ -100,6 +105,36 @@ export default function SettingsScreen() {
     Keyboard.dismiss();
   }, [name, profile.name, saveProfile]);
 
+  /** Picks a picture from the gallery and keeps a copy that survives a restart. */
+  const chooseAvatar = useCallback(async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        show('Photo access is needed to pick a picture');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      const picked = result.canceled ? null : result.assets?.[0]?.uri;
+      if (!picked) return;
+      const saved = await persistAvatar(picked);
+      saveProfile({ avatarUri: saved });
+      show('Profile photo saved');
+    } catch {
+      show('Could not use that picture');
+    }
+  }, [saveProfile, show]);
+
+  const clearAvatar = useCallback(async () => {
+    await removeAvatarFile();
+    saveProfile({ avatarUri: '' });
+    show('Profile photo removed');
+  }, [saveProfile, show]);
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + SIZES.sm }]}>
@@ -125,9 +160,13 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <View style={styles.avatarRow}>
-            <View style={styles.avatar}>
-              <User color={COLORS.text.secondary} size={28} />
-            </View>
+            <TouchableOpacity
+              onPress={() => { void chooseAvatar(); }}
+              accessibilityRole="button"
+              accessibilityLabel={profile.avatarUri ? 'Change profile photo' : 'Add profile photo'}
+            >
+              <ProfileAvatar uri={profile.avatarUri} size={56} accent={theme.accent} />
+            </TouchableOpacity>
             <View style={styles.avatarText}>
               <Text style={styles.avatarName} numberOfLines={1}>
                 {profile.name || 'No name set'}
@@ -135,6 +174,16 @@ export default function SettingsScreen() {
               <Text style={styles.avatarMeta}>
                 {GENDERS.find((g) => g.value === profile.gender)?.label}
               </Text>
+              <View style={styles.avatarActions}>
+                <TouchableOpacity onPress={() => { void chooseAvatar(); }} accessibilityRole="button" accessibilityLabel={profile.avatarUri ? 'Change profile photo' : 'Add profile photo'}>
+                  <Text style={[styles.avatarAction, { color: theme.accent }]}>{profile.avatarUri ? 'Change photo' : 'Add photo'}</Text>
+                </TouchableOpacity>
+                {!!profile.avatarUri && (
+                  <TouchableOpacity onPress={() => { void clearAvatar(); }} accessibilityRole="button" accessibilityLabel="Remove profile photo">
+                    <Text style={styles.avatarAction}>Remove</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
 
@@ -445,6 +494,16 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     flex: 1,
+  },
+  avatarActions: {
+    flexDirection: 'row',
+    gap: SIZES.md,
+    marginTop: 6,
+  },
+  avatarAction: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.text.secondary,
   },
   avatarName: {
     fontFamily: FONTS.medium,

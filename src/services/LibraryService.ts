@@ -17,6 +17,8 @@ export type Gender = 'male' | 'female' | 'unspecified';
 export type UserProfile = {
   name: string;
   gender: Gender;
+  /** A picture the user picked, copied into the app's own storage. Empty means none. */
+  avatarUri: string;
   /** True once the user has been through Get Started. */
   completed: boolean;
 };
@@ -24,6 +26,7 @@ export type UserProfile = {
 export const DEFAULT_PROFILE: UserProfile = {
   name: '',
   gender: 'unspecified',
+  avatarUri: '',
   completed: false,
 };
 

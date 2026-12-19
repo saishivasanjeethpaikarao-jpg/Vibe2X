@@ -19,6 +19,7 @@ import { MusicArtwork } from '../components/common/MusicArtwork';
 import { ArrowDownToLine, ArrowUpRight, MoreHorizontal, Pause, Play, Search, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
+import { ProfileAvatar } from '../components/common/ProfileAvatar';
 import { TrackRow } from '../components/lists/TrackRow';
 import { MiniPlayer } from '../components/player/MiniPlayer';
 import { PressableScale } from '../components/liquid/PressableScale';
@@ -272,7 +273,7 @@ export default function HomeScreen() {
           accessibilityRole="button"
           accessibilityLabel="Open settings"
         >
-          <User color={THEME.text.secondary} size={22} />
+          <ProfileAvatar uri={profile.avatarUri} size={48} />
         </TouchableOpacity>
       </View>
 
