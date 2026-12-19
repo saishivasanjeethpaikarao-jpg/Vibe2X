@@ -191,7 +191,7 @@ export default function QueueScreen() {
     );
   };
 
-  const suggestionsFooter = suggestions.suggestions.length > 0 && upcomingEntries.length < 3 ? (
+  const suggestionsFooter = queueContext !== 'Downloads' && suggestions.suggestions.length > 0 && upcomingEntries.length < 3 ? (
     <View style={styles.suggestWrap}>
       <View style={styles.suggestHeaderRow}>
         <Sparkles size={14} color={COLORS.accent.violet} />
@@ -438,6 +438,8 @@ export default function QueueScreen() {
   );
 }
 
+const QUEUE_SUBTEXT = '#C9C9D4';
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -448,7 +450,7 @@ const styles = StyleSheet.create({
     height: '92%',
     paddingHorizontal: SIZES.md,
     paddingTop: SIZES.sm,
-    backgroundColor: 'rgba(13,14,21,0.25)',
+    backgroundColor: 'rgba(13,14,21,0.34)',
     borderTopLeftRadius: SIZES.radius.lg,
     borderTopRightRadius: SIZES.radius.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -464,20 +466,20 @@ const styles = StyleSheet.create({
   countsText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     flex: 1,
   },
   clearLink: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     textDecorationLine: 'underline',
   },
   sheetBody: {
     fontFamily: FONTS.regular,
     fontSize: 14,
     lineHeight: 20,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     paddingHorizontal: SIZES.md,
     paddingBottom: SIZES.sm,
   },
@@ -498,14 +500,14 @@ const styles = StyleSheet.create({
     borderTopColor: THEME.border.glass,
   },
   suggestHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  suggestTitle: { fontFamily: FONTS.medium, fontSize: 13, letterSpacing: 1, color: COLORS.text.secondary },
+  suggestTitle: { fontFamily: FONTS.medium, fontSize: 13, letterSpacing: 1, color: QUEUE_SUBTEXT },
   suggestBasis: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.muted, marginTop: 4, marginBottom: SIZES.sm },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingVertical: 8 },
   suggestMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, minWidth: 0 },
   suggestArt: { width: 40, height: 40, borderRadius: 8, backgroundColor: THEME.surface.raised },
   suggestCopy: { flex: 1, minWidth: 0 },
   suggestTrack: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
-  suggestReason: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.secondary },
+  suggestReason: { fontFamily: FONTS.regular, fontSize: 12, color: QUEUE_SUBTEXT },
   suggestAdd: {
     width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
@@ -538,7 +540,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 10,
     letterSpacing: 1,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     marginBottom: 2,
   },
   headerTitle: {
@@ -560,7 +562,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 13,
     letterSpacing: 0.2,
-    color: THEME.text.secondary,
+    color: QUEUE_SUBTEXT,
     marginTop: SIZES.lg,
     marginBottom: SIZES.sm,
   },
@@ -599,7 +601,7 @@ const styles = StyleSheet.create({
   nowPlayingArtist: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     marginTop: 2,
   },
   list: {
@@ -639,7 +641,7 @@ const styles = StyleSheet.create({
   trackArtist: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     marginTop: 1,
   },
   removeButton: {
@@ -660,7 +662,7 @@ const styles = StyleSheet.create({
   emptySubtitle: {
     fontFamily: FONTS.regular,
     fontSize: 14,
-    color: COLORS.text.secondary,
+    color: QUEUE_SUBTEXT,
     marginTop: SIZES.xs,
     textAlign: 'center',
   },

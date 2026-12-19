@@ -82,7 +82,7 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
       {/* Protect both the header and transport; keep the middle open for art. */}
       <LinearGradient
         colors={scrim === 'queue'
-          ? ['rgba(7,7,13,0.28)', 'rgba(8,8,13,0.09)', 'rgba(6,6,12,0.23)']
+          ? ['rgba(7,7,13,0.56)', 'rgba(8,8,13,0.43)', 'rgba(6,6,12,0.50)']
           : scrim === 'even'
           ? ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.52)']
           : ['rgba(0,0,0,0.78)', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.92)']}
