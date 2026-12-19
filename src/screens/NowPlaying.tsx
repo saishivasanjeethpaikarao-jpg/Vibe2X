@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronDown,
+  Check,
   Heart,
   ListPlus,
   MonitorSpeaker,
@@ -122,6 +123,7 @@ export default function NowPlayingScreen() {
     stopAtEndOfQueue,
     setStopAtEndOfQueue,
     connectionNotice,
+    connectionBar,
     streamFormat,
     startMix,
   } = usePlayer();
@@ -129,7 +131,7 @@ export default function NowPlayingScreen() {
   const { show } = useSnackbar();
   const [panel, setPanel] = useState<'tools' | 'card' | 'more' | null>(null);
   const [wifiPrompt, setWifiPrompt] = useState<Track | null>(null);
-  const { completed } = useOfflineDownloads();
+  const { records } = useOfflineDownloads();
   const [showSource, setShowSource] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
@@ -231,7 +233,10 @@ export default function NowPlayingScreen() {
   };
 
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
-  const savedOffline = Boolean(currentTrack && completed.some((record) => record.trackId === currentTrack.id));
+  const downloadRecord = currentTrack ? records.find((record) => record.trackId === currentTrack.id) : undefined;
+  const savedOffline = downloadRecord?.status === 'completed' || currentTrack?.provider === 'local';
+  const downloading = downloadRecord?.status === 'downloading' || downloadRecord?.status === 'queued';
+  const canDownload = !!currentTrack && offlineMediaService.capability(currentTrack) === 'AUTHORIZED_DOWNLOAD';
   const transitioning = transitionState === 'resolving' || transitionState === 'preparing' || transitionState === 'buffering';
   const busy = transitionFeedback === 'preparing' || transitionFeedback === 'long';
   const pendingMessage = transitionFeedback === 'long' ? 'Taking a little longer…' : 'Getting your next vibe…';
@@ -251,6 +256,9 @@ export default function NowPlayingScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {!!connectionBar && <View style={styles.connectionBar} pointerEvents="none" accessibilityLiveRegion="polite">
+          <Text style={styles.connectionBarText}>{connectionBar}</Text>
+        </View>}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
@@ -349,6 +357,9 @@ export default function NowPlayingScreen() {
               <TouchableOpacity onPress={retry} accessibilityRole="button" accessibilityLabel="Try again" style={styles.errorAction}>
                 <Text style={styles.errorActionText}>Try again</Text>
               </TouchableOpacity>
+              <TouchableOpacity onPress={() => navigation.navigate('DownloadsStorage' as never)} accessibilityRole="button" accessibilityLabel="Open Downloads" style={styles.errorAction}>
+                <Text style={styles.errorActionText}>Open Downloads</Text>
+              </TouchableOpacity>
             </View>
           </View>
         )}
@@ -426,6 +437,11 @@ export default function NowPlayingScreen() {
 
         <View style={styles.utilities}>
           <UtilityButton label="Queue" Icon={QueueIcon} onPress={() => (navigation as any).navigate('Queue')} />
+          <UtilityButton label={savedOffline ? 'Downloaded' : downloading ? 'Saving…' : canDownload ? 'Download' : 'Streaming only'}
+            Icon={savedOffline ? Check : Download}
+            featured={canDownload && !savedOffline && !downloading}
+            disabled={!canDownload || savedOffline || downloading}
+            onPress={() => { if (currentTrack) void hasMobileDataConsent(currentTrack.id).then((allowed) => saveOffline(currentTrack, allowed)); }} />
           <UtilityButton label="Tools" Icon={MoreHorizontal} active={Boolean(sleepTimerExpiration) || !canPlayCurrent} onPress={() => setPanel('tools')} />
           <UtilityButton label="Share card" Icon={Share2} onPress={() => setPanel('card')} />
         </View>
@@ -494,12 +510,12 @@ export default function NowPlayingScreen() {
               <Text style={[styles.mixPillText, { color: mixInk }]}>Start Mix with this song</Text>
             </PressableScale>
             <MoreRow
-              label={savedOffline ? 'Remove offline copy' : 'Save for offline'}
+              label={savedOffline && downloadRecord ? 'Remove offline copy' : 'Save for offline'}
               Icon={savedOffline ? Trash2 : Download}
               onPress={() => {
                 setPanel(null);
                 if (!currentTrack) return;
-                if (savedOffline) { void offlineMediaService.remove(currentTrack.id).then(() => show('Offline copy removed')); return; }
+                if (savedOffline && downloadRecord) { void offlineMediaService.remove(currentTrack.id).then(() => show('Offline copy removed')); return; }
                 void (async () => {
                   const allowed = await hasMobileDataConsent(currentTrack.id);
                   await saveOffline(currentTrack, allowed);
@@ -555,18 +571,23 @@ function UtilityButton({
   label,
   Icon,
   active = false,
+  featured = false,
+  disabled = false,
   onPress,
 }: {
   label: string;
   Icon: React.ComponentType<{ color: string; size: number }>;
   active?: boolean;
+  featured?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const ink = featured ? theme.accent : active ? theme.control : THEME.text.secondary;
   return (
-    <TouchableOpacity style={styles.utilityButton} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Icon color={active ? theme.control : THEME.text.secondary} size={22} />
-      <Text style={[styles.utilityLabel, active && { color: theme.control }]}>{label}</Text>
+    <TouchableOpacity style={[styles.utilityButton, featured && { backgroundColor: `${theme.accent}22` }]} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}>
+      <Icon color={ink} size={22} />
+      <Text style={[styles.utilityLabel, { color: ink }]}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -574,6 +595,8 @@ function UtilityButton({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.background.primary },
   content: { flexGrow: 1, paddingHorizontal: SIZES.lg },
+  connectionBar: { minHeight: 28, backgroundColor: '#1C1D24', marginHorizontal: -SIZES.lg, paddingHorizontal: SIZES.md, paddingVertical: 5, alignItems: 'center', justifyContent: 'center' },
+  connectionBarText: { color: '#F4F4F5', fontFamily: FONTS.medium, fontSize: 12 },
   header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.md },
   headerButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerCopy: { flex: 1, alignItems: 'center', paddingHorizontal: SIZES.sm },
@@ -647,7 +670,7 @@ const styles = StyleSheet.create({
   toolsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', gap: SIZES.sm },
   utilities: { marginTop: SIZES.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  utilityButton: { minWidth: 76, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
+  utilityButton: { flexGrow: 1, minWidth: 64, borderRadius: SIZES.radius.sm, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
   utilityLabel: { marginTop: 4, ...TYPE.caption, color: THEME.text.secondary, textAlign: 'center' },
   utilityLabelActive: { color: THEME.accent.secondary },
   errorBanner: {

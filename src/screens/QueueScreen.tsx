@@ -4,7 +4,6 @@ import {
   StyleSheet,
   Text,
   View,
-  Image,
   TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +17,7 @@ import DraggableFlatList, { RenderItemParams } from 'react-native-draggable-flat
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { TrackMark } from '../components/brand/TrackMark';
 import { LiquidSheet } from '../components/liquid/LiquidSheet';
+import { MusicArtwork } from '../components/common/MusicArtwork';
 import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
@@ -144,7 +144,7 @@ export default function QueueScreen() {
           accessibilityLabel={`Play ${track.title} by ${track.artist.name}`}
           accessibilityState={{ disabled: settings.offlineMode && !offlineMediaService.isAvailable(track) }}
         >
-          <Image source={{ uri: track.albumImageUrl }} style={styles.trackThumb} />
+          <MusicArtwork uri={track.albumImageUrl} style={styles.trackThumb} iconSize={18} />
           <View style={styles.trackInfo}>
             <Text style={styles.trackTitle} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.trackArtist} numberOfLines={1}>{settings.offlineMode && !offlineMediaService.isAvailable(track) ? `${track.artist.name} • Streaming only` : track.artist.name}</Text>
@@ -210,7 +210,7 @@ export default function QueueScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Play ${suggestion.track.title} and the rest of Keep it going`}
           >
-            <Image source={{ uri: suggestion.track.albumImageUrl }} style={styles.suggestArt} />
+            <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestArt} iconSize={16} />
             <View style={styles.suggestCopy}>
               <Text style={styles.suggestTrack} numberOfLines={1}>{suggestion.track.title}</Text>
               <Text style={styles.suggestReason} numberOfLines={1}>{suggestion.reason}</Text>
@@ -231,8 +231,7 @@ export default function QueueScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} scrim="even" />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,8,10,0.12)' }]} />
+      <ArtworkBackdrop uri={currentTrack?.albumImageUrl} scrim="queue" />
       <TouchableOpacity
         style={StyleSheet.absoluteFill}
         activeOpacity={1}
@@ -305,10 +304,7 @@ export default function QueueScreen() {
           <View style={styles.nowPlayingCard}>
             <Text style={styles.sectionLabel}>Now playing</Text>
             <View style={styles.nowPlayingRow}>
-              <Image
-                source={{ uri: currentTrack.albumImageUrl }}
-                style={styles.nowPlayingThumb}
-              />
+              <MusicArtwork uri={currentTrack.albumImageUrl} style={styles.nowPlayingThumb} iconSize={20} />
               <View style={styles.nowPlayingInfo}>
                 <Text style={styles.nowPlayingTitle} numberOfLines={1}>
                   {currentTrack.title}
@@ -452,7 +448,7 @@ const styles = StyleSheet.create({
     height: '92%',
     paddingHorizontal: SIZES.md,
     paddingTop: SIZES.sm,
-    backgroundColor: 'rgba(20,20,23,0.55)',
+    backgroundColor: 'rgba(13,14,21,0.25)',
     borderTopLeftRadius: SIZES.radius.lg,
     borderTopRightRadius: SIZES.radius.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -579,7 +575,7 @@ const styles = StyleSheet.create({
   nowPlayingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(13,14,21,0.62)',
     borderRadius: SIZES.radius.md,
     padding: SIZES.sm,
     borderWidth: StyleSheet.hairlineWidth,
@@ -617,7 +613,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.glassBorder,
   },
   dragCell: {
-    backgroundColor: 'rgba(12,12,16,0.14)',
+    backgroundColor: 'rgba(8,8,15,0.49)',
   },
   trackRowMain: {
     flex: 1,

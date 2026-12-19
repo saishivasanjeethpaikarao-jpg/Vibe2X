@@ -119,7 +119,7 @@ export const TrackRow = React.memo(TrackRowComponent);
 
 const styles = StyleSheet.create({
   swipeAction: {
-    backgroundColor: COLORS.accent.violet,
+    backgroundColor: THEME.surface.interactive,
     justifyContent: 'center',
     paddingHorizontal: SIZES.xl,
   },

@@ -8,8 +8,9 @@ import React, {
   useState,
   ReactNode,
 } from 'react';
+import * as Network from 'expo-network';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
-import { AppError, messageFor, toAppError } from '../core/errors';
+import { AppError, appErrorWithMessage, messageFor, toAppError } from '../core/errors';
 import { RepeatMode, Track } from '../core/types';
 import { flushWrites, readJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
 import { playbackEngine, IDLE_STATUS, PlaybackStatus } from '../playback/PlaybackEngine';
@@ -41,6 +42,13 @@ import { PlaybackTiming } from '../playback/timing';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
+import { DOWNLOADS_ORIGIN, connectivity, downloadFallbackTracks } from '../offline/downloadFallback';
+
+async function connectionIsOffline(): Promise<boolean> {
+  try {
+    return connectivity(await Network.getNetworkStateAsync()) === 'offline';
+  } catch { return false; }
+}
 
 type PlayerContextType = {
   // --- core player state used by every screen ---
@@ -60,6 +68,7 @@ type PlayerContextType = {
    * source problem rather than one bad song. Deliberately not track-specific.
    */
   connectionNotice: string | null;
+  connectionBar: string | null;
 
   duration: number;
   volume: number;
@@ -190,6 +199,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [streamFormat, setStreamFormat] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [networkStatus, setNetworkStatus] = useState<'online' | 'offline' | null>(null);
+  const [reconnected, setReconnected] = useState(false);
+  const [usingDownload, setUsingDownload] = useState(false);
+  const networkRef = useRef<'online' | 'offline' | null>(null);
+  const interruptedQueue = useRef<{ queue: QueueSnapshot; startPosition?: number } | null>(null);
   const [queueVersion, setQueueVersion] = useState(0);
   const [volume, setVolumeState] = useState(1);
   const [sleepTimerExpiration, setSleepTimerExpiration] = useState<number | null>(null);
@@ -271,7 +285,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, []);
 
   const scheduleNext = useCallback(() => {
-    if (LibraryService.getSettings().offlineMode) preloader.cancel();
+    if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) preloader.cancel();
     else preloader.schedule(queueRef.current.peekNext());
   }, []);
 
@@ -291,7 +305,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, []);
 
   const fillAuto = useCallback((refresh = false): Promise<void> => {
-    if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || !queueRef.current.current || stopAtEndRef.current) return Promise.resolve();
+    if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN || !queueRef.current.current || stopAtEndRef.current) return Promise.resolve();
     if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return Promise.resolve();
     const automaticCount = queueRef.current.autoUpcoming.length;
     if (!refresh && automaticCount >= AUTO_QUEUE_LOW_WATER) return Promise.resolve();
@@ -448,7 +462,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // ---- loading a track --------------------------------------------------
 
   const loadCurrent = useCallback(
-    async (options: { autoPlay?: boolean; startPosition?: number; intentAt?: number } = {}) => {
+    async (options: { autoPlay?: boolean; startPosition?: number; intentAt?: number; fallbackAttempted?: ReadonlySet<string> } = {}) => {
       const track = queueRef.current.current;
       if (!track) {
         failureActive.current = false;
@@ -519,10 +533,21 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setError(null);
       setIsLoading(true);
       lastAttempt.current = { track, position: options.startPosition ?? 0 };
+      setConnectionNotice(null);
+      setUsingDownload(false);
+      let offline = Boolean(options.fallbackAttempted) || LibraryService.getSettings().offlineMode;
+      let usingDownloadedFile = false;
 
       try {
-        const stream = await offlineMediaService.localStream(track, LibraryService.getSettings().offlineMode)
-          ?? await MusicService.resolveStream(track, controller.signal);
+        let stream = await offlineMediaService.localStream(track, false);
+        if (!transition.current.isCurrent(id)) return;
+        usingDownloadedFile = Boolean(stream);
+        if (!stream && track.provider !== 'local') {
+          offline = offline || networkRef.current === 'offline' || await connectionIsOffline();
+          if (!transition.current.isCurrent(id)) return;
+          if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
+        }
+        stream ??= await MusicService.resolveStream(track, controller.signal);
         if (!transition.current.isCurrent(id)) return; // superseded by a newer load
         timing.mark('resolverComplete');
         setStreamFormat(formatLabel(stream.mimeType, stream.bitrate));
@@ -551,6 +576,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setTransitionState(options.autoPlay === false ? 'paused' : 'playing');
         setTransitionFeedback('hidden');
         setCurrentTrack(track);
+        setUsingDownload(usingDownloadedFile);
         confirmedTrack.current = track;
         transitioning.current = false;
         setStatus(playbackEngine.getStatus());
@@ -614,6 +640,40 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           automatic: Boolean(track.isAutoSuggested),
         }));
 
+        // Offline playback never walks streaming-only tracks or waits out their retries.
+        // A file that disappeared or could not decode is tried at most once here.
+        const retryDelayForNetwork = retryDelayFor(quietRetries.current);
+        const exhaustedConnectionRetries = retryDelayForNetwork === null && (err.kind === 'network' || err.kind === 'timeout');
+        offline = offline || networkRef.current === 'offline' || await connectionIsOffline() || (!usingDownloadedFile && exhaustedConnectionRetries);
+        if (!transition.current.isCurrent(id)) return;
+        if (offline && options.autoPlay !== false) {
+          if (!interruptedQueue.current && queueRef.current.context !== DOWNLOADS_ORIGIN) {
+            interruptedQueue.current = { queue: queueRef.current.snapshot(), startPosition: options.startPosition };
+          }
+          const attempted = new Set(options.fallbackAttempted);
+          attempted.add(track.id);
+          const downloads = downloadFallbackTracks(queueRef.current.upcoming, offlineMediaService.library.all(), attempted);
+          if (downloads.length) {
+            preloader.cancel();
+            autoSession.current++;
+            autoFill.current = null;
+            refreshAfterNext.current = false;
+            queueRef.current.setTracks(downloads, 0, DOWNLOADS_ORIGIN);
+            bumpQueue();
+            persistQueue();
+            void loadCurrent({ autoPlay: true, intentAt: options.intentAt, fallbackAttempted: attempted });
+            return;
+          }
+          failureActive.current = true;
+          transition.current.advance(id, 'failed');
+          setTransitionState('failed');
+          setTransitionFeedback('failed');
+          setPendingTrack(track);
+          setError(null);
+          setConnectionNotice(options.fallbackAttempted ? 'No playable downloads are left.' : 'No downloaded songs are available to play.');
+          return;
+        }
+
         // One bad track must never become his decision. Try it again, quietly.
         const retryDelay = retryDelayFor(quietRetries.current);
         if (retryDelay !== null) {
@@ -674,6 +734,49 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     [bumpQueue, persistQueue, fillAuto, clearFeedbackTimers, clearBufferingTimers, startFeedbackTimers, scheduleNext]
   );
 
+  const resumeStreamingQueue = useCallback(() => {
+    const previous = interruptedQueue.current;
+    if (!previous || networkRef.current !== 'online' || LibraryService.getSettings().offlineMode || transitioning.current) return false;
+    if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return false;
+    interruptedQueue.current = null;
+    queueRef.current.restore(previous.queue);
+    const track = queueRef.current.current;
+    if (!track) return false;
+    autoSession.current++;
+    autoFill.current = null;
+    autoManager.current.start(track);
+    bumpQueue();
+    persistQueue();
+    void loadCurrent({ autoPlay: true, startPosition: previous.startPosition });
+    return true;
+  }, [bumpQueue, loadCurrent, persistQueue]);
+
+  useEffect(() => {
+    let alive = true;
+    let seenEvent = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = (state: Network.NetworkState) => {
+      const next = connectivity(state);
+      if (!alive || !next || networkRef.current === next) return;
+      const before = networkRef.current;
+      networkRef.current = next;
+      setNetworkStatus(next);
+      if (timer) clearTimeout(timer);
+      const back = before === 'offline' && next === 'online';
+      setReconnected(back);
+      if (next === 'offline') preloader.cancel();
+      if (back) {
+        timer = setTimeout(() => setReconnected(false), 2600);
+        // If a saved song is playing, let it finish rather than cutting it off.
+        // With no saved song and an active failure, resume the interrupted request now.
+        if (failureActive.current) resumeStreamingQueue();
+      }
+    };
+    const subscription = Network.addNetworkStateListener((state) => { seenEvent = true; apply(state); });
+    void Network.getNetworkStateAsync().then((state) => { if (!seenEvent) apply(state); }).catch(() => undefined);
+    return () => { alive = false; subscription.remove(); if (timer) clearTimeout(timer); };
+  }, [resumeStreamingQueue]);
+
   // ---- engine wiring ----------------------------------------------------
 
   useEffect(() => {
@@ -708,6 +811,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     playbackEngine.on('onComplete', () => {
       if (transitioning.current) return;
       if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
+      if (!stopAtEndRef.current && resumeStreamingQueue()) return;
       if (LibraryService.getSettings().offlineMode) {
         if (queueRef.current.repeat === 'one') {
           void loadCurrent({ autoPlay: true });
@@ -756,6 +860,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         return;
       }
       clearBufferingTimers();
+      if (networkRef.current === 'offline' && queueRef.current.current?.id === confirmedTrack.current?.id) {
+        void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
+        return;
+      }
       failureActive.current = true;
       setIsLoading(false);
       setTransitionState('failed');
@@ -884,11 +992,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const playTrack = useCallback(
     (track: Track, context?: { tracks?: Track[]; label?: string; candidates?: Track[]; query?: string }) => {
-      if (LibraryService.getSettings().offlineMode && !offlineMediaService.isAvailable(track)) {
-        setError('Streaming only. Turn off Offline Mode to play this song.');
-        return;
-      }
       if (transitioning.current && loadingTrackId.current === track.id) return;
+      interruptedQueue.current = null;
       nextIntent.current++;
       sessionFailures.current = 0;
       refreshAfterNext.current = false;
@@ -896,16 +1001,14 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       autoSession.current++;
       autoFill.current = null;
       autoManager.current.start(track, context?.candidates, context?.query);
-      const list = LibraryService.getSettings().offlineMode
-        ? (context?.tracks?.length ? context.tracks : [track]).filter((item) => offlineMediaService.isAvailable(item))
-        : context?.tracks?.length ? context.tracks : [track];
+      const list = context?.tracks?.some((item) => item.id === track.id) ? context.tracks : [track];
       const startIndex = Math.max(
         0,
         list.findIndex((t) => t.id === track.id)
       );
 
       queueRef.current.setTracks(list, startIndex, context?.label ?? '');
-      if (LibraryService.getSettings().autoplayRelated && !LibraryService.getSettings().offlineMode && !stopAtEndRef.current) {
+      if (LibraryService.getSettings().autoplayRelated && !LibraryService.getSettings().offlineMode && context?.label !== DOWNLOADS_ORIGIN && !stopAtEndRef.current) {
         queueRef.current.add(autoManager.current.immediate(
           new Set(queueRef.current.items.map((item) => item.id)),
           { ...signals(), excludedSongKeys: new Set(queueRef.current.items.map(logicalSongKey)) }
@@ -924,11 +1027,6 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (transitioning.current) return;
     const track = queueRef.current.current ?? currentTrack;
     if (!track) return;
-    if (LibraryService.getSettings().offlineMode && !offlineMediaService.isAvailable(track)) {
-      setError('Streaming only. Turn off Offline Mode to play this song.');
-      return;
-    }
-
     // Restored-but-never-loaded track: the first press starts it.
     if (playbackEngine.trackId !== track.id) {
       if (!queueRef.current.current) {
@@ -1219,11 +1317,6 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const jumpTo = useCallback(
     (trackId: string) => {
-      const target = queueRef.current.items.find((track) => track.id === trackId);
-      if (target && LibraryService.getSettings().offlineMode && !offlineMediaService.isAvailable(target)) {
-        setError('Streaming only. Turn off Offline Mode to play this song.');
-        return;
-      }
       const track = queueRef.current.jumpTo(trackId);
       if (!track) return;
 
@@ -1277,6 +1370,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // so the scrubber is usable before the stream reports one.
   const duration = status.duration || currentTrack?.duration || 0;
 
+  const connectionBar = networkStatus === 'offline'
+    ? (usingDownload ? 'Offline · Playing from Downloads' : 'Offline')
+    : reconnected ? 'Back online' : null;
+
   const value = useMemo<PlayerContextType>(
     () => ({
       currentTrack,
@@ -1290,6 +1387,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       clearError,
       retry,
       connectionNotice,
+      connectionBar,
 
       duration,
       volume,
@@ -1349,6 +1447,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       clearError,
       retry,
       connectionNotice,
+      connectionBar,
       duration,
       volume,
       setVolume,

@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Keyboard, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, Download, Pause, Play, Trash2 } from 'lucide-react-native';
+import { Check, ChevronLeft, Download, ListPlus, Pause, Play, Trash2 } from 'lucide-react-native';
 import { COLORS, FONTS, SIZES, THEME } from '../constants/theme';
 import { useLibrary } from '../hooks/useLibrary';
 import { useTheme } from '../theme/ThemeProvider';
@@ -10,6 +10,9 @@ import { usePlayer } from '../hooks/usePlayer';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
 import { DownloadRecord } from '../offline/types';
+import { MusicArtwork } from '../components/common/MusicArtwork';
+import { LiquidSheet } from '../components/liquid/LiquidSheet';
+import { confirmLocalMutation } from '../core/confirmedMutation';
 import { useSnackbar } from '../components/common/SnackbarContext';
 
 const FOLDER = 'vibe2x-offline';
@@ -38,17 +41,63 @@ export default function DownloadsStorageScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { settings, updateSettings } = useLibrary();
+  const { settings, updateSettings, createPlaylist } = useLibrary();
   const { playTrack, currentTrack, isPlaying, togglePlayPause } = usePlayer();
   const { records, completed, storageUsed } = useOfflineDownloads();
   const { show } = useSnackbar();
   const [paused, setPaused] = useState(downloadManager.isPaused);
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState(new Set<string>());
+  const [sheet, setSheet] = useState<'playlist' | 'remove' | null>(null);
+  const [playlistName, setPlaylistName] = useState('');
+  const [working, setWorking] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) => setKeyboardHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const finishSelection = () => { setSelecting(false); setSelection(new Set()); };
   const busy = records.some((record) => record.status === 'downloading' || record.status === 'queued');
 
   const ordered = useMemo(
     () => [...records].sort((a, b) => (b.downloadedAt ?? 0) - (a.downloadedAt ?? 0)),
     [records]
   );
+
+  const selected = ordered.filter((record) => record.status === 'completed' && selection.has(record.trackId));
+  const selectedTracks = selected.flatMap((record) => record.track ? [record.track] : []);
+  const allSelected = completed.length > 0 && completed.length === selected.length;
+  const toggleSelection = (id: string) => setSelection((previous) => {
+    const updated = new Set(previous);
+    if (updated.has(id)) updated.delete(id); else updated.add(id);
+    return updated;
+  });
+
+  const removeSelection = async () => {
+    if (working || !selected.length) return;
+    setWorking(true);
+    try {
+      const results = await Promise.allSettled(selected.map((record) => offlineMediaService.remove(record.trackId)));
+      const removed = results.filter((result) => result.status === 'fulfilled' && result.value).length;
+      setSheet(null);
+      if (removed === selected.length) { finishSelection(); show(`Removed ${removed} ${removed === 1 ? 'download' : 'downloads'}`); }
+      else show(`Removed ${removed} of ${selected.length} downloads. Try again for the rest.`);
+    } finally { setWorking(false); }
+  };
+
+  const saveSelection = async () => {
+    const name = playlistName.trim();
+    if (working || !name || !selectedTracks.length) return;
+    setWorking(true);
+    try {
+      const saved = await confirmLocalMutation(() => { createPlaylist(name, selectedTracks); }, () => {
+        Keyboard.dismiss(); setSheet(null); setPlaylistName(''); finishSelection(); show(`Created ${name}`);
+      });
+      if (!saved) show('Could not save playlist');
+    } catch { show('Could not save playlist'); }
+    finally { setWorking(false); }
+  };
 
   const clearDownloads = () => Alert.alert('Clear downloads?',
     'This removes offline copies only. Your playlists and Liked Songs stay intact.', [
@@ -73,6 +122,9 @@ export default function DownloadsStorageScreen() {
           <ChevronLeft color={COLORS.text.primary} size={26} />
         </TouchableOpacity>
         <Text style={styles.title}>Downloads</Text>
+        {!!completed.length || selecting ? <TouchableOpacity style={styles.selectControl} onPress={() => selecting ? finishSelection() : setSelecting(true)} accessibilityRole="button">
+          <Text style={[styles.action, { color: theme.accent }]}>{selecting ? 'Done' : 'Select'}</Text>
+        </TouchableOpacity> : null}
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + SIZES.xxl }} showsVerticalScrollIndicator={false}>
@@ -102,14 +154,19 @@ export default function DownloadsStorageScreen() {
           </View>
         )}
 
-        {ordered.map((record) => {
+        {selecting && <View style={styles.selectionSummary}>
+          <Text style={styles.label}>{selected.length} selected</Text>
+          <TouchableOpacity style={styles.selectControl} accessibilityRole="button" onPress={() => setSelection(allSelected ? new Set() : new Set(completed.map((record) => record.trackId)))}>
+            <Text style={[styles.action, { color: theme.accent }]}>{allSelected ? 'Deselect all' : 'Select all'}</Text>
+          </TouchableOpacity>
+        </View>}
+
+        {(selecting ? ordered.filter((record) => record.status === 'completed') : ordered).map((record) => {
           const chip = formatChip(record);
           const playing = currentTrack?.id === record.trackId && isPlaying;
           return (
             <View key={record.trackId} style={styles.record}>
-              {record.track?.albumImageUrl
-                ? <Image source={{ uri: record.track.albumImageUrl }} style={styles.art} />
-                : <View style={[styles.art, styles.artFallback]}><Download color={COLORS.text.secondary} size={16} /></View>}
+              <MusicArtwork uri={record.track?.albumImageUrl} style={styles.art} iconSize={18} />
               <View style={styles.copy}>
                 <View style={styles.titleRow}>
                   <Text style={styles.recordTitle} numberOfLines={1}>{record.title ?? record.trackId}</Text>
@@ -124,7 +181,11 @@ export default function DownloadsStorageScreen() {
                       : record.status}
                 </Text>
               </View>
-              {record.status === 'completed' ? (
+              {selecting ? <TouchableOpacity style={styles.selectControl} onPress={() => toggleSelection(record.trackId)} accessibilityRole="checkbox" accessibilityLabel={record.title ?? record.trackId} accessibilityState={{ checked: selection.has(record.trackId) }}>
+                <View style={[styles.checkbox, selection.has(record.trackId) && { backgroundColor: theme.accent, borderColor: theme.accent }]}>
+                  {selection.has(record.trackId) && <Check color={THEME.text.inverse} size={17} />}
+                </View>
+              </TouchableOpacity> : record.status === 'completed' ? (
                 <>
                   <TouchableOpacity
                     style={styles.rowButton}
@@ -161,6 +222,7 @@ export default function DownloadsStorageScreen() {
           );
         })}
 
+        {!selecting && <>
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
         <View style={styles.group}>
           <View style={styles.row}>
@@ -182,12 +244,47 @@ export default function DownloadsStorageScreen() {
         {busy && !paused && <TouchableOpacity style={styles.control} onPress={() => { downloadManager.pause(); setPaused(true); }} accessibilityRole="button" accessibilityLabel="Pause queued downloads"><Text style={styles.action}>Pause queued downloads</Text></TouchableOpacity>}
         {busy && paused && <TouchableOpacity style={styles.control} onPress={() => { downloadManager.resume(); setPaused(false); }} accessibilityRole="button" accessibilityLabel="Resume downloads"><Text style={styles.action}>Resume downloads</Text></TouchableOpacity>}
         {completed.length > 0 && <TouchableOpacity style={styles.control} onPress={clearDownloads} accessibilityRole="button" accessibilityLabel="Clear downloads"><Text style={styles.action}>Clear downloads</Text></TouchableOpacity>}
+        </>}
       </ScrollView>
+      {selecting && <View style={[styles.dock, { paddingBottom: insets.bottom + SIZES.sm }]}>
+        <TouchableOpacity style={[styles.dockButton, { backgroundColor: theme.accent }, !selectedTracks.length && styles.weak]} disabled={!selectedTracks.length} onPress={() => { setPlaylistName(''); setSheet('playlist'); }} accessibilityRole="button">
+          <ListPlus size={19} color={THEME.text.inverse} /><Text style={styles.dockPrimary}>Create playlist</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.dockButton, styles.removeButton, !selected.length && styles.weak]} disabled={!selected.length} onPress={() => setSheet('remove')} accessibilityRole="button">
+          <Trash2 size={18} color="#ffb4ba" /><Text style={styles.removeText}>Remove downloads</Text>
+        </TouchableOpacity>
+        <Text style={styles.dockNote}>Removes offline copies only. Playlists and likes stay.</Text>
+      </View>}
+      <LiquidSheet visible={Boolean(sheet)} keyboardOffset={sheet === 'playlist' ? keyboardHeight : 0} onClose={() => { if (!working) setSheet(null); }} accessibilityLabel={sheet === 'playlist' ? 'Create playlist from downloads' : 'Remove selected downloads'}>
+        {sheet === 'playlist' ? <>
+          <Text style={styles.title}>Create playlist</Text>
+          <Text style={styles.sheetDetail}>{selectedTracks.length} {selectedTracks.length === 1 ? 'song' : 'songs'} from Downloads</Text>
+          <TextInput style={styles.nameInput} placeholder="Playlist name" placeholderTextColor={COLORS.text.secondary} value={playlistName} onChangeText={setPlaylistName} maxLength={60} editable={!working} accessibilityLabel="Playlist name" />
+          <TouchableOpacity style={[styles.dockButton, { backgroundColor: theme.accent }, (!playlistName.trim() || working) && styles.weak]} disabled={!playlistName.trim() || working} onPress={() => { void saveSelection(); }} accessibilityRole="button"><Text style={styles.dockPrimary}>Create playlist</Text></TouchableOpacity>
+        </> : <>
+          <Text style={styles.title}>Remove {selected.length} {selected.length === 1 ? 'download' : 'downloads'}?</Text>
+          <Text style={styles.sheetDetail}>This removes the offline files. Playlists and likes stay.</Text>
+          <TouchableOpacity style={[styles.dockButton, styles.removeButton]} disabled={working || !selected.length} onPress={() => { void removeSelection(); }} accessibilityRole="button"><Text style={styles.removeText}>Remove downloads</Text></TouchableOpacity>
+        </>}
+        <TouchableOpacity style={styles.dockButton} disabled={working} onPress={() => setSheet(null)} accessibilityRole="button"><Text style={styles.label}>Cancel</Text></TouchableOpacity>
+      </LiquidSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  selectControl: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.sm, marginLeft: 'auto' },
+  selectionSummary: { minHeight: 44, flexDirection: 'row', alignItems: 'center', borderBottomColor: COLORS.glassBorder, borderBottomWidth: StyleSheet.hairlineWidth },
+  checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 1, borderColor: COLORS.text.secondary, alignItems: 'center', justifyContent: 'center' },
+  dock: { backgroundColor: THEME.background.elevated, marginHorizontal: -SIZES.md, paddingHorizontal: SIZES.md, paddingTop: SIZES.md, gap: SIZES.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.glassBorder },
+  dockButton: { minHeight: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: SIZES.sm },
+  dockPrimary: { fontFamily: FONTS.bold, color: THEME.text.inverse, fontSize: 15 },
+  removeButton: { backgroundColor: 'rgba(255,112,124,0.13)', borderColor: 'rgba(255,112,124,0.36)', borderWidth: 1 },
+  removeText: { fontFamily: FONTS.medium, color: '#ffb4ba', fontSize: 15 },
+  dockNote: { fontFamily: FONTS.regular, color: COLORS.text.secondary, fontSize: 11, textAlign: 'center' },
+  weak: { opacity: 0.42 },
+  sheetDetail: { color: COLORS.text.secondary, marginVertical: SIZES.sm },
+  nameInput: { minHeight: 46, marginBottom: SIZES.md, paddingHorizontal: SIZES.sm, backgroundColor: THEME.surface.raised, color: THEME.text.primary, borderRadius: 10 },
   container: { flex: 1, backgroundColor: THEME.background.primary, paddingHorizontal: SIZES.md },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: SIZES.sm },
   back: { width: 44, height: 44, justifyContent: 'center' },

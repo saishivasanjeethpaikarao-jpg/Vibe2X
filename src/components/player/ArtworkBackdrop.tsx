@@ -14,7 +14,7 @@ type Props = {
   /** Used only when there is no cover, so a missing one gives a clean ground. */
   fallbackColor?: string | null;
   /** The player darkens toward the transport; a list wants an even scrim. */
-  scrim?: 'bottom' | 'even';
+  scrim?: 'bottom' | 'even' | 'queue';
 };
 
 function alpha(hex: string, value: number): string {
@@ -47,7 +47,8 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
     return () => opacity.stopAnimation();
   }, [next, opacity]);
 
-  const cover = [styles.cover, Platform.OS === 'web' ? ({ filter: `blur(${BLUR}px)` } as object) : null];
+  const blur = scrim === 'queue' ? 24 : BLUR;
+  const cover = [styles.cover, Platform.OS === 'web' ? ({ filter: `blur(${blur}px)` } as object) : null];
   return (
     <View style={[StyleSheet.absoluteFill, styles.ground]} pointerEvents="none" accessible={false}>
       {fallbackColor && (
@@ -58,12 +59,12 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
         />
       )}
       {settled && next && (
-        <Image source={{ uri: settled }} style={cover} resizeMode="cover" blurRadius={BLUR} fadeDuration={0} accessible={false} />
+        <Image source={{ uri: settled }} style={cover} resizeMode="cover" blurRadius={blur} fadeDuration={0} accessible={false} />
       )}
       {candidate && (
         <Animated.View key={candidate} style={[StyleSheet.absoluteFill, { opacity }]}>
           <Image
-            source={{ uri: candidate }} style={cover} resizeMode="cover" blurRadius={BLUR} fadeDuration={0} accessible={false}
+            source={{ uri: candidate }} style={cover} resizeMode="cover" blurRadius={blur} fadeDuration={0} accessible={false}
             onLoad={() => {
               if (requested.current !== candidate) return;
               Animated.timing(opacity, { toValue: 1, duration: 420, useNativeDriver: Platform.OS !== 'web' }).start(({ finished }) => {
@@ -80,10 +81,12 @@ export function ArtworkBackdrop({ uri, fallbackColor, scrim = 'bottom' }: Props)
       )}
       {/* Protect both the header and transport; keep the middle open for art. */}
       <LinearGradient
-        colors={scrim === 'even'
+        colors={scrim === 'queue'
+          ? ['rgba(7,7,13,0.28)', 'rgba(8,8,13,0.09)', 'rgba(6,6,12,0.23)']
+          : scrim === 'even'
           ? ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.52)']
           : ['rgba(0,0,0,0.78)', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.46)', 'rgba(0,0,0,0.92)']}
-        locations={scrim === 'even' ? [0, 0.5, 1] : [0, 0.16, 0.42, 1]}
+        locations={scrim === 'bottom' ? [0, 0.16, 0.42, 1] : [0, 0.44, 1]}
         style={StyleSheet.absoluteFill}
       />
     </View>

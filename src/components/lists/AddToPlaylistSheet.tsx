@@ -15,6 +15,8 @@ import { useLibrary } from '../../hooks/useLibrary';
 import { suppressTrack } from '../../core/lie';
 import { LiquidSheet } from '../liquid/LiquidSheet';
 import { confirmLocalMutation } from '../../core/confirmedMutation';
+import { useTheme } from '../../theme/ThemeProvider';
+import { MusicArtwork } from '../common/MusicArtwork';
 import { useSnackbar } from '../common/SnackbarContext';
 import { usePlayer } from '../../hooks/usePlayer';
 import { addWithQueueFeedback } from './queueSwipe';
@@ -36,12 +38,12 @@ type Props = {
  */
 export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
   const { show } = useSnackbar();
+  const theme = useTheme();
   const { records } = useOfflineDownloads(track !== null);
   const { addToQueue } = usePlayer();
   const {
     playlists,
     addToPlaylist,
-    removeFromPlaylist,
     createPlaylist,
     toggleLike,
     isLiked,
@@ -93,23 +95,23 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
     onClose();
   }, [onClose]);
 
-  /** Tapping a playlist toggles membership: add if absent, remove if present. */
-  const toggleIn = useCallback(
-    async (playlistId: string, alreadyIn: boolean) => {
+  /** Adding is idempotent; removal lives in playlist management. */
+  const addSong = useCallback(
+    async (playlistId: string) => {
       if (!track) return;
       const name = playlists.find((playlist) => playlist.id === playlistId)?.name;
-      if (!name) return;
+      if (!name || playlists.find((playlist) => playlist.id === playlistId)?.tracks.some((item) => item.id === track.id)) return;
       try {
         const saved = await confirmLocalMutation(
-          () => { if (alreadyIn) removeFromPlaylist(playlistId, track.id); else addToPlaylist(playlistId, track); },
-          () => { close(); show(`${alreadyIn ? 'Removed from' : 'Added to'} ${name}`); }
+          () => { addToPlaylist(playlistId, track); },
+          () => { show(`Added to ${name}`); }
         );
         if (!saved) show('Could not save playlist change');
       } catch {
         show('Could not save playlist change');
       }
     },
-    [track, playlists, addToPlaylist, removeFromPlaylist, close, show]
+    [track, playlists, addToPlaylist, show]
   );
 
   const createAndAdd = useCallback(async () => {
@@ -155,11 +157,7 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.title}>Add to playlist</Text>
-            {!!track && (
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {track.title}
-              </Text>
-            )}
+
           </View>
           <TouchableOpacity
             style={styles.closeButton}
@@ -170,6 +168,14 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
             <X color={COLORS.text.secondary} size={22} />
           </TouchableOpacity>
         </View>
+
+        {track && <View style={[styles.row, styles.trackSummary]}>
+          <MusicArtwork uri={track.albumImageUrl} style={styles.subjectArt} iconSize={18} />
+          <View style={styles.rowTextWrap}>
+            <Text style={styles.rowLabel} numberOfLines={1}>{track.title}</Text>
+            <Text style={styles.rowMeta} numberOfLines={1}>{track.artist.name}</Text>
+          </View>
+        </View>}
 
         {creating ? (
           <View style={styles.createRow}>
@@ -197,7 +203,7 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
           </View>
         ) : (
           <TouchableOpacity
-            style={styles.row}
+            style={[styles.row, styles.newPlaylist, { borderColor: theme.accent }]}
             activeOpacity={0.7}
             onPress={() => setCreating(true)}
             accessibilityRole="button"
@@ -211,6 +217,25 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
         )}
 
         <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+          <Text style={styles.groupLabel}>Your playlists</Text>
+          {ordered.length === 0 && !creating && <Text style={styles.empty}>No playlists yet. Create one above.</Text>}
+          {ordered.map((playlist) => {
+            const alreadyIn = playlist.tracks.some((item) => item.id === track?.id);
+            return <View key={playlist.id} style={styles.row}>
+              <View style={styles.rowIcon}><ListMusic color={COLORS.text.primary} size={20} /></View>
+              <View style={styles.rowTextWrap}>
+                <Text style={styles.rowLabel} numberOfLines={1}>{playlist.name}</Text>
+                <Text style={styles.rowMeta}>{playlist.tracks.length} {playlist.tracks.length === 1 ? 'song' : 'songs'}</Text>
+              </View>
+              {alreadyIn ? <View style={[styles.membership, { borderColor: theme.accent }]}>
+                <Check size={14} color={theme.accent} /><Text style={[styles.rowMeta, { color: theme.accent }]}>Saved</Text>
+              </View> : <TouchableOpacity style={styles.membership} onPress={() => void addSong(playlist.id)}
+                accessibilityRole="button" accessibilityLabel={`Add to ${playlist.name}`}>
+                <Text style={styles.rowLabel}>+ Add</Text>
+              </TouchableOpacity>}
+            </View>;
+          })}
+          <Text style={styles.groupLabel}>Song actions</Text>
           <TouchableOpacity
             style={styles.row}
             disabled={!canDownload}
@@ -280,41 +305,6 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
             <Text style={styles.rowLabel}>Don't Play This</Text>
           </TouchableOpacity>
 
-          {ordered.map((playlist) => {
-            const alreadyIn = playlist.tracks.some((t) => t.id === track?.id);
-
-            return (
-              <TouchableOpacity
-                key={playlist.id}
-                style={styles.row}
-                activeOpacity={0.7}
-                onPress={() => toggleIn(playlist.id, alreadyIn)}
-                accessibilityRole="button"
-                accessibilityLabel={`${alreadyIn ? 'Remove from' : 'Add to'} ${playlist.name}`}
-                accessibilityState={{ selected: alreadyIn }}
-              >
-                <View style={styles.rowIcon}>
-                  <ListMusic color={COLORS.text.primary} size={20} />
-                </View>
-                <View style={styles.rowTextWrap}>
-                  <Text style={styles.rowLabel} numberOfLines={1}>
-                    {playlist.name}
-                  </Text>
-                  <Text style={styles.rowMeta}>
-                    {playlist.tracks.length}{' '}
-                    {playlist.tracks.length === 1 ? 'track' : 'tracks'}
-                  </Text>
-                </View>
-                {alreadyIn && <Check color={COLORS.accent.magenta} size={18} />}
-              </TouchableOpacity>
-            );
-          })}
-
-          {ordered.length === 0 && !creating && (
-            <Text style={styles.empty}>
-              No playlists yet. Create one above.
-            </Text>
-          )}
         </ScrollView>
       </View>
     </LiquidSheet>
@@ -322,6 +312,11 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
 };
 
 const styles = StyleSheet.create({
+  membership: { minHeight: 44, minWidth: 70, borderRadius: 22, borderWidth: 1, borderColor: COLORS.glassBorder, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.sm },
+  subjectArt: { width: 42, height: 42, borderRadius: 8 },
+  trackSummary: { backgroundColor: COLORS.surfaceRaised, borderRadius: 12, paddingHorizontal: SIZES.sm, marginBottom: SIZES.sm },
+  newPlaylist: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: SIZES.sm },
+  groupLabel: { color: COLORS.text.secondary, textTransform: 'uppercase', letterSpacing: 1.4, fontFamily: FONTS.medium, fontSize: 10, marginTop: SIZES.lg, marginBottom: SIZES.xs },
   content: {
     maxHeight: '75%',
   },
