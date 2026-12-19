@@ -211,6 +211,9 @@ export default function PlaylistDetailScreen() {
         </TouchableOpacity>
       )}
 
+      {/* With nothing to play there is no action to offer: an absent button is
+          honest, a dimmed one is a control that looks broken. */}
+      {tracks.length > 0 && (
       <View style={styles.actions}>
         <TouchableOpacity
           style={[styles.primaryAction, !tracks.length && styles.actionDisabled]}
@@ -247,6 +250,7 @@ export default function PlaylistDetailScreen() {
           <ListPlus color={COLORS.text.primary} size={20} />
         </TouchableOpacity>
       </View>
+      )}
       {tracks.length > 0 && <TouchableOpacity style={styles.downloadAction} onPress={startBulkDownload} disabled={bulkDownloading || downloadCoverage.eligible === 0} accessibilityRole="button" accessibilityLabel={`Download available songs from ${playlist.name}`} accessibilityState={{ disabled: bulkDownloading || downloadCoverage.eligible === 0 }}>
         <Download color={downloadCoverage.eligible ? COLORS.text.primary : COLORS.text.secondary} size={18} />
         <Text style={[styles.downloadActionText, !downloadCoverage.eligible && { color: COLORS.text.secondary }]}>{bulkDownloading ? `Downloading… ${bulkCompleted} complete, ${bulkActive} active` : downloadCoverage.eligible ? 'Download available songs' : 'No downloads available'}</Text>

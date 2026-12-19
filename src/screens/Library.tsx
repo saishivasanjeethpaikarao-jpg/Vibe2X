@@ -233,6 +233,7 @@ export default function LibraryScreen() {
             </View>
             <View style={styles.actionRow}>
               <TouchableOpacity style={styles.action} accessibilityRole="button" accessibilityState={{ expanded: showCreate }}
+                accessibilityLabel={showCreate ? 'Close the new playlist form' : 'New playlist'}
                 onPress={() => setShowCreate((value) => !value)}>
                 {showCreate ? <X color={THEME.text.primary} size={17} /> : <Plus color={THEME.text.primary} size={17} />}
                 <Text style={styles.actionTitle}>{showCreate ? 'Close' : 'New playlist'}</Text>
