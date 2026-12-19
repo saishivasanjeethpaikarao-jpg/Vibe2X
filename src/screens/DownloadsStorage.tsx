@@ -186,7 +186,13 @@ export default function DownloadsStorageScreen() {
                     ? `${formatBytes(record.fileSize ?? 0)}${record.downloadedAt ? ` · ${formatDate(record.downloadedAt)}` : ''}`
                     : record.status === 'downloading'
                       ? `${record.totalBytes ? `${Math.round(((record.bytesWritten ?? 0) / record.totalBytes) * 100)}% · ` : ''}Downloading…`
-                      : record.status}
+                      : record.status === 'failed'
+                        ? `Did not finish${record.error ? ` · ${record.error}` : ''} · Retry`
+                        : record.status === 'queued'
+                          ? 'Waiting to download'
+                          : record.status === 'cancelled'
+                            ? 'Cancelled · Retry'
+                            : record.status}
                 </Text>
               </View>
               {selecting ? <TouchableOpacity style={styles.selectControl} onPress={() => toggleSelection(record.trackId)} accessibilityRole="checkbox" accessibilityLabel={record.title ?? record.trackId} accessibilityState={{ checked: selection.has(record.trackId) }}>

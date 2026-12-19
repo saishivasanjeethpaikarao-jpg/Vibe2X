@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,14 +13,29 @@ import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
 import { ThemeProvider } from './src/theme/ThemeProvider';
 import { UpdateGate } from './src/components/update/UpdateGate';
+import { PermissionGate } from './src/components/permissions/PermissionGate';
+import { navigationRef } from './src/navigation/navigationRef';
 import { AppConnectionBar } from './src/components/common/AppConnectionBar';
 import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';
 
 function AppShell() {
   const { isLoaded } = useLibrary();
-  const { isReady: isPlayerReady } = usePlayer();
+  const { isReady: isPlayerReady, restoredResume } = usePlayer();
   const { playTrack } = usePlayer();
+  const openedOnRestore = useRef(false);
+
+  // A cold start that restored a track he was partway through opens the
+  // player. The media card's tap arrives as an ordinary launch, so this is
+  // also the route it takes. Nothing starts playing.
+  useEffect(() => {
+    if (!isLoaded || !isPlayerReady || !restoredResume || openedOnRestore.current) return;
+    openedOnRestore.current = true;
+    const timer = setTimeout(() => {
+      if (navigationRef.isReady()) (navigationRef.navigate as (name: string) => void)('NowPlaying');
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [isLoaded, isPlayerReady, restoredResume]);
 
   // Android hands us an audio file as a VIEW intent. Play it instead of
   // opening to Home and ignoring it.
@@ -46,6 +61,7 @@ function AppShell() {
         <StatusBar style="light" />
         <LaunchExperience appReady={isLoaded && isPlayerReady} />
         <UpdateGate />
+        <PermissionGate />
       </View>
     </View>
   );
