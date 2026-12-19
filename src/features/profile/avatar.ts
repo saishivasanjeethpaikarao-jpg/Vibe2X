@@ -14,22 +14,52 @@ export function avatarTargetUri(documentDirectory: string | null | undefined): s
   return `${documentDirectory}${AVATAR_FILE_NAME}`;
 }
 
-/** Keeps the picked picture and returns the address worth saving. */
+/** Which step failed, so the message can say something useful. */
+export type AvatarFailure = 'copy' | 'read';
+
+export type AvatarResult =
+  | { ok: true; uri: string; copied: boolean }
+  | { ok: false; step: AvatarFailure; detail: string };
+
+/**
+ * Keeps the picked picture and returns the address worth saving.
+ *
+ * The picker hands back a temporary file (or, on some Android builds, a
+ * content:// handle). Copying it into the app's own documents directory is what
+ * makes the photo survive a restart, so a copy failure is reported as such
+ * rather than swallowed: the caller can keep the picked address for the session
+ * and say plainly that it will not survive.
+ */
 export async function persistAvatar(
   pickedUri: string,
   documentDirectory: string | null | undefined = FileSystem.documentDirectory,
-): Promise<string> {
+): Promise<AvatarResult> {
   const target = avatarTargetUri(documentDirectory);
   // Web has no documents directory; the picked address is all there is.
-  if (!target) return pickedUri;
+  if (!target) return { ok: true, uri: pickedUri, copied: false };
   try {
     const existing = await FileSystem.getInfoAsync(target);
     if (existing.exists) await FileSystem.deleteAsync(target, { idempotent: true });
-    await FileSystem.copyAsync({ from: pickedUri, to: target });
-    return target;
   } catch {
-    return pickedUri;
+    // A leftover file that cannot be inspected is not fatal; the copy decides.
   }
+  try {
+    await FileSystem.copyAsync({ from: pickedUri, to: target });
+  } catch (error) {
+    return { ok: false, step: 'copy', detail: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    const written = await FileSystem.getInfoAsync(target);
+    if (!written.exists) {
+      return { ok: false, step: 'read', detail: 'The saved copy is missing.' };
+    }
+    if (typeof written.size === 'number' && written.size === 0) {
+      return { ok: false, step: 'read', detail: 'The saved copy is empty.' };
+    }
+  } catch (error) {
+    return { ok: false, step: 'read', detail: error instanceof Error ? error.message : String(error) };
+  }
+  return { ok: true, uri: target, copied: true };
 }
 
 /** Removes the stored picture. The saved profile is cleared by the caller. */

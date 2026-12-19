@@ -55,7 +55,7 @@ import { MusicArtwork } from '../components/common/MusicArtwork';
 import { PressableScale } from '../components/liquid/PressableScale';
 import { PlaybackSourceSheet } from '../components/player/PlaybackSourceSheet';
 import { SeekBar } from '../components/player/SeekBar';
-import { ArtworkBackdrop } from '../components/player/ArtworkBackdrop';
+import { ArtworkPageBackground } from '../components/player/ArtworkPageBackground';
 import { SleepTimerSheet } from '../components/player/SleepTimerSheet';
 import { LyricsPreview } from '../components/player/LyricsPreview';
 import { openArtist } from '../navigation/navigationRef';
@@ -250,7 +250,7 @@ export default function NowPlayingScreen() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* The song's own cover, blurred, behind everything. The sampled colour
           is only the fallback for when there is no cover at all. */}
-      <ArtworkBackdrop uri={shownTrack?.albumImageUrl} fallbackColor={artworkTint} scrim="player" />
+      <ArtworkPageBackground uri={shownTrack?.albumImageUrl} scrim="player" />
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -259,9 +259,7 @@ export default function NowPlayingScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {!!connectionBar && <View style={styles.connectionBar} pointerEvents="none" accessibilityLiveRegion="polite">
-          <Text style={styles.connectionBarText}>{connectionBar}</Text>
-        </View>}
+        {/* The offline bar is drawn once, app-wide, by AppConnectionBar. */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}

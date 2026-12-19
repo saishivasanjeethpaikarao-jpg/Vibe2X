@@ -20,8 +20,9 @@ const { AVATAR_FILE_NAME, avatarTargetUri, persistAvatar, removeAvatarFile } = a
 describe('a profile photo the user picked', () => {
   it('is kept in the app own storage, not the picker cache', async () => {
     copied.length = 0;
+    existing = true;
     const saved = await persistAvatar('file:///cache/ImagePicker/picked.jpg', 'file:///app/documents/');
-    expect(saved).toBe(`file:///app/documents/${AVATAR_FILE_NAME}`);
+    expect(saved).toEqual({ ok: true, uri: `file:///app/documents/${AVATAR_FILE_NAME}`, copied: true });
     expect(copied).toEqual([
       { from: 'file:///cache/ImagePicker/picked.jpg', to: 'file:///app/documents/profile-avatar.jpg' },
     ]);
@@ -38,7 +39,20 @@ describe('a profile photo the user picked', () => {
 
   it('falls back to the picked address where there is no documents directory', async () => {
     expect(avatarTargetUri(null)).toBeNull();
-    expect(await persistAvatar('blob:http://127.0.0.1/abc', null)).toBe('blob:http://127.0.0.1/abc');
+    expect(await persistAvatar('blob:http://127.0.0.1/abc', null)).toEqual({
+      ok: true, uri: 'blob:http://127.0.0.1/abc', copied: false,
+    });
+  });
+
+  it('says which step failed instead of swallowing it', async () => {
+    const fs = await import('expo-file-system/legacy');
+    (fs.copyAsync as unknown as { mockRejectedValueOnce: (e: Error) => void }).mockRejectedValueOnce(new Error('Permission denied'));
+    const failed = await persistAvatar('content://media/picker/1', 'file:///app/documents/');
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) {
+      expect(failed.step).toBe('copy');
+      expect(failed.detail).toContain('Permission denied');
+    }
   });
 
   it('removes the stored picture and says nothing when there is none', async () => {

@@ -12,7 +12,7 @@ import * as Network from 'expo-network';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { AppError, appErrorWithMessage, messageFor, toAppError } from '../core/errors';
 import { RepeatMode, Track } from '../core/types';
-import { flushWrites, readJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
+import { flushWrites, readJson, writeJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
 import { playbackEngine, IDLE_STATUS, PlaybackStatus } from '../playback/PlaybackEngine';
 import { Queue, QueueEntry, QueueSnapshot, EMPTY_QUEUE } from '../playback/queue';
 import { preloader } from '../playback/preload';
@@ -281,7 +281,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [transitionFeedback]);
 
   const persistQueue = useCallback(() => {
-    writeJsonDebounced(STORAGE_KEYS.queue, queueRef.current.snapshot(), 600);
+    // Written through immediately: a phone that kills the app from recents can
+    // drop a debounced write, and then the next launch has nothing to restore.
+    void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
   }, []);
 
   const scheduleNext = useCallback(() => {

@@ -25,6 +25,8 @@ import { useNavigation } from '@react-navigation/native';
 import { COLORS, SIZES, FONTS, THEME } from '../constants/theme';
 import { Gender } from '../services/LibraryService';
 import { useLibrary } from '../hooks/useLibrary';
+import { usePlayer } from '../hooks/usePlayer';
+import { ArtworkPageBackground } from '../components/player/ArtworkPageBackground';
 import { LibraryService } from '../services/LibraryService';
 import { getRecommendationQA, recommendationQAEnabled, subscribeRecommendationQA } from '../playback/recommendationQA';
 import { checkForUpdate, currentBuild } from '../features/appUpdate/updateService';
@@ -53,12 +55,19 @@ const ACCENT_LABELS: { id: keyof typeof VIBE_ACCENTS; name: string }[] = [
   { id: 'crimson', name: 'Crimson' },
 ];
 
+/** A short, human-readable reason from whatever was thrown. */
+function describe(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.length > 80 ? `${text.slice(0, 77)}…` : text;
+}
+
 export default function SettingsScreen() {
   const theme = useTheme();
   const { show } = useSnackbar();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { profile, saveProfile, history, playlists, liked, settings, updateSettings } = useLibrary();
+  const { currentTrack } = usePlayer();
 
   const [name, setName] = useState(profile.name);
   const [updateUrl, setUpdateUrl] = useState(settings.updateManifestUrl);
@@ -114,21 +123,36 @@ export default function SettingsScreen() {
    * manifest deliberately does not declare.
    */
   const chooseAvatar = useCallback(async () => {
+    const open = (allowEditing: boolean) => ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: allowEditing,
+      aspect: [1, 1] as [number, number],
+      quality: 0.8,
+    });
+
+    let picked: string | null = null;
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-      const picked = result.canceled ? null : result.assets?.[0]?.uri;
-      if (!picked) return;
-      const saved = await persistAvatar(picked);
-      saveProfile({ avatarUri: saved });
-      show('Profile photo saved');
-    } catch {
-      show('Could not use that picture');
+      // Cropping is a separate Android intent that some builds refuse; the
+      // picker itself is the part that matters, so retry without it.
+      const result = await open(true).catch(() => open(false));
+      picked = result.canceled ? null : result.assets?.[0]?.uri ?? null;
+    } catch (error) {
+      show(`Could not open the photo picker. ${describe(error)}`);
+      return;
     }
+    if (!picked) return;
+
+    const saved = await persistAvatar(picked);
+    if (!saved.ok) {
+      // Keep it for this session so the photo still shows, and say what failed.
+      saveProfile({ avatarUri: picked });
+      show(saved.step === 'copy'
+        ? `Could not save the photo to the app. ${describe(saved.detail)}`
+        : `The saved photo could not be read back. ${describe(saved.detail)}`);
+      return;
+    }
+    saveProfile({ avatarUri: saved.uri });
+    show('Profile photo saved');
   }, [saveProfile, show]);
 
   const clearAvatar = useCallback(async () => {

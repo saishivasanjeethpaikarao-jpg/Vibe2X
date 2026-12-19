@@ -13,6 +13,7 @@ import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
 import { ThemeProvider } from './src/theme/ThemeProvider';
 import { UpdateGate } from './src/components/update/UpdateGate';
+import { AppConnectionBar } from './src/components/common/AppConnectionBar';
 import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';
 
@@ -40,6 +41,7 @@ function AppShell() {
   return (
     <View style={styles.webWrapper}>
       <View style={styles.appContainer}>
+        <AppConnectionBar />
         <RootNavigator />
         <StatusBar style="light" />
         <LaunchExperience appReady={isLoaded && isPlayerReady} />
