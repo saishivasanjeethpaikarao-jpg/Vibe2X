@@ -40,6 +40,12 @@ describe('update manifest', () => {
     expect(evaluateUpdate({ version: '0.3.0' }, current)).toMatchObject({ status: 'invalid' });
   });
 
+  it('never offers a build on a build number this build cannot report', () => {
+    const unknown = { version: '0.1.0' };
+    expect(evaluateUpdate(manifest({ version: '0.1.0', buildNumber: 99 }), unknown).status).toBe('current');
+    expect(evaluateUpdate(manifest({ version: '0.2.0', buildNumber: 99 }), unknown).status).toBe('available');
+  });
+
   it('only treats https as a usable download link', () => {
     expect(isHttpsUrl('https://example.test/a.apk')).toBe(true);
     expect(isHttpsUrl('http://example.test/a.apk')).toBe(false);

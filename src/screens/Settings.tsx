@@ -90,10 +90,15 @@ export default function SettingsScreen() {
     const result = await checkForUpdate(updateUrl);
     // Builds share a version name and only move by build number, so the build
     // number is what "newer" and the message both mean.
+    // Never print a question mark where a build number belongs: a build that
+    // cannot report its number is named by version instead.
+    const mine = typeof build.buildNumber === 'number' ? `build ${build.buildNumber}` : `version ${build.version}`;
+    const offered = result.status === 'available' || result.status === 'current' ? result.manifest : null;
+    const theirs = offered && typeof offered.buildNumber === 'number' ? `build ${offered.buildNumber}` : offered ? `version ${offered.version}` : 'a newer build';
     setUpdateStatus(
       result.status === 'available'
-        ? `Build ${result.manifest.buildNumber ?? '?'} is available. You are on build ${build.buildNumber ?? '?'}.`
-        : result.status === 'current' ? `You are on the newest build (build ${build.buildNumber ?? '?'}).`
+        ? `${theirs.charAt(0).toUpperCase()}${theirs.slice(1)} is available. You are on ${mine}.`
+        : result.status === 'current' ? `You are on the newest build (${mine}).`
           : result.status === 'disabled' ? 'No update address is set for this build.'
             : result.reason,
     );

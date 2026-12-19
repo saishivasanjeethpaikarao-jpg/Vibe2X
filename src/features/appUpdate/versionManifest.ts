@@ -116,7 +116,10 @@ export function evaluateUpdate(
   const versionDelta = compareVersions(manifest.version, current.version);
   if (versionDelta > 0) return { status: 'available', manifest };
   if (versionDelta < 0) return { status: 'current', manifest };
-  const currentBuild = current.buildNumber ?? 0;
-  if ((manifest.buildNumber ?? 0) > currentBuild) return { status: 'available', manifest };
+  // Build numbers decide only when this build's own number is known. Reading
+  // it as 0 when it is missing is what made an installed build look older than
+  // the manifest and kept offering the same update forever.
+  const known = typeof current.buildNumber === 'number' && Number.isFinite(current.buildNumber);
+  if (known && (manifest.buildNumber ?? 0) > current.buildNumber!) return { status: 'available', manifest };
   return { status: 'current', manifest };
 }

@@ -21,11 +21,23 @@ export const FIRST_CHECK_DELAY_MS = 3000;
 
 export function currentBuild(): { version: string; buildNumber?: number } {
   const config = Constants.expoConfig;
-  const nativeBuild = Constants.platform?.android?.versionCode ?? Constants.platform?.ios?.buildNumber;
-  return {
-    version: config?.version ?? '0.0.0',
-    buildNumber: typeof nativeBuild === 'number' ? nativeBuild : undefined,
-  };
+  // The build number is the only thing that separates one sideloaded build from
+  // the next, so it is read from every place it can live rather than one. When
+  // none of them has it the answer is "unknown", never 0: an unknown build must
+  // not look older than the manifest.
+  const candidates: unknown[] = [
+    Constants.platform?.android?.versionCode,
+    Constants.platform?.ios?.buildNumber,
+    (config as { android?: { versionCode?: number } } | null)?.android?.versionCode,
+    (config as { ios?: { buildNumber?: string } } | null)?.ios?.buildNumber,
+    (Constants as unknown as { nativeBuildVersion?: string }).nativeBuildVersion,
+  ];
+  let buildNumber: number | undefined;
+  for (const value of candidates) {
+    const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
+    if (Number.isFinite(parsed)) { buildNumber = parsed; break; }
+  }
+  return { version: config?.version ?? '0.0.0', buildNumber };
 }
 
 /** Checks the manifest. Never throws; every failure is reported. */
@@ -95,7 +107,10 @@ const APK_NAME = 'vibe2x-update.apk';
  * return value says only whether the installer was opened, never that anything
  * was installed.
  */
-export async function downloadAndInstall(manifest: UpdateManifest): Promise<boolean> {
+export async function downloadAndInstall(
+  manifest: UpdateManifest,
+  onProgress?: (ratio: number | null) => void,
+): Promise<boolean> {
   if (!isHttpsUrl(manifest.downloadUrl)) return false;
   if (Platform.OS !== 'android') {
     try {
@@ -109,8 +124,15 @@ export async function downloadAndInstall(manifest: UpdateManifest): Promise<bool
     const target = `${FileSystem.cacheDirectory ?? ''}${APK_NAME}`;
     const existing = await FileSystem.getInfoAsync(target);
     if (existing.exists) await FileSystem.deleteAsync(target, { idempotent: true });
-    const downloaded = await FileSystem.downloadAsync(manifest.downloadUrl, target);
-    if (downloaded.status !== 200) return false;
+    // A resumable download is the only one that reports progress, and the sheet
+    // has to be able to say something other than "working on it".
+    const resumable = FileSystem.createDownloadResumable(manifest.downloadUrl, target, {}, (event) => {
+      const total = event.totalBytesExpectedToWrite;
+      onProgress?.(total > 0 ? Math.min(1, event.totalBytesWritten / total) : null);
+    });
+    const downloaded = await resumable.downloadAsync();
+    if (!downloaded || downloaded.status !== 200) return false;
+    onProgress?.(1);
     const contentUri = await FileSystem.getContentUriAsync(downloaded.uri);
     await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
       data: contentUri,

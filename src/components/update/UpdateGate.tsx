@@ -16,20 +16,34 @@ import {
   skipVersion,
 } from '../../features/appUpdate/updateService';
 import { UpdateManifest } from '../../features/appUpdate/versionManifest';
+import { UpdateActionId, UpdatePhase, phaseAfterCheck, updateView } from '../../features/appUpdate/updateState';
 
 /**
- * Checks for a newer build on launch and every few hours after that, and offers
- * it when it is newer than this build and has not been skipped.
+ * Checks for a newer build on launch and every few hours after that, and owns
+ * the whole life of the update sheet: checking, offering, downloading,
+ * handing off to the installer, and reporting that it finished.
  *
- * Every check runs off the render path, after the app is loaded, so it never
- * delays the first screen or playback.
+ * The sheet is only ever drawn from a phase, so it cannot offer an action that
+ * does not apply. Every check runs off the render path, after the app is
+ * loaded, so it never delays the first screen or playback.
  */
 export function UpdateGate() {
   const { settings, isLoaded } = useLibrary();
+  const [phase, setPhase] = useState<UpdatePhase>('not-checked');
   const [manifest, setManifest] = useState<UpdateManifest | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [reason, setReason] = useState<string | undefined>(undefined);
+  const [visible, setVisible] = useState(false);
   const url = settings.updateManifestUrl;
   const alive = useRef(true);
   const running = useRef(false);
+  const phaseRef = useRef<UpdatePhase>('not-checked');
+  const targetRef = useRef<UpdateManifest | null>(null);
+
+  const go = (next: UpdatePhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  };
 
   useEffect(() => {
     alive.current = true;
@@ -42,16 +56,66 @@ export function UpdateGate() {
     if (!force && !LibraryService.getSettings().updateChecksEnabled) return;
     if (!force && !shouldAutoCheck()) return;
     running.current = true;
+    if (force) { setVisible(true); go('checking'); }
     try {
       const result = await checkForUpdate(url);
       if (!alive.current) return;
       markChecked();
-      // A forced check always offers: the user asked for it, so a skip from an
-      // earlier session does not hide it.
-      if (result.status === 'available' && (force || isWorthOffering(result.manifest))) setManifest(result.manifest);
+      if (result.status === 'available') {
+        // A forced check always offers: the user asked, so a skip from an
+        // earlier session does not hide it.
+        if (!force && !isWorthOffering(result.manifest)) {
+          if (visible) go('up-to-date');
+          return;
+        }
+        setManifest(result.manifest);
+        targetRef.current = result.manifest;
+        setReason(undefined);
+        setVisible(true);
+        go('update-available');
+        return;
+      }
+      if (result.status === 'invalid') setReason(result.reason);
+      if (force || visible) go(phaseAfterCheck(result));
     } finally {
       running.current = false;
     }
+  };
+
+  const startInstall = async () => {
+    const target = targetRef.current;
+    if (!target) return;
+    setReason(undefined);
+    setProgress(null);
+    go('downloading');
+    const opened = await downloadAndInstall(target, (ratio) => { if (alive.current) setProgress(ratio); });
+    if (!alive.current) return;
+    if (!opened) {
+      setReason('Could not download the build. Check the connection and try again.');
+      go('failed');
+      return;
+    }
+    go('installing');
+  };
+
+  /** Returning from the installer is the only moment the answer is knowable. */
+  const settleAfterInstaller = () => {
+    const target = targetRef.current;
+    if (phaseRef.current !== 'installing' || !target) return;
+    const build = currentBuild();
+    const installed = typeof target.buildNumber === 'number' && typeof build.buildNumber === 'number'
+      ? build.buildNumber >= target.buildNumber
+      : false;
+    if (installed) {
+      go('done');
+      setManifest(null);
+      targetRef.current = null;
+      return;
+    }
+    // The installer was dismissed or the install failed: say so, and offer the
+    // installer again rather than pretending the update is done.
+    setReason('The install did not finish. Open the installer and confirm it.');
+    go('ready-to-install');
   };
 
   useEffect(() => {
@@ -59,20 +123,61 @@ export function UpdateGate() {
     // Off the first screen's path: the app is already usable when this fires.
     const first = setTimeout(() => { void run(); }, FIRST_CHECK_DELAY_MS);
     const cadence = setInterval(() => { void run(); }, CHECK_INTERVAL_MS);
-    const resume = AppState.addEventListener('change', (state) => { if (state === 'active') void run(); });
+    const resume = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        settleAfterInstaller();
+        void run();
+      }
+    });
     const manual = subscribeUpdateRequest(() => { void run(true); });
     return () => { clearTimeout(first); clearInterval(cadence); resume.remove(); manual(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, url, settings.updateChecksEnabled]);
 
-  if (!manifest) return null;
+  const view = updateView({
+    phase,
+    version: manifest?.version ?? targetRef.current?.version ?? '',
+    currentVersion: currentBuild().version,
+    currentBuild: currentBuild().buildNumber,
+    targetBuild: manifest?.buildNumber ?? targetRef.current?.buildNumber,
+    progress,
+    reason,
+  });
+
+  const onAction = (action: UpdateActionId) => {
+    switch (action) {
+      case 'check':
+        void run(true);
+        return;
+      case 'install':
+        if (phase === 'ready-to-install') settleAfterInstaller();
+        else void startInstall();
+        return;
+      case 'retry':
+        void startInstall();
+        return;
+      case 'skip':
+        if (manifest) skipVersion(manifest.buildNumber, manifest.version);
+        setVisible(false);
+        go('up-to-date');
+        return;
+      case 'dismiss':
+        setVisible(false);
+        return;
+      case 'close':
+        setVisible(false);
+        if (phase !== 'done') go('not-checked');
+        return;
+    }
+  };
+
+  if (!visible) return null;
   return (
     <UpdatePrompt
+      view={view}
       manifest={manifest}
-      currentVersion={currentBuild().version}
-      onDownload={() => downloadAndInstall(manifest)}
-      onSkip={() => { skipVersion(manifest.buildNumber, manifest.version); setManifest(null); }}
-      onDismiss={() => setManifest(null)}
+      onAction={onAction}
+      onDismiss={() => { setVisible(false); }}
     />
   );
 }
