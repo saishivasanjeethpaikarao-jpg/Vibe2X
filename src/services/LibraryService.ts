@@ -40,6 +40,12 @@ export type AppSettings = {
   musicPreferences: MusicPreferences;
   /** Optional remote ranking; deterministic Smart Continue works without it. */
   aiRecommendationsEnabled: boolean;
+  /** Named accent from the settings grid. */
+  accentName: 'acid' | 'violet' | 'amber' | 'crimson';
+  /** Pure-black ground for OLED panels. */
+  amoledBlack: boolean;
+  /** Take the accent from the current cover instead of the grid. */
+  dynamicColour: boolean;
   wifiOnlyDownloads: boolean;
   offlineMode: boolean;
   /** Where the app looks for a newer build. Empty means updates are off. */
@@ -55,6 +61,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoplayRelated: true,
   musicPreferences: DEFAULT_MUSIC_PREFERENCES,
   aiRecommendationsEnabled: true,
+  accentName: 'acid',
+  amoledBlack: false,
+  dynamicColour: false,
   wifiOnlyDownloads: true,
   offlineMode: false,
   updateManifestUrl: '',
@@ -142,6 +151,11 @@ class LibraryServiceImpl {
       // recommendation service is on a free tier and every call is best
       // effort, so this cannot bill anyone or break a fill.
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
+      accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
+        ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
+        : 'acid',
+      amoledBlack: stored.amoledBlack === true,
+      dynamicColour: stored.dynamicColour === true,
     };
     this.searchHistory = normalizeSearchHistory(Array.isArray(searchHistoryRaw) ? searchHistoryRaw : []);
     this.importedTracks = Array.isArray(importedTracks) ? importedTracks : [];

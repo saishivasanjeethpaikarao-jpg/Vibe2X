@@ -1,6 +1,8 @@
 import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
 import { LastQueueFill } from '../components/settings/LastQueueFill';
+import { useTheme } from '../theme/ThemeProvider';
+import { VIBE_ACCENTS } from '../constants/vibeAccent';
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -38,7 +40,15 @@ const SWITCH_LOOK = {
   ...({ activeThumbColor: THEME.text.primary } as Record<string, unknown>),
 };
 
+const ACCENT_LABELS: { id: keyof typeof VIBE_ACCENTS; name: string }[] = [
+  { id: 'acid', name: 'Acid' },
+  { id: 'violet', name: 'Violet' },
+  { id: 'amber', name: 'Amber' },
+  { id: 'crimson', name: 'Crimson' },
+];
+
 export default function SettingsScreen() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { profile, saveProfile, history, playlists, liked, settings, updateSettings } = useLibrary();
@@ -89,7 +99,7 @@ export default function SettingsScreen() {
   }, [name, profile.name, saveProfile]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + SIZES.sm }]}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
@@ -166,6 +176,58 @@ export default function SettingsScreen() {
             <Stat value={liked.length} label="Liked" />
             <Stat value={playlists.length} label="Playlists" />
             <Stat value={history.length} label="Listens" />
+          </View>
+        </View>
+
+        {/* ---- Appearance ---- */}
+        <Text style={styles.sectionLabel}>APPEARANCE</Text>
+        <View style={styles.card}>
+          <View style={[styles.infoRow, styles.appearanceRow]}>
+            <Text style={styles.rowValue}>Accent colour</Text>
+            <View style={styles.accentGrid}>
+              {ACCENT_LABELS.map((accent) => {
+                const selected = (settings.accentName ?? 'acid') === accent.id;
+                return (
+                  <TouchableOpacity
+                    key={accent.id}
+                    style={styles.accentCell}
+                    onPress={() => updateSettings({ accentName: accent.id })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Accent ${accent.name}`}
+                    accessibilityState={{ selected }}
+                  >
+                    <View style={[styles.accentSwatch, { backgroundColor: VIBE_ACCENTS[accent.id] }, selected && styles.accentSwatchSelected]}>
+                      {selected && <View style={styles.accentTick} />}
+                    </View>
+                    <Text style={[styles.accentName, selected && styles.accentNameSelected]}>{accent.name}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.infoRow}>
+            <View style={styles.smartContinueText}>
+              <Text style={styles.rowValue}>AMOLED black</Text>
+              <Text style={styles.infoDescription}>Pure black ground, for OLED screens</Text>
+            </View>
+            <Switch
+              {...SWITCH_LOOK}
+              value={settings.amoledBlack === true}
+              onValueChange={(value) => updateSettings({ amoledBlack: value })}
+              accessibilityLabel="AMOLED black"
+            />
+          </View>
+          <View style={styles.infoRow}>
+            <View style={styles.smartContinueText}>
+              <Text style={styles.rowValue}>Dynamic colour</Text>
+              <Text style={styles.infoDescription}>Take the accent from the cover art</Text>
+            </View>
+            <Switch
+              {...SWITCH_LOOK}
+              value={settings.dynamicColour === true}
+              onValueChange={(value) => updateSettings({ dynamicColour: value })}
+              accessibilityLabel="Dynamic colour"
+            />
           </View>
         </View>
 
@@ -292,6 +354,17 @@ const NavigationRow: React.FC<{ label: string; onPress: () => void }> = ({ label
 const Divider = () => <View style={styles.divider} />;
 
 const styles = StyleSheet.create({
+  appearanceRow: { flexDirection: 'column', alignItems: 'stretch', gap: SIZES.sm, paddingVertical: SIZES.md },
+  accentGrid: { flexDirection: 'row', gap: SIZES.md, flexWrap: 'wrap' },
+  accentCell: { alignItems: 'center', gap: 6, width: 64 },
+  accentSwatch: {
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
+  },
+  accentSwatchSelected: { borderWidth: 2, borderColor: THEME.text.primary },
+  accentTick: { width: 10, height: 10, borderRadius: 5, backgroundColor: THEME.text.inverse },
+  accentName: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.text.secondary },
+  accentNameSelected: { color: COLORS.text.primary, fontFamily: FONTS.medium },
   updateHint: { marginTop: SIZES.sm, fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17, color: COLORS.text.secondary },
   updateCheck: { marginTop: SIZES.md, minHeight: 48, borderRadius: SIZES.radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder, alignItems: 'center', justifyContent: 'center' },
   updateCheckText: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },

@@ -11,6 +11,7 @@ import { getPlatformInfo, isNoteNativeAvailable } from './modules/note-native';
 import { LaunchExperience } from './src/components/liquid/LaunchExperience';
 import { VibeTypographyProvider } from './src/components/brand/VibeTypography';
 import { SnackbarProvider } from './src/components/common/SnackbarContext';
+import { ThemeProvider } from './src/theme/ThemeProvider';
 import { UpdateGate } from './src/components/update/UpdateGate';
 import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';
@@ -65,11 +66,13 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <LibraryProvider>
+          <ThemeProvider>
           <PlayerProvider>
             <SnackbarProvider>
               <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
             </SnackbarProvider>
           </PlayerProvider>
+          </ThemeProvider>
         </LibraryProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

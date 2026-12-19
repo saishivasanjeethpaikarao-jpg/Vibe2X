@@ -59,6 +59,7 @@ import { Track } from '../core/types';
 import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
 import { useArtworkTint } from '../hooks/useArtworkTint';
 import { LinearGradient } from 'expo-linear-gradient';
+import { accentFor, useTheme } from '../theme/ThemeProvider';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { hexToRgb } from '../theme/artworkTint';
@@ -199,7 +200,9 @@ export default function NowPlayingScreen() {
       .filter((uri): uri is string => !!uri && /^https?:/i.test(uri));
     for (const uri of uris) void Image.prefetch(uri).catch(() => undefined);
   }, [currentTrack?.id, upcomingArtwork]);
+  const theme = useTheme();
   const artworkTint = useArtworkTint(shownTrack?.albumImageUrl);
+  const accent = accentFor(theme, artworkTint);
   const [tintColor, setTintColor] = useState<string | null>(artworkTint);
   const tintOpacity = useSharedValue(0);
   const tintStyle = useAnimatedStyle(() => ({ opacity: tintOpacity.value }));
@@ -225,7 +228,7 @@ export default function NowPlayingScreen() {
   const artworkSize = Math.max(120, Math.min(width - SIZES.lg * 2, 350, (usable - 320) / Math.max(1, fontScale)));
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/*
         The whole screen takes its colour from the cover: a soft vertical wash
         from the sampled tint down into the ground, so white text keeps its
@@ -390,7 +393,7 @@ export default function NowPlayingScreen() {
             accessibilityLabel={transitionState === 'failed' ? 'Retry song' : transitioning ? 'Preparing song' : isPlaying ? 'Pause' : 'Play'}
             accessibilityState={{ disabled: transitioning, busy }}
             disabled={transitioning}
-            contentStyle={styles.playButton}
+            contentStyle={[styles.playButton, { backgroundColor: accent }]}
             pressedScale={0.96}
           >
             {busy ? (

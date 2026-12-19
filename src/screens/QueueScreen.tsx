@@ -22,11 +22,13 @@ import { useSnackbar } from '../components/common/SnackbarContext';
 import { offlineMediaService } from '../offline/runtime';
 import { formatDateLong } from '../core/dateFormat';
 import { buildSuggestions } from '../features/insights/suggestions';
+import { useTheme } from '../theme/ThemeProvider';
 import { upcomingDropTarget, QueueDragItem } from './queueDrag';
 
 type QueueItem = QueueDragItem;
 
 export default function QueueScreen() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { createPlaylist, settings, liked, playlists, history } = useLibrary();
@@ -227,7 +229,7 @@ export default function QueueScreen() {
   ) : null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <TouchableOpacity
         style={StyleSheet.absoluteFill}
         activeOpacity={1}
@@ -314,7 +316,7 @@ export default function QueueScreen() {
               </View>
               <View style={styles.heroControls}>
                 <TouchableOpacity
-                  style={styles.heroButton}
+                  style={[styles.heroButton, { backgroundColor: theme.accent }]}
                   onPress={togglePlayPause}
                   accessibilityRole="button"
                   accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
