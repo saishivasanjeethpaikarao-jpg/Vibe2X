@@ -33,6 +33,7 @@ import { usePlayer } from '../hooks/usePlayer';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { useNetworkOffline } from '../hooks/useNetworkOffline';
 import { offlineHomeState } from '../features/home/offlineHome';
+import { LanguageNotice, languageNoticeText } from '../features/home/languageNotice';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { greetingForHour } from '../core/greeting';
@@ -241,20 +242,24 @@ export default function HomeScreen() {
     };
   }, []);
 
+  const [languageNotice, setLanguageNotice] = useState<LanguageNotice | null>(null);
+  // A working tap behaves exactly as before. Only the failure and empty paths
+  // say something, and they stay on screen with a retry instead of flashing by.
   const playLanguage = useCallback(
-    async (language: string) => {
+    async (language: string, attempts = 1) => {
       try {
         const results = await MusicService.search(`${language} songs`, { limit: 25 });
         if (!results.tracks.length) {
-          showSnackbar(`No ${language} tracks found`);
+          setLanguageNotice({ language, kind: 'empty', attempts });
           return;
         }
+        setLanguageNotice(null);
         playTrack(results.tracks[0], { tracks: results.tracks, label: language });
       } catch {
-        showSnackbar('Could not load music. Try again.');
+        setLanguageNotice({ language, kind: 'failed', attempts });
       }
     },
-    [playTrack, showSnackbar]
+    [playTrack]
   );
 
   const listTracks = useMemo(
@@ -515,6 +520,28 @@ export default function HomeScreen() {
                   onPress={() => void playLanguage(tile.name)} />
               ))}
             </ScrollView>
+            {languageNotice && (
+              <View style={styles.languageNotice} accessibilityLiveRegion="polite">
+                <Text style={[styles.languageNoticeText, body()]}>{languageNoticeText(languageNotice)}</Text>
+                <View style={styles.languageNoticeActions}>
+                  <PressableScale
+                    onPress={() => void playLanguage(languageNotice.language, languageNotice.attempts + 1)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Retry ${languageNotice.language}`}
+                    contentStyle={styles.languageRetry}
+                  >
+                    <Text style={[styles.languageRetryText, body()]}>Try again</Text>
+                  </PressableScale>
+                  <TouchableOpacity
+                    onPress={() => setLanguageNotice(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss language message"
+                  >
+                    <Text style={[styles.languageDismissText, body()]}>Dismiss</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
           </>
         )}
 
@@ -765,6 +792,12 @@ const styles = StyleSheet.create({
   offlineNoticeTitle: { ...TYPE.section, color: THEME.text.primary },
   offlineNoticeBody: { ...TYPE.caption, color: THEME.text.secondary },
   offlineEmpty: { ...TYPE.body, color: THEME.text.secondary, marginTop: SIZES.md },
+  languageNotice: { marginTop: SIZES.sm, borderRadius: 14, padding: SIZES.md, gap: SIZES.sm, backgroundColor: THEME.surface.raised },
+  languageNoticeText: { ...TYPE.caption, color: THEME.text.primary },
+  languageNoticeActions: { flexDirection: 'row', alignItems: 'center', gap: SIZES.md },
+  languageRetry: { minHeight: 44, paddingHorizontal: SIZES.md, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.text.primary },
+  languageRetryText: { ...TYPE.caption, color: THEME.text.inverse },
+  languageDismissText: { ...TYPE.caption, color: THEME.text.secondary },
   startCard: { backgroundColor: THEME.background.elevated, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass, padding: SIZES.lg, gap: SIZES.sm },
   startTitle: { ...TYPE.title, color: THEME.text.primary }, startCaption: { ...TYPE.body, color: THEME.text.secondary },
   startAction: { minHeight: 48, alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: SIZES.md, marginTop: SIZES.sm, alignItems: 'center', flexDirection: 'row', gap: SIZES.sm, backgroundColor: THEME.text.primary },
