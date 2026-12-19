@@ -315,7 +315,11 @@ export default function LibraryScreen() {
                 ) : playlist.coverImageUrl && playlist.coverImageUrl !== 'liked_songs_gradient' ? (
                   <Image source={{ uri: playlist.coverImageUrl }} style={styles.playlistImage} />
                 ) : (
-                  <View style={[styles.playlistImage, styles.likedSongsGradient]} />
+                  // A playlist with no cover shows its initial, the same way the
+                  // playlist page does: a blank square reads as a broken image.
+                  <View style={[styles.playlistImage, styles.likedSongsGradient, styles.playlistInitialWrap]}>
+                    <Text style={styles.playlistInitial}>{playlist.name.trim().charAt(0).toUpperCase()}</Text>
+                  </View>
                 )}
                 <View style={styles.playlistInfo}>
                   <Text style={styles.playlistTitle} numberOfLines={1}>{playlist.name}</Text>
@@ -498,6 +502,8 @@ const styles = StyleSheet.create({
     marginLeft: SIZES.md,
     justifyContent: 'center',
   },
+  playlistInitialWrap: { alignItems: 'center', justifyContent: 'center' },
+  playlistInitial: { fontFamily: FONTS.bold, fontSize: 26, color: COLORS.text.secondary },
   playlistTitle: {
     fontFamily: FONTS.medium,
     fontSize: 16,
