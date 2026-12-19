@@ -117,8 +117,9 @@ jobs:
             --out "$asset" "$aligned"
           "$apksigner" verify --verbose --print-certs "$asset"
           "$aapt" dump badging "$asset" > "$RUNNER_TEMP/vibe2x-badging.txt"
-          grep -F "package: name='io.github.saishivasanjeethpaikarao.vibe2x'" "$RUNNER_TEMP/vibe2x-badging.txt"
-          grep -F "launchable-activity: name='io.github.saishivasanjeethpaikarao.vibe2x.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
+          package_id="$(node -p "require('./app.json').expo.android.package")"
+          grep -F "package: name='$package_id'" "$RUNNER_TEMP/vibe2x-badging.txt"
+          grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/vibe2x-badging.txt"; then
             echo 'Standalone APK is unexpectedly debuggable' >&2

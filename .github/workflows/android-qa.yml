@@ -137,8 +137,9 @@ jobs:
 
           "$apksigner" verify --verbose --print-certs "$output_apk"
           "$aapt" dump badging "$output_apk" > /tmp/vibe2x-badging.txt
-          grep -F "package: name='io.github.saishivasanjeethpaikarao.vibe2x'" /tmp/vibe2x-badging.txt
-          grep -F "launchable-activity: name='io.github.saishivasanjeethpaikarao.vibe2x.MainActivity'" /tmp/vibe2x-badging.txt
+          package_id="$(node -p "require('./app.json').expo.android.package")"
+          grep -F "package: name='$package_id'" /tmp/vibe2x-badging.txt
+          grep -F "launchable-activity: name='$package_id.MainActivity'" /tmp/vibe2x-badging.txt
           version="$(node -p "require('./app.json').expo.version")"
           version_code="$(node -p "require('./app.json').expo.android.versionCode")"
           grep -F "versionCode='$version_code' versionName='$version'" /tmp/vibe2x-badging.txt
