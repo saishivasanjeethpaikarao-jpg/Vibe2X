@@ -21,6 +21,7 @@ import { MusicService } from '../services/MusicService';
 import { getSuppressedTrackIds, getRecentTrackIds } from '../core/lie';
 import { logicalSongKey } from '../core/logicalSong';
 import { AutoContinueManager, RecommendationSignals } from '../playback/AutoContinueManager';
+import { withLocalContinuation } from '../playback/smartContinue';
 import { RemoteAIReranker } from '../playback/RecommendationReranker';
 import {
   feedbackFor,
@@ -268,6 +269,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       suppressedIds: new Set([...suppressedIds, ...sessionSkippedIds.current]),
       preferences: LibraryService.getSettings().musicPreferences,
       useAIReranking: LibraryService.getSettings().aiRecommendationsEnabled,
+      now: Date.now(),
     };
   }, []);
 
@@ -279,21 +281,36 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (autoFill.current) return autoFill.current;
     const session = autoSession.current;
     setIsPreparingAuto(true);
+    const requested = refresh ? 4 : Math.max(1, 4 - queueRef.current.autoUpcoming.length);
     const work = (async () => {
       try {
         const [recentIds, suppressedIds] = await Promise.all([getRecentTrackIds(12), getSuppressedTrackIds()]);
         if (session !== autoSession.current) return;
         const replaceableIds = new Set(refresh ? queueRef.current.autoUpcoming.map((track) => track.id) : []);
         const retained = queueRef.current.items.filter((track) => !replaceableIds.has(track.id));
-        const candidates = await autoManager.current.refill(
+        const discovered = await autoManager.current.refill(
           new Set(retained.map((track) => track.id)),
           { ...signals(recentIds, suppressedIds), excludedSongKeys: new Set(retained.map(logicalSongKey)), excludedTracks: retained },
-          refresh ? 4 : 4 - queueRef.current.autoUpcoming.length
+          requested
         );
         if (session !== autoSession.current || !LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || stopAtEndRef.current) return;
         if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
+        // Discovery is a preference, not a requirement: top it up from what he
+        // has listened to and liked so the queue never runs dry while there is
+        // anything local to continue with.
+        const current = queueRef.current.current;
+        const candidates = current
+          ? withLocalContinuation({
+            picks: discovered,
+            requested,
+            current,
+            listens: LibraryService.getHistory(),
+            liked: LibraryService.getLiked(),
+            excludedIds: new Set(queueRef.current.items.map((track) => track.id)),
+          })
+          : discovered;
         if (refresh && candidates.length) {
-          queueRef.current.replaceAutoUpcoming(candidates);
+          queueRef.current.replaceAutoUpcoming(candidates.slice(0, 4));
           bumpQueue();
           persistQueue();
           scheduleNext();
@@ -910,11 +927,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       // Nothing after this track: restart it, which is visible, and refill the
       // queue in the background so the next press has somewhere to go.
       void playbackEngine.seekTo(0);
-      if (!queueRef.current.hasNext) void fillAuto();
+      if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < 2) void fillAuto();
       return;
     }
     if (session !== autoSession.current || intent !== nextIntent.current) return;
-    if (!queueRef.current.hasNext) void fillAuto();
+    if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < 2) void fillAuto();
     // Consecutive presses in one JS turn coalesce into the latest selection.
     Promise.resolve().then(() => {
       if (intent === nextIntent.current) void loadCurrent({ autoPlay: true, intentAt });

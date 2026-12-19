@@ -62,3 +62,27 @@ export function chooseSmartContinue(
     .slice(0, limit)
     .map(({ track }) => ({ ...track, isAutoSuggested: true }));
 }
+
+/**
+ * Top provider discovery up with the local continuation.
+ *
+ * Discovery can come back with nothing: no network, no related endpoint, or
+ * every candidate filtered out. The queue still has to keep going from what he
+ * has listened to and liked, so a thin result is topped up from history before
+ * Smart Continue gives up and says the queue is empty.
+ */
+export function withLocalContinuation(input: {
+  picks: Track[];
+  requested: number;
+  current: Track;
+  listens: Listen[];
+  liked: Track[];
+  excludedIds: ReadonlySet<string>;
+}): Track[] {
+  const { picks, requested, current, listens, liked, excludedIds } = input;
+  if (picks.length >= requested) return picks;
+  const seen = new Set(picks.map((track) => track.id));
+  const exclude = new Set([...excludedIds, ...seen]);
+  const local = chooseSmartContinue(current, listens, liked, exclude, requested - picks.length + 2);
+  return [...picks, ...local.filter((track) => !seen.has(track.id))];
+}

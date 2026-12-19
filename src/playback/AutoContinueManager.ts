@@ -14,6 +14,8 @@ export type RecommendationSignals = {
   excludedTracks?: readonly Track[];
   preferences?: MusicPreferences;
   useAIReranking?: boolean;
+  /** Wall clock used for the time-of-day signal. Injected so it can be tested. */
+  now?: number;
 };
 
 export type CandidateSource = {
@@ -37,6 +39,16 @@ export type RankContext = {
 const BUFFER_SIZE = 4;
 const IMMEDIATE_SIZE = 2;
 const POOL_SIZE = 50;
+
+/** The four parts of a day that pull different music. */
+export type DayPart = 'morning' | 'afternoon' | 'evening' | 'late night';
+
+export function dayPartOf(hour: number): DayPart {
+  if (hour >= 5 && hour < 11) return 'morning';
+  if (hour >= 11 && hour < 17) return 'afternoon';
+  if (hour >= 17 && hour < 22) return 'evening';
+  return 'late night';
+}
 
 function normalized(value?: string): string {
   return (value ?? '').normalize('NFKC').toLocaleLowerCase()
@@ -66,9 +78,20 @@ export function rankContinuationDetailed(
   const recentTracks = signals.history.filter((entry) => entry.playedAt >= Date.now() - 12 * 60 * 60 * 1000).map((entry) => entry.track);
   const recentSongKeys = new Set(recentTracks.map(logicalSongKey));
   const historyArtists = new Map<string, number>();
+  // Which parts of the day he actually plays a song, or failing that an artist.
+  const songDayParts = new Map<string, string>();
+  const artistDayParts = new Map<string, string>();
+  const nowDayPart = dayPartOf(new Date(signals.now ?? Date.now()).getHours());
+  const addPart = (map: Map<string, string>, key: string, part: string) => {
+    const existing = map.get(key);
+    map.set(key, existing ? (existing.includes(part) ? existing : `${existing},${part}`) : part);
+  };
   for (const entry of signals.history) {
     const artist = normalized(entry.track.artist.name);
     historyArtists.set(artist, (historyArtists.get(artist) ?? 0) + 1);
+    const part = dayPartOf(new Date(entry.playedAt).getHours());
+    addPart(songDayParts, logicalSongKey(entry.track), part);
+    addPart(artistDayParts, artist, part);
   }
   const sessionArtists = new Set((context.session ?? []).slice(-5).map((track) => normalized(track.artist.name)));
   const manualArtists = new Set((context.manualChoices ?? []).slice(-5).map((track) => normalized(track.artist.name)));
@@ -94,6 +117,7 @@ export function rankContinuationDetailed(
   });
 
   const scored = [...bySong.values()].map(({ track, origins, index }) => {
+    const key = logicalSongKey(track);
     const artist = normalized(track.artist.name);
     const album = normalized(track.album);
     const reasons: string[] = [];
@@ -129,6 +153,12 @@ export function rankContinuationDetailed(
       score += 0.5; reasons.push('recent search affinity');
     }
     if (historyArtists.has(artist)) { score += Math.min(0.5, historyArtists.get(artist)! * 0.1); reasons.push('historical artist affinity'); }
+    // Time of day: music he plays at this hour is the strongest contextual
+    // signal available without audio features. A song he only ever plays at a
+    // different part of the day is nudged down rather than excluded.
+    const dayParts = songDayParts.get(key) ?? artistDayParts.get(artist);
+    if (dayParts && dayParts.includes(nowDayPart)) { score += 4; reasons.push(`you play this in the ${nowDayPart}`); }
+    else if (dayParts) { score -= 1; reasons.push(`outside the ${nowDayPart} you usually play this`); }
     if (historyIds.has(track.id)) { score -= 4; reasons.push('previously played penalty'); }
     else { score += 1; reasons.push('new to listening history'); }
     const skips = context.skippedArtists?.get(artist) ?? 0;

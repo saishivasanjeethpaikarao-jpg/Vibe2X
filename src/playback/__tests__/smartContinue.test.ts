@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseSmartContinue, mayStartSmartContinue } from '../smartContinue';
+import { chooseSmartContinue, mayStartSmartContinue, withLocalContinuation } from '../smartContinue';
 import { Track } from '../../core/types';
 
 function mockTrack(id: string, opts?: Partial<Track>): Track {
@@ -132,5 +132,38 @@ describe('chooseSmartContinue', () => {
     // B has previous? 1 : 0 -> gets score 1, C has score 0
     expect(result[0].id).toBe('B');
     expect(result[1].id).toBe('C');
+  });
+});
+
+describe('withLocalContinuation', () => {
+  it('fills an empty discovery result from history and likes', () => {
+    const current = mockTrack('A');
+    const listens = [{ track: mockTrack('B'), playedAt: 100 }, { track: mockTrack('C'), playedAt: 90 }];
+    const result = withLocalContinuation({
+      picks: [], requested: 3, current, listens, liked: [mockTrack('D')], excludedIds: new Set(['A']),
+    });
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every((track) => track.isAutoSuggested)).toBe(true);
+    expect(result.map((track) => track.id)).not.toContain('A');
+  });
+
+  it('keeps discovery order and only tops it up', () => {
+    const current = mockTrack('A');
+    const discovered = mockTrack('X');
+    const result = withLocalContinuation({
+      picks: [discovered], requested: 2, current,
+      listens: [{ track: mockTrack('B'), playedAt: 100 }], liked: [], excludedIds: new Set(['A']),
+    });
+    expect(result[0].id).toBe('X');
+    expect(result.map((track) => track.id)).toContain('B');
+  });
+
+  it('leaves a full discovery result untouched', () => {
+    const picks = [mockTrack('X'), mockTrack('Y')];
+    const result = withLocalContinuation({
+      picks, requested: 2, current: mockTrack('A'),
+      listens: [{ track: mockTrack('B'), playedAt: 100 }], liked: [], excludedIds: new Set(['A']),
+    });
+    expect(result).toEqual(picks);
   });
 });

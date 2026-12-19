@@ -40,6 +40,7 @@ export default function QueueScreen() {
     isPlaying,
     togglePlayPause,
     next,
+    playTrack,
     upcomingEntries,
     queueContext,
     jumpTo,
@@ -195,11 +196,22 @@ export default function QueueScreen() {
       <Text style={styles.suggestBasis}>{suggestions.basis}</Text>
       {suggestions.suggestions.map((suggestion) => (
         <View key={suggestion.track.id} style={styles.suggestRow}>
-          <Image source={{ uri: suggestion.track.albumImageUrl }} style={styles.suggestArt} />
-          <View style={styles.suggestCopy}>
-            <Text style={styles.suggestTrack} numberOfLines={1}>{suggestion.track.title}</Text>
-            <Text style={styles.suggestReason} numberOfLines={1}>{suggestion.reason}</Text>
-          </View>
+          <TouchableOpacity
+            style={styles.suggestMain}
+            activeOpacity={0.7}
+            onPress={() => playTrack(suggestion.track, {
+              tracks: suggestions.suggestions.map((item) => item.track),
+              label: 'Keep it going',
+            })}
+            accessibilityRole="button"
+            accessibilityLabel={`Play ${suggestion.track.title} and the rest of Keep it going`}
+          >
+            <Image source={{ uri: suggestion.track.albumImageUrl }} style={styles.suggestArt} />
+            <View style={styles.suggestCopy}>
+              <Text style={styles.suggestTrack} numberOfLines={1}>{suggestion.track.title}</Text>
+              <Text style={styles.suggestReason} numberOfLines={1}>{suggestion.reason}</Text>
+            </View>
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.suggestAdd}
             onPress={() => { addToQueue(suggestion.track); show(`Added ${suggestion.track.title}`); }}
@@ -342,9 +354,11 @@ export default function QueueScreen() {
             <Music color={COLORS.text.muted} size={48} />
             <Text style={styles.emptyTitle}>{isPreparingAuto ? 'Finding what plays next' : 'Your queue is empty'}</Text>
             <Text style={styles.emptySubtitle}>
-              {settings.autoplayRelated
+              {isPreparingAuto
                 ? 'Smart Continue is finding music from your current track.'
-                : 'Search for songs to add to your queue.'}
+                : settings.autoplayRelated
+                  ? 'Play or like a few songs and Smart Continue fills the queue from there.'
+                  : 'Search for songs to add to your queue.'}
             </Text>
             <TouchableOpacity
               style={styles.emptyButton}
@@ -482,6 +496,7 @@ const styles = StyleSheet.create({
   suggestTitle: { fontFamily: FONTS.medium, fontSize: 13, letterSpacing: 1, color: COLORS.text.secondary },
   suggestBasis: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.text.muted, marginTop: 4, marginBottom: SIZES.sm },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, paddingVertical: 8 },
+  suggestMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, minWidth: 0 },
   suggestArt: { width: 40, height: 40, borderRadius: 8, backgroundColor: THEME.surface.raised },
   suggestCopy: { flex: 1, minWidth: 0 },
   suggestTrack: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.text.primary },
