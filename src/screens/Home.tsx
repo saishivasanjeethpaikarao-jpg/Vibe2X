@@ -31,6 +31,8 @@ import { FEATURED_QUERY, randomQueryFor } from '../data/catalog';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
+import { useNetworkOffline } from '../hooks/useNetworkOffline';
+import { offlineHomeState } from '../features/home/offlineHome';
 import { MusicService } from '../services/MusicService';
 import { useSnackbar } from '../components/common/SnackbarContext';
 import { greetingForHour } from '../core/greeting';
@@ -86,15 +88,23 @@ export default function HomeScreen() {
     next,
     addToQueue,
   } = usePlayer();
-  const { recentlyPlayed, playlists, profile, settings, history, liked } = useLibrary();
+  const { recentlyPlayed, playlists, profile, settings, history, liked, updateSettings } = useLibrary();
   // Offline mode is a deliberate choice, not a dropped connection: when it is
   // on, Home shows what will actually play, which is the downloads.
   const { completed: downloads } = useOfflineDownloads();
-  const offline = settings.offlineMode;
+  const { offline: networkOffline, refresh: refreshNetwork } = useNetworkOffline();
   const downloadedTracks = useMemo(
     () => downloads.map((record) => record.track).filter((track): track is Track => Boolean(track)),
     [downloads],
   );
+  // Offline mode is a deliberate choice; a dropped connection is not. Both mean
+  // only downloads will play, so both show the same view.
+  const offlineState = offlineHomeState({
+    offlineMode: settings.offlineMode,
+    networkOffline,
+    downloadedCount: downloadedTracks.length,
+  });
+  const offline = offlineState !== 'online';
   // Same listen log History reads, so there is one source of truth.
   const onRepeat = useMemo(() => onRepeatTracks(history), [history]);
   const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
@@ -302,9 +312,13 @@ export default function HomeScreen() {
         {offline ? (
           <>
             <View style={styles.offlineNotice}>
-              <Text style={[styles.offlineNoticeTitle, body()]}>Offline mode</Text>
+              <Text style={[styles.offlineNoticeTitle, body()]}>
+                {settings.offlineMode ? 'Offline mode' : 'Offline'}
+              </Text>
               <Text style={[styles.offlineNoticeBody, body()]}>
-                Showing what you have downloaded. Turn offline mode off to stream.
+                {settings.offlineMode
+                  ? 'Showing what you have downloaded. Turn offline mode off to stream.'
+                  : 'No connection right now, so this is what you have downloaded.'}
               </Text>
             </View>
             {downloadedTracks.length > 0 ? (
@@ -322,9 +336,28 @@ export default function HomeScreen() {
                 </View>
               </>
             ) : (
-              <Text style={[styles.offlineEmpty, body()]}>
-                Nothing downloaded yet. Songs you download while online show up here.
-              </Text>
+              <>
+                <Text style={[styles.offlineEmpty, body()]}>
+                  {settings.offlineMode
+                    ? 'Nothing is downloaded yet, so there is nothing to play offline.'
+                    : 'You are offline and nothing is downloaded yet.'}
+                </Text>
+                <Text style={[styles.offlineEmpty, body()]}>
+                  {settings.offlineMode
+                    ? 'Turn offline mode off to browse and download songs.'
+                    : 'Songs you download while online will play here.'}
+                </Text>
+                <PressableScale
+                  onPress={() => (settings.offlineMode ? updateSettings({ offlineMode: false }) : refreshNetwork())}
+                  accessibilityRole="button"
+                  accessibilityLabel={settings.offlineMode ? 'Turn off offline mode' : 'Check the connection again'}
+                  contentStyle={styles.startAction}
+                >
+                  <Text style={[styles.startActionText, body()]}>
+                    {settings.offlineMode ? 'Turn off offline mode' : 'Try again'}
+                  </Text>
+                </PressableScale>
+              </>
             )}
           </>
         ) : (
