@@ -26,6 +26,7 @@ jobs:
       version: ${{ steps.verify.outputs.version }}
       asset: ${{ steps.verify.outputs.asset }}
       signing: ${{ steps.verify.outputs.signing }}
+      version_code: ${{ steps.verify.outputs.version_code }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,7 +143,7 @@ jobs:
           unzip -p "$asset" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
           magic="$(od -An -tx1 -N8 "$RUNNER_TEMP/index.android.bundle" | tr -d ' \n')"
           test "$magic" = 'c61fbc03c103191f' || { echo 'Expected embedded Hermes bytecode' >&2; exit 1; }
-          printf 'version=%s\nasset=%s\nsigning=%s\n' "$version" "$asset" "$signing" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nasset=%s\nsigning=%s\nversion_code=%s\n' "$version" "$asset" "$signing" "$version_code" >> "$GITHUB_OUTPUT"
           {
             echo '### Standalone Android APK'
             echo '- APK signature verified, Hermes embedded, no Expo development launcher. Metro is not required.'
@@ -269,3 +270,87 @@ jobs:
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Vibe2X $APP_VERSION Android build $GITHUB_RUN_NUMBER" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.apk.outputs.version }}
+          VERSION_CODE: ${{ needs.apk.outputs.version_code }}
+          APK: ${{ needs.apk.outputs.asset }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import base64, json, os, re, urllib.error, urllib.request
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          version = os.environ['APP_VERSION']
+          code = int(os.environ['VERSION_CODE'])
+          apk = os.environ['APK']
+          tag = f"android-v{version}-{os.environ['GITHUB_RUN_NUMBER']}.{os.environ['GITHUB_RUN_ATTEMPT']}"
+          sha = os.environ['GITHUB_SHA']
+
+          # The notes are whatever the release notes already say under
+          # "What changed", so the manifest can never disagree with the release.
+          notes = []
+          with open('release-notes.md', encoding='utf-8') as handle:
+              body = handle.read()
+          section = re.search(r'### What changed[^\n]*\n((?:- [^\n]*\n)+)', body)
+          if section:
+              notes = [line[2:].strip() for line in section.group(1).splitlines() if line.startswith('- ')]
+          if not notes:
+              notes = [f'Android build {code} of Vibe2X {version}.']
+
+          manifest = {
+              'version': version,
+              'buildNumber': code,
+              'notes': notes,
+              'downloadUrl': f'https://github.com/{repo}/releases/download/{tag}/{apk}',
+          }
+          content = json.dumps(manifest, indent=2, ensure_ascii=False) + '\n'
+          api = f'https://api.github.com/repos/{repo}'
+
+          def call(method, path, payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              request = urllib.request.Request(
+                  api + path,
+                  method=method,
+                  data=data,
+                  headers={
+                      'Authorization': f'Bearer {token}',
+                      'Accept': 'application/vnd.github+json',
+                      'Content-Type': 'application/json',
+                      'User-Agent': 'vibe2x-release',
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  body = response.read()
+              return json.loads(body) if body else {}
+
+          # The manifest lives on its own branch, so updating it never triggers
+          # another build of apk-build.
+          try:
+              call('GET', '/git/ref/heads/updates')
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+              call('POST', '/git/refs', {'ref': 'refs/heads/updates', 'sha': sha})
+
+          existing = None
+          try:
+              existing = call('GET', '/contents/manifest.json?ref=updates')['sha']
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+
+          payload = {
+              'message': f'Update manifest for build {code}',
+              'content': base64.b64encode(content.encode()).decode(),
+              'branch': 'updates',
+          }
+          if existing:
+              payload['sha'] = existing
+          call('PUT', '/contents/manifest.json', payload)
+          print(content)
+          PYTHON
+          printf '### Update manifest published for build %s\n' "$VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
