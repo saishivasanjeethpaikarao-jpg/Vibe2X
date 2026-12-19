@@ -1,8 +1,6 @@
-diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index c76a9fd..5cfa27f 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-@@ -20,6 +20,7 @@ import expo.modules.audio.service.AudioPlaybackServiceConnection
+@@ -20,6 +20,7 @@
  import expo.modules.audio.service.ServiceBindingState
  import expo.modules.kotlin.AppContext
  import expo.modules.kotlin.exception.Exceptions
@@ -10,7 +8,7 @@ index c76a9fd..5cfa27f 100644
  import java.lang.ref.WeakReference
  
  private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
-@@ -62,6 +63,15 @@ class AudioPlayer(
+@@ -62,6 +63,15 @@
  
    // Lock screen controls
    var isActiveForLockScreen = false
@@ -26,11 +24,9 @@ index c76a9fd..5cfa27f 100644
    internal var metadata: Metadata? = null
    internal var lockScreenOptions: AudioLockScreenOptions? = null
    internal var mediaSession: MediaSession = buildBasicMediaSession(context, ref)
-diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 196a5d5..7142d20 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-@@ -13,16 +13,17 @@ import android.graphics.BitmapFactory
+@@ -13,16 +13,17 @@
  import android.os.Build
  import android.os.Bundle
  import android.os.IBinder
@@ -50,14 +46,29 @@ index 196a5d5..7142d20 100644
  import expo.modules.audio.AudioLockScreenOptions
  import expo.modules.audio.AudioPlayer
  import expo.modules.audio.Metadata
-@@ -67,13 +68,14 @@ class AudioControlsService : MediaSessionService() {
+@@ -67,13 +68,28 @@
      ensureForegroundNotification()
  
      val currentPlayerRef = currentPlayer?.ref
 -    val context = appContext
 -    if (currentPlayerRef == null || context == null) {
+-      stopForeground(STOP_FOREGROUND_REMOVE)
 +    if (currentPlayerRef == null) {
-       stopForeground(STOP_FOREGROUND_REMOVE)
++      // A transport tap can arrive while the JS side is being torn down or
++      // rebuilt. Killing the notification there leaves audio playing with no
++      // controls on screen, so forward the request to JS and keep it standing.
++      val forwarded = when (intent?.action) {
++        ACTION_PLAY -> "play"
++        ACTION_PAUSE -> "pause"
++        ACTION_TOGGLE -> "togglePlayPause"
++        else -> null
++      }
++      if (forwarded != null) {
++        Log.i("Vibe2XTransport", "notification $forwarded forwarded with no native player")
++        currentPlayer?.emitTransportControl(forwarded)
++      } else {
++        stopForeground(STOP_FOREGROUND_REMOVE)
++      }
        return super.onStartCommand(intent, flags, startId)
      }
  
@@ -68,7 +79,7 @@ index 196a5d5..7142d20 100644
        when (intent?.action) {
          ACTION_PLAY -> {
            if (shouldPlayInSilentMode()) {
-@@ -90,6 +92,24 @@ class AudioControlsService : MediaSessionService() {
+@@ -90,6 +106,24 @@
  
          ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
          ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
@@ -93,7 +104,7 @@ index 196a5d5..7142d20 100644
        }
      }
  
-@@ -192,12 +212,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -192,12 +226,12 @@
        val compactViewIndices = mutableListOf<Int>()
        var currentIndex = 0
  
@@ -110,7 +121,7 @@ index 196a5d5..7142d20 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -218,12 +238,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -218,12 +252,12 @@
        compactViewIndices.add(currentIndex)
        currentIndex++
  
@@ -127,7 +138,7 @@ index 196a5d5..7142d20 100644
            )
          )
          compactViewIndices.add(currentIndex)
-@@ -236,48 +256,6 @@ class AudioControlsService : MediaSessionService() {
+@@ -236,48 +270,6 @@
      return builder.build()
    }
  
@@ -176,7 +187,7 @@ index 196a5d5..7142d20 100644
    private fun postOrStartForegroundNotification(startInForeground: Boolean) {
      if (startInForeground) {
        postOrStartForegroundNotificationNow(startInForeground = true)
-@@ -367,11 +345,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -367,11 +359,13 @@
  
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -192,7 +203,7 @@ index 196a5d5..7142d20 100644
            .build()
  
          // Replace the basic media session with a session connected to our playback service.
-@@ -382,7 +362,6 @@ class AudioControlsService : MediaSessionService() {
+@@ -382,7 +376,6 @@
          mediaSession = session
          sessionMetadataPlayer = sessionPlayer
  
@@ -200,7 +211,7 @@ index 196a5d5..7142d20 100644
  
          postOrStartForegroundNotification(startInForeground = true)
  
-@@ -448,11 +427,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -448,11 +441,13 @@
        sessionMetadataPlayer = null
        appContext?.mainQueue?.launch {
          val context = appContext?.reactContext ?: return@launch
@@ -216,7 +227,7 @@ index 196a5d5..7142d20 100644
            .build()
  
          player.mediaSession.release()
-@@ -462,7 +443,6 @@ class AudioControlsService : MediaSessionService() {
+@@ -462,7 +457,6 @@
          mediaSession = session
          sessionMetadataPlayer = sessionPlayer
  
@@ -224,7 +235,7 @@ index 196a5d5..7142d20 100644
          postOrStartForegroundNotification(startInForeground = false)
        }
  
-@@ -530,11 +510,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -530,11 +524,13 @@
    private fun addPlayerListener(player: AudioPlayer) {
      val listener = object : Player.Listener {
        override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -239,7 +250,7 @@ index 196a5d5..7142d20 100644
          postOrStartForegroundNotification(startInForeground = false)
        }
      }
-@@ -558,6 +540,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -558,6 +554,8 @@
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
@@ -248,8 +259,6 @@ index 196a5d5..7142d20 100644
  
      const val SEEK_INTERVAL_MS = 10000L
    }
-diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-index 839aaef..b32cbfc 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 @@ -1,62 +1,48 @@
@@ -338,11 +347,9 @@ index 839aaef..b32cbfc 100644
 +    return super.onMediaButtonEvent(session, controllerInfo, intent)
    }
  }
-diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-index 18203a3..dd2cfe2 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-@@ -10,18 +10,43 @@ import androidx.media3.common.Player
+@@ -10,18 +10,43 @@
  import androidx.media3.common.util.UnstableApi
  import expo.modules.audio.Metadata
  import java.util.IdentityHashMap
@@ -387,7 +394,7 @@ index 18203a3..dd2cfe2 100644
    override fun addListener(listener: Player.Listener) {
      val forwardingListener = synchronized(listeners) {
        listeners.getOrPut(listener) { MetadataForwardingListener(listener) }
-@@ -90,4 +115,14 @@ internal class MetadataInjectingPlayer(
+@@ -90,4 +115,14 @@
        listener.onEvents(this@MetadataInjectingPlayer, events)
      }
    }
