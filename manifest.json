@@ -1,11 +1,12 @@
 {
-    "version": "0.1.0",
-    "buildNumber": 17,
-    "notes": [
-        "Player text and controls stay legible over bright album art, and the queue sheet is frosted over the cover.",
-        "Saving a song for offline now says why it failed and tries a second route, and mobile data is asked for per song.",
-        "Accent colour now reaches switches, the seek bar, chips, active icons, the update prompt, insights and the cards.",
-        "Settings shows the last save problem and the last cover tint sample, so a failure can be read on the phone."
-    ],
-    "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-17.1/Vibe2X-0.1.0-android-17.apk"
+  "version": "0.1.0",
+  "buildNumber": 17,
+  "notes": [
+    "Player text and controls stay legible over bright album art, and the queue sheet is frosted over the cover.",
+    "Saving a song for offline now says why it failed and tries a second route, and mobile data is asked for per song.",
+    "Accent colour now reaches switches, the seek bar, chips, active icons, the update prompt, insights and the cards.",
+    "Settings shows the last save problem and the last cover tint sample, so a failure can be read on the phone."
+  ],
+  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-17.1/Vibe2X-0.1.0-android-17.apk",
+  "probe": 1797671887
 }
