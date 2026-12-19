@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
+import { LastQueueFill } from '../components/settings/LastQueueFill';
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -248,6 +249,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
         <LastPlaybackProblem />
+        <LastQueueFill />
 
         <Text style={styles.sectionLabel}>ABOUT</Text>
         <View style={styles.card}>

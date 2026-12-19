@@ -21,7 +21,8 @@ import { MusicService } from '../services/MusicService';
 import { getSuppressedTrackIds, getRecentTrackIds } from '../core/lie';
 import { logicalSongKey } from '../core/logicalSong';
 import { AutoContinueManager, RecommendationSignals } from '../playback/AutoContinueManager';
-import { withLocalContinuation } from '../playback/smartContinue';
+import { chooseSmartContinue } from '../playback/smartContinue';
+import { fillNotice, recordQueueFill, FillSourceState } from '../playback/queueDiagnostics';
 import { RemoteAIReranker } from '../playback/RecommendationReranker';
 import {
   feedbackFor,
@@ -83,6 +84,8 @@ type PlayerContextType = {
   autoUpcoming: Track[];
   queueContext: string;
   isPreparingAuto: boolean;
+  /** Why the last automatic fill came up short, when it did. */
+  queueFillNotice: string | null;
   pendingTrack: Track | null;
   transitionState: TransitionState;
   transitionFeedback: TransitionFeedback;
@@ -178,6 +181,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const failureActive = useRef(false);
   const transitioning = useRef(false);
   const [isPreparingAuto, setIsPreparingAuto] = useState(false);
+  const [queueFillNotice, setQueueFillNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [queueVersion, setQueueVersion] = useState(0);
@@ -291,41 +295,65 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const requested = refresh ? AUTO_QUEUE_TARGET : Math.max(1, AUTO_QUEUE_TARGET - queueRef.current.autoUpcoming.length);
     const work = (async () => {
       try {
-        const [recentIds, suppressedIds] = await Promise.all([getRecentTrackIds(12), getSuppressedTrackIds()]);
+        // Every source is independent. One failing read must never end the
+        // fill: that is exactly how a queue came back four tracks deep.
+        const settled = await Promise.allSettled([getRecentTrackIds(12), getSuppressedTrackIds()]);
+        const history: FillSourceState = settled[0].status === 'fulfilled' && settled[1].status === 'fulfilled' ? 'ok' : 'failed';
+        const recentIds = settled[0].status === 'fulfilled' ? settled[0].value : new Set<string>();
+        const suppressedIds = settled[1].status === 'fulfilled' ? settled[1].value : new Set<string>();
         if (session !== autoSession.current) return;
         const replaceableIds = new Set(refresh ? queueRef.current.autoUpcoming.map((track) => track.id) : []);
         const retained = queueRef.current.items.filter((track) => !replaceableIds.has(track.id));
-        const discovered = await autoManager.current.refill(
-          new Set(retained.map((track) => track.id)),
-          { ...signals(recentIds, suppressedIds), excludedSongKeys: new Set(retained.map(logicalSongKey)), excludedTracks: retained },
-          requested
-        );
+        let discovered: Track[] = [];
+        let catalogue: FillSourceState = 'empty';
+        try {
+          discovered = await autoManager.current.refill(
+            new Set(retained.map((track) => track.id)),
+            { ...signals(recentIds, suppressedIds), excludedSongKeys: new Set(retained.map(logicalSongKey)), excludedTracks: retained },
+            requested
+          );
+          catalogue = discovered.length ? 'ok' : 'empty';
+        } catch {
+          catalogue = 'failed';
+        }
         if (session !== autoSession.current || !LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || stopAtEndRef.current) return;
         if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
-        // Discovery is a preference, not a requirement: top it up from what he
-        // has listened to and liked so the queue never runs dry while there is
-        // anything local to continue with.
         const current = queueRef.current.current;
-        const candidates = current
-          ? withLocalContinuation({
-            picks: discovered,
-            requested,
-            current,
-            listens: LibraryService.getHistory(),
-            liked: LibraryService.getLiked(),
-            excludedIds: new Set(queueRef.current.items.map((track) => track.id)),
-          })
-          : discovered;
+        let liked: Track[] = [];
+        let library: FillSourceState = 'empty';
+        try {
+          liked = LibraryService.getLiked();
+          library = liked.length ? 'ok' : 'empty';
+        } catch {
+          library = 'failed';
+        }
+        let local: Track[] = [];
+        try {
+          const exclude = new Set([...queueRef.current.items.map((track) => track.id), ...discovered.map((track) => track.id)]);
+          local = current && discovered.length < requested
+            ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2)
+            : [];
+        } catch {
+          local = [];
+          library = 'failed';
+        }
+        const seen = new Set(discovered.map((track) => track.id));
+        const candidates = [...discovered, ...local.filter((track) => !seen.has(track.id))];
+        let added = 0;
         if (refresh && candidates.length) {
           queueRef.current.replaceAutoUpcoming(candidates.slice(0, 4));
+          added = Math.min(4, candidates.length);
           bumpQueue();
           persistQueue();
           scheduleNext();
-        } else if (queueRef.current.add(candidates)) {
+        } else if ((added = queueRef.current.add(candidates))) {
           bumpQueue();
           persistQueue();
           scheduleNext();
         }
+        const report = { at: Date.now(), requested, added, catalogue, history, library, detail: null };
+        recordQueueFill(report);
+        setQueueFillNotice(fillNotice(report));
       } finally {
         if (session === autoSession.current) setIsPreparingAuto(false);
       }
@@ -1216,6 +1244,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       autoUpcoming: queueRef.current.autoUpcoming,
       context: queueRef.current.context,
       isPreparingAuto,
+      queueFillNotice,
       pendingTrack,
       shuffle: queueRef.current.shuffle,
       repeat: queueRef.current.repeat,
@@ -1224,7 +1253,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }),
     // queueVersion is the explicit invalidation signal for the mutable Queue.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [queueVersion, isPreparingAuto, pendingTrack]
+    [queueVersion, isPreparingAuto, queueFillNotice, pendingTrack]
   );
 
   // Prefer the source-reported duration, falling back to provider metadata
@@ -1268,6 +1297,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       autoUpcoming: queueSnapshot.autoUpcoming,
       queueContext: queueSnapshot.context,
       isPreparingAuto: queueSnapshot.isPreparingAuto,
+      queueFillNotice: queueSnapshot.queueFillNotice,
       pendingTrack: queueSnapshot.pendingTrack,
       transitionState,
       transitionFeedback,

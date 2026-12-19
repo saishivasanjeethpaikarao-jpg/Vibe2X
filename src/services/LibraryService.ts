@@ -54,7 +54,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   preferAudioOnly: true,
   autoplayRelated: true,
   musicPreferences: DEFAULT_MUSIC_PREFERENCES,
-  aiRecommendationsEnabled: false,
+  aiRecommendationsEnabled: true,
   wifiOnlyDownloads: true,
   offlineMode: false,
   updateManifestUrl: '',
@@ -138,7 +138,10 @@ class LibraryServiceImpl {
       ...stored,
       profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
       musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
-      aiRecommendationsEnabled: stored.aiRecommendationsEnabled === true,
+      // On unless it was explicitly turned off. The provider behind the
+      // recommendation service is on a free tier and every call is best
+      // effort, so this cannot bill anyone or break a fill.
+      aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
     };
     this.searchHistory = normalizeSearchHistory(Array.isArray(searchHistoryRaw) ? searchHistoryRaw : []);
     this.importedTracks = Array.isArray(importedTracks) ? importedTracks : [];

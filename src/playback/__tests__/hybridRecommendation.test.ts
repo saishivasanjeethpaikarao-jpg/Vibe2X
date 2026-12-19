@@ -113,3 +113,22 @@ describe('mood in the Smart Continue score', () => {
     expect(manager.diagnostics?.mood).toBe('calm');
   });
 });
+
+describe('mood failure handling', () => {
+  it('stops calling the service for the session after a payment error', async () => {
+    const candidate = track('related', 'Another Indie Song', 'Indie Artist');
+    const second = track('related-2', 'New Related Indie Song', 'Another Indie Artist');
+    let calls = 0;
+    const reranker: RecommendationReranker = {
+      rerank: async () => { calls += 1; throw new Error('recommendation_billing'); },
+    };
+    const manager = new AutoContinueManager({ related: async () => [candidate, second], search: async () => [], canPlay: () => true }, reranker);
+    manager.start(seed);
+    const first = await manager.refill(new Set(), { ...empty, useAIReranking: true }, 2);
+    expect(first.length).toBeGreaterThan(0);
+    expect(manager.diagnostics?.fallbackReason).toBe('billing');
+    manager.advance(seed);
+    await manager.refill(new Set(), { ...empty, useAIReranking: true }, 2);
+    expect(calls).toBe(1);
+  });
+});

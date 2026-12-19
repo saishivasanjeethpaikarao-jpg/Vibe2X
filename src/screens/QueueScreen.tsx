@@ -50,6 +50,7 @@ export default function QueueScreen() {
     addToQueue,
     moveUpcoming,
     isPreparingAuto,
+    queueFillNotice,
     pendingTrack,
     transitionFeedback,
   } = usePlayer();
@@ -346,6 +347,9 @@ export default function QueueScreen() {
         )}
         {isPreparingAuto && autoCount === 0 && (
           <Text style={styles.sectionLabel}>Preparing Smart Continue…</Text>
+        )}
+        {!isPreparingAuto && autoCount === 0 && !!queueFillNotice && (
+          <Text style={styles.sectionLabel}>{queueFillNotice}</Text>
         )}
 
         {upcomingEntries.length === 0 ? (

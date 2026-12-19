@@ -56,14 +56,26 @@ export function validateRankedIds(value: unknown, allowed: ReadonlySet<string>):
 }
 
 export class RemoteAIReranker implements RecommendationReranker {
-  private lastMoods: { mood: Mood | null; moods: Map<string, Mood> } = { mood: null, moods: new Map() };
+  /**
+   * Mood labels already paid for. Free quota is what runs out, so a track is
+   * never asked about twice in a session.
+   */
+  private moodCache = new Map<string, Mood>();
+  private sessionMood: Mood | null = null;
 
   // The Worker allows a 4s hosted-model call. A shorter client deadline made
   // valid slow replies look like perpetual deterministic fallback.
   constructor(private readonly endpoint: string, private readonly timeoutMs = 5500) {}
 
   getLastMoods(): { mood: Mood | null; moods: Map<string, Mood> } {
-    return this.lastMoods;
+    return { mood: this.sessionMood, moods: new Map(this.moodCache) };
+  }
+
+  /** Mood labels are reused across fills; the model is only asked about new tracks. */
+  private rememberMoods(value: unknown): void {
+    const { mood, moods } = readRankedMoods(value);
+    if (mood) this.sessionMood = mood;
+    moods.forEach((label, id) => this.moodCache.set(id, label));
   }
 
   async rerank(context: RerankContext, candidates: RerankCandidate[], signal: AbortSignal): Promise<string[]> {
@@ -84,9 +96,12 @@ export class RemoteAIReranker implements RecommendationReranker {
           candidates: candidates.slice(0, 40).map(({ track, score }) => ({ candidateId: track.id, ...compact(track), deterministicScore: score })),
         }),
       });
+      // 402/403 is a payment problem, not a quota problem: the free assumption
+      // is wrong and the caller stops asking for the rest of the session.
+      if (response.status === 402 || response.status === 403) throw new Error('recommendation_billing');
       if (!response.ok) throw new Error(`recommendation_http_${response.status}`);
       const body: unknown = await response.json();
-      this.lastMoods = readRankedMoods(body);
+      this.rememberMoods(body);
       const ranked = validateRankedIds(body, new Set(candidates.map(({ track }) => track.id)));
       if (!ranked) throw new Error('invalid_response');
       return ranked;

@@ -233,6 +233,8 @@ export class AutoContinueManager {
   private rejectedIds = new Set<string>();
   private advancesSinceSelection = 0;
   private lastRecommendationQA: RecommendationQA | null = null;
+  /** Set when the service reports a payment problem: stop calling it this session. */
+  private aiDisabledForSession = false;
 
   constructor(private readonly source: CandidateSource, private readonly reranker?: RecommendationReranker) {}
   get seedId(): string | null { return this.seed?.id ?? null; }
@@ -304,7 +306,7 @@ export class AutoContinueManager {
       candidateCount: candidates.length, filteredCandidateCount: deterministic.length,
       hardFilterRemovals: Math.max(0, candidates.length - deterministic.length), aiLatencyMs: null, mood: null, selected: [],
     };
-    if (this.reranker && signals.useAIReranking && deterministic.length > 1) {
+    if (this.reranker && signals.useAIReranking && !this.aiDisabledForSession && deterministic.length > 1) {
       const rerankContext: RerankContext = {
         current: this.seed, session: this.session.slice(-3), searchQuery: this.query,
         languages: signals.preferences?.languages ?? [], favoriteArtists: signals.preferences?.favoriteArtists ?? [],
@@ -347,8 +349,13 @@ export class AutoContinueManager {
       } catch (error) {
         diagnostic.fallbackReason = signal.aborted ? 'cancelled'
           : error instanceof Error && ['invalid_ids', 'invalid_response'].includes(error.message) ? 'invalid_response'
-            : error instanceof Error && error.message === 'recommendation_http_429' ? 'rate_limited'
-              : error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'request_failed';
+            : error instanceof Error && error.message === 'recommendation_billing' ? 'billing'
+              : error instanceof Error && error.message === 'recommendation_http_429' ? 'rate_limited'
+                : error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'request_failed';
+        // A payment error means the free assumption is wrong. Go quiet for the
+        // rest of the session rather than keep hammering a metered endpoint;
+        // everything else is best effort and simply loses the mood signal.
+        if (error instanceof Error && error.message === 'recommendation_billing') this.aiDisabledForSession = true;
       }
       diagnostic.aiLatencyMs = Date.now() - started;
     }
