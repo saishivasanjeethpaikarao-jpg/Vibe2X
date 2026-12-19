@@ -48,7 +48,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '16'
+          APK_VERSION_CODE: '17'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -254,12 +254,12 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 16 ]]; then
-              echo '### What changed in Build 16'
-              echo '- Downloads: a real screen that saves a track into the app private storage and plays it offline, with remove, pause and cancel.'
-              echo '- Lyrics: its own screen, fetched from LRCLIB when a song is opened, with synced lines when the service has them and plain lyrics otherwise.'
-              echo '- Theme: accent colour, AMOLED black and dynamic colour in Settings. The default look stays the same until one is turned on.'
-              echo '- Keeps the Build 15 queue fill, on-device cover tint, overflow sheet and format badge.'
+            if [[ "$GITHUB_RUN_NUMBER" == 17 ]]; then
+              echo '### What changed in Build 17'
+              echo '- Player text and controls stay legible over bright album art, and the queue sheet is frosted over the cover.'
+              echo '- Saving a song for offline now says why it failed and tries a second route, and mobile data is asked for per song.'
+              echo '- Accent colour now reaches switches, the seek bar, chips, active icons, the update prompt, insights and the cards.'
+              echo '- Settings shows the last save problem and the last cover tint sample, so a failure can be read on the phone.'
               echo
             fi
             echo '### Commit history'
