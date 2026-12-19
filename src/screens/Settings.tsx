@@ -30,6 +30,7 @@ import { ArtworkPageBackground } from '../components/player/ArtworkPageBackgroun
 import { LibraryService } from '../services/LibraryService';
 import { getRecommendationQA, recommendationQAEnabled, subscribeRecommendationQA } from '../playback/recommendationQA';
 import { checkForUpdate, currentBuild, requestUpdateCheck } from '../features/appUpdate/updateService';
+import { buildLabel, describeCurrentBuild } from '../features/appUpdate/updateState';
 import { DEFAULT_UPDATE_MANIFEST_URL } from '../features/appUpdate/versionManifest';
 import { persistAvatar, removeAvatarFile } from '../features/profile/avatar';
 import { ProfileAvatar } from '../components/common/ProfileAvatar';
@@ -92,13 +93,13 @@ export default function SettingsScreen() {
     // number is what "newer" and the message both mean.
     // Never print a question mark where a build number belongs: a build that
     // cannot report its number is named by version instead.
-    const mine = typeof build.buildNumber === 'number' ? `build ${build.buildNumber}` : `version ${build.version}`;
+    const mine = describeCurrentBuild(build);
     const offered = result.status === 'available' || result.status === 'current' ? result.manifest : null;
     const theirs = offered && typeof offered.buildNumber === 'number' ? `build ${offered.buildNumber}` : offered ? `version ${offered.version}` : 'a newer build';
     setUpdateStatus(
       result.status === 'available'
         ? `${theirs.charAt(0).toUpperCase()}${theirs.slice(1)} is available. You are on ${mine}.`
-        : result.status === 'current' ? `You are on the newest build (${mine}).`
+        : result.status === 'current' ? `You are on the newest build: ${mine}.`
           : result.status === 'disabled' ? 'No update address is set for this build.'
             : result.reason,
     );
@@ -404,7 +405,7 @@ export default function SettingsScreen() {
             />
           </View>
           <TouchableOpacity style={styles.updateCheck} onPress={runUpdateCheck} accessibilityRole="button" accessibilityLabel="Check for updates" disabled={checkingUpdate}>
-            <Text style={styles.updateCheckText}>{checkingUpdate ? 'Checking…' : `Check for updates · ${build.version}`}</Text>
+            <Text style={styles.updateCheckText}>{checkingUpdate ? 'Checking…' : `Check for updates · ${buildLabel(build.buildNumber)}`}</Text>
           </TouchableOpacity>
           {!!updateStatus && <Text style={styles.updateStatus} accessibilityLiveRegion="polite">{updateStatus}</Text>}
         </View>

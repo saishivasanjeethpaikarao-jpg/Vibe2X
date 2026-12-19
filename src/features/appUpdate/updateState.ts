@@ -50,6 +50,25 @@ export type UpdateViewInput = {
   reason?: string;
 };
 
+/**
+ * How to name the running build in a sentence.
+ *
+ * Every build here shares the version name, so the build number is the only
+ * thing that tells 26 from 27. When it cannot be read, say so: quietly falling
+ * back to the version name is what let the build-number bug hide in the first
+ * place.
+ */
+export function describeCurrentBuild(build: { version: string; buildNumber?: number }): string {
+  return typeof build.buildNumber === 'number'
+    ? `build ${build.buildNumber} (version ${build.version})`
+    : `version ${build.version}, build number unavailable`;
+}
+
+/** The same naming, short enough for a button. */
+export function buildLabel(buildNumber: number | undefined): string {
+  return typeof buildNumber === 'number' ? `build ${buildNumber}` : 'build number unavailable';
+}
+
 /** A failure says what failed, in words that do not blame the user. */
 function failureBody(reason: string | undefined): string {
   if (!reason) return 'The update could not be started. Try again.';
@@ -58,7 +77,9 @@ function failureBody(reason: string | undefined): string {
 
 export function updateView(input: UpdateViewInput): UpdateView {
   const { phase, version, currentVersion, currentBuild, targetBuild, progress, reason } = input;
-  const buildLine = typeof currentBuild === 'number' ? `Build ${currentBuild}` : `Version ${currentVersion}`;
+  const buildLine = typeof currentBuild === 'number'
+    ? `Build ${currentBuild}`
+    : `Build number unavailable (version ${currentVersion})`;
 
   switch (phase) {
     case 'not-checked':

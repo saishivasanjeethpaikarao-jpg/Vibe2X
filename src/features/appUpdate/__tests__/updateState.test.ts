@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { phaseAfterCheck, updateView, UpdatePhase } from '../updateState';
+import { buildLabel, describeCurrentBuild, phaseAfterCheck, updateView, UpdatePhase } from '../updateState';
 
 const base = { version: '0.2.0', currentVersion: '0.1.0', currentBuild: 26, targetBuild: 27 };
 
@@ -44,6 +44,22 @@ describe('updateView', () => {
   it('carries download progress only while downloading', () => {
     expect(updateView({ ...base, phase: 'downloading', progress: 0.42 }).progress).toBe(0.42);
     expect(updateView({ ...base, phase: 'update-available', progress: 0.42 }).progress).toBeNull();
+  });
+});
+
+describe('naming the running build', () => {
+  it('names the build number, not just the shared version name', () => {
+    expect(describeCurrentBuild({ version: '0.1.0', buildNumber: 26 })).toBe('build 26 (version 0.1.0)');
+    expect(buildLabel(26)).toBe('build 26');
+  });
+
+  it('says the build number is unavailable instead of hiding it behind the version', () => {
+    expect(describeCurrentBuild({ version: '0.1.0' })).toBe('version 0.1.0, build number unavailable');
+    expect(buildLabel(undefined)).toBe('build number unavailable');
+  });
+
+  it('says so in the sheet body too', () => {
+    expect(updateView({ ...base, currentBuild: undefined, phase: 'up-to-date' }).body).toContain('Build number unavailable');
   });
 });
 
