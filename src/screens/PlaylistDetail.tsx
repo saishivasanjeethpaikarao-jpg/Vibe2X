@@ -181,7 +181,9 @@ export default function PlaylistDetailScreen() {
         ) : artworkUrl ? (
           <Image source={{ uri: artworkUrl }} style={styles.artwork} />
         ) : (
-          <View style={[styles.artwork, styles.artworkFallback]} />
+          <View style={[styles.artwork, styles.artworkFallback]}>
+            <Text style={styles.artworkInitial}>{(playlist?.name ?? '?').trim().charAt(0).toUpperCase()}</Text>
+          </View>
         )}
       </View>
 
@@ -245,11 +247,13 @@ export default function PlaylistDetailScreen() {
           <ListPlus color={COLORS.text.primary} size={20} />
         </TouchableOpacity>
       </View>
-      <TouchableOpacity style={styles.downloadAction} onPress={startBulkDownload} disabled={bulkDownloading || downloadCoverage.eligible === 0} accessibilityRole="button" accessibilityLabel={`Download available songs from ${playlist.name}`} accessibilityState={{ disabled: bulkDownloading || downloadCoverage.eligible === 0 }}>
+      {tracks.length > 0 && <TouchableOpacity style={styles.downloadAction} onPress={startBulkDownload} disabled={bulkDownloading || downloadCoverage.eligible === 0} accessibilityRole="button" accessibilityLabel={`Download available songs from ${playlist.name}`} accessibilityState={{ disabled: bulkDownloading || downloadCoverage.eligible === 0 }}>
         <Download color={downloadCoverage.eligible ? COLORS.text.primary : COLORS.text.secondary} size={18} />
         <Text style={[styles.downloadActionText, !downloadCoverage.eligible && { color: COLORS.text.secondary }]}>{bulkDownloading ? `Downloading… ${bulkCompleted} complete, ${bulkActive} active` : downloadCoverage.eligible ? 'Download available songs' : 'No downloads available'}</Text>
-      </TouchableOpacity>
-      <Text style={styles.downloadCoverage}>{downloadCoverage.eligible} downloadable • {downloadCoverage.alreadyAvailable} already offline • {downloadCoverage.streamingOnly} streaming only</Text>
+      </TouchableOpacity>}
+      {tracks.length > 0 && (
+        <Text style={styles.downloadCoverage}>{downloadCoverage.eligible} downloadable • {downloadCoverage.alreadyAvailable} already offline • {downloadCoverage.streamingOnly} streaming only</Text>
+      )}
     </View>
   );
 
@@ -265,7 +269,7 @@ export default function PlaylistDetailScreen() {
             <Text style={styles.emptyText}>
               {playlist.id === 'liked'
                 ? 'Tap the heart on a track to save it here.'
-                : 'This playlist is empty.'}
+                : 'This playlist is empty. Add songs from Search with the song menu, or import a playlist from Spotify.'}
             </Text>
           </GlassCard>
         }
@@ -420,6 +424,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.border.glass,
   },
+  artworkInitial: { fontFamily: FONTS.bold, fontSize: 72, color: COLORS.text.secondary },
   actionDisabled: {
     opacity: 0.4,
   },
