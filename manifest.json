@@ -1,12 +1,11 @@
 {
   "version": "0.1.0",
-  "buildNumber": 19,
+  "buildNumber": 20,
   "notes": [
-    "Updates check themselves: shortly after launch, every four hours, and when the app comes back to the foreground, with a prompt that shows the version and notes and hands the download to Android.",
-    "New artist page with About the artist and Credits, a lyrics preview card on the player, a downloaded check, and the playing track marked in lists.",
-    "Profile photo, a glass tab bar, a glass queue, and a row menu on artist rows.",
-    "Downloads gain multi-select and make playlist, and offline playback falls back to the saved copy.",
-    "Keeps everything from Build 17."
+    "Change photo works again: the profile photo picker no longer asks for a gallery permission that Android no longer grants.",
+    "The app no longer asks for camera or microphone access at install.",
+    "Downloads: the select control is labelled for screen readers, and the create-playlist sheet names the songs you picked.",
+    "Keeps everything from Build 19."
   ],
-  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-19.1/Vibe2X-0.1.0-android-19.apk"
+  "downloadUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-20.1/Vibe2X-0.1.0-android-20.apk"
 }
