@@ -49,7 +49,7 @@ jobs:
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '19'
+          APK_VERSION_CODE: '20'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -255,13 +255,12 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 19 ]]; then
-              echo '### What changed in Build 19'
-              echo '- Updates check themselves: shortly after launch, every four hours, and when the app comes back to the foreground, with a prompt that shows the version and notes and hands the download to Android.'
-              echo '- New artist page with About the artist and Credits, a lyrics preview card on the player, a downloaded check, and the playing track marked in lists.'
-              echo '- Profile photo, a glass tab bar, a glass queue, and a row menu on artist rows.'
-              echo '- Downloads gain multi-select and make playlist, and offline playback falls back to the saved copy.'
-              echo '- Keeps everything from Build 17.'
+            if [[ "$GITHUB_RUN_NUMBER" == 20 ]]; then
+              echo '### What changed in Build 20'
+              echo '- Change photo works again: the profile photo picker no longer asks for a gallery permission that Android no longer grants.'
+              echo '- The app no longer asks for camera or microphone access at install.'
+              echo '- Downloads: the select control is labelled for screen readers, and the create-playlist sheet names the songs you picked.'
+              echo '- Keeps everything from Build 19.'
               echo
             fi
             echo '### Commit history'
