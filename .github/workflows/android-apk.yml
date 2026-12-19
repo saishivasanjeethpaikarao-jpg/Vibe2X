@@ -254,13 +254,13 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 27'
-            echo '- The media card now appears whenever you play, not only after a restart, and keeps working when you tap it.'
-            echo '- The update screen tells you which build you are on, and says Completed once an update is installed.'
-            echo '- Playlist import no longer gives up on your tracks. It retries by itself, keeps what it already matched if the app closes, and lets you find any missing track yourself.'
-            echo '- Tapping a song plays it. Artist and album moved into the 3-dot menu.'
-            echo '- New: exclude a track from your taste profile.'
-            echo '- Language tiles show the cover of what they tap into.'
+            echo '### What changed in Build 28'
+            echo '- The notification permission is now asked for on first run, so the now playing card can actually appear in the shade and on the lock screen'
+            echo '- Settings has a Permissions section showing what is granted and what is not'
+            echo '- A cold start that restores a track now opens the player, and play with nothing loaded says so instead of doing nothing'
+            echo '- Playback no longer stops when the screen goes off and the network drops'
+            echo '- The queue is no longer overwritten with downloaded songs when a track fails to load'
+            echo '- The offline library and a failed audio session now retry instead of staying broken for the rest of the session'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
