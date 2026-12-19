@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { ArrowDownToLine, Check, RefreshCw } from 'lucide-react-native';
 import { PressableScale } from '../liquid/PressableScale';
 import { FONTS, SIZES, THEME, TYPE } from '../../constants/theme';
+import { useTheme } from '../../theme/ThemeProvider';
 import { SpotifyAuthService } from '../../features/playlistImport/spotifyAuth';
 import { SpotifyAccount, spotifyLibraryReader } from '../../features/playlistImport/spotifyLibrary';
 import {
@@ -22,6 +23,7 @@ type Phase = 'idle' | 'connecting' | 'listing' | 'importing' | 'done';
  * dropped run offers to resume where it stopped.
  */
 export function SpotifyLibraryCard() {
+  const theme = useTheme();
   const configured = SpotifyAuthService.isConfigured();
   const [account, setAccount] = useState<SpotifyAccount | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -84,7 +86,7 @@ export function SpotifyLibraryCard() {
           <Text style={styles.title}>{gate.title}</Text>
           <Text style={styles.detail}>{gate.detail}</Text>
         </View>
-        {gate.state === 'ready' && <Check size={18} color={THEME.accent.action} />}
+        {gate.state === 'ready' && <Check size={18} color={theme.accent} />}
       </View>
 
       {gate.state === 'connecting' && (
@@ -99,7 +101,7 @@ export function SpotifyLibraryCard() {
           {progress && (
             <View style={styles.progressBlock}>
               <View style={styles.track}>
-                <View style={[styles.fill, { width: `${percent}%` }]} />
+                <View style={[styles.fill, { width: `${percent}%`, backgroundColor: theme.accent }]} />
               </View>
               <Text style={styles.progressText}>
                 {phase === 'done'

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FONTS, SIZES, THEME, TYPE } from '../../constants/theme';
+import { useTheme } from '../../theme/ThemeProvider';
 import { UpdateManifest } from '../../features/appUpdate/versionManifest';
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
  * system installer.
  */
 export function UpdatePrompt({ manifest, currentVersion, onDownload, onDismiss }: Props) {
+  const theme = useTheme();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -48,7 +50,7 @@ export function UpdatePrompt({ manifest, currentVersion, onDownload, onDismiss }
             <View style={styles.notes}>
               {manifest.notes.map((note) => (
                 <View key={note} style={styles.noteRow}>
-                  <View style={styles.bullet} />
+                  <View style={[styles.bullet, { backgroundColor: theme.accent }]} />
                   <Text style={styles.note}>{note}</Text>
                 </View>
               ))}
@@ -56,7 +58,7 @@ export function UpdatePrompt({ manifest, currentVersion, onDownload, onDismiss }
           )}
 
           <TouchableOpacity
-            style={styles.primary}
+            style={[styles.primary, { backgroundColor: theme.accent }]}
             onPress={download}
             disabled={busy}
             accessibilityRole="button"

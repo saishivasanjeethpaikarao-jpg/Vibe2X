@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ChevronRight, Flame, Play } from 'lucide-react-native';
 import { MusicArtwork } from '../common/MusicArtwork';
+import { useTheme } from '../../theme/ThemeProvider';
 import { THEME, SIZES, TYPE } from '../../constants/theme';
 import { MusicPreferences } from '../../core/musicPreferences';
 import { Track } from '../../core/types';
@@ -37,6 +38,7 @@ export function ListeningInsights({
   onPlaySuggestions: (track: Track, list: Track[]) => void;
   onOpenSection: (id: HistorySectionId) => void;
 }) {
+  const theme = useTheme();
   const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
   const suggestions = useMemo(
     () => buildSuggestions({ library, history, liked, preferences, current: currentTrack, limit: 6 }),
@@ -91,7 +93,7 @@ export function ListeningInsights({
       <View style={styles.streakCard}>
         <View style={styles.streakMain}>
           <View style={styles.streakNumberRow}>
-            <Flame size={22} color={THEME.accent.action} />
+            <Flame size={22} color={theme.accent} />
             <Text style={styles.streakNumber}>{stats.currentStreak}</Text>
           </View>
           <Text style={styles.streakLabel}>day streak</Text>
@@ -220,7 +222,7 @@ export function ListeningInsights({
               >
                 <View>
                   <MusicArtwork uri={suggestion.track.albumImageUrl} style={styles.suggestionArt} iconSize={26} label={suggestion.track.title} />
-                  <View style={styles.suggestionPlay}><Play size={13} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
+                  <View style={[styles.suggestionPlay, { backgroundColor: theme.accent }]}><Play size={13} color={THEME.text.inverse} fill={THEME.text.inverse} /></View>
                 </View>
                 <Text style={styles.suggestionTitle} numberOfLines={1} ellipsizeMode="tail">{suggestion.track.title}</Text>
                 <Text style={styles.suggestionReason} numberOfLines={1} ellipsizeMode="tail">{suggestion.reason}</Text>

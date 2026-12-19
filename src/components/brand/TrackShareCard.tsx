@@ -5,6 +5,7 @@ import * as Sharing from 'expo-sharing';
 import Svg, { G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { Track } from '../../core/types';
 import { SIZES, THEME, TYPE } from '../../constants/theme';
+import { useTheme } from '../../theme/ThemeProvider';
 import { trackMarkPath } from './trackMark';
 
 const SIGNATURE = { width: 360, height: 430, markX: 27, markY: 94, markScale: 5.6 };
@@ -27,13 +28,13 @@ function artworkParts(track: Track) {
     artist: lines(track.artist.name, 28)[0] + (Array.from(track.artist.name).length > 28 ? '…' : '') };
 }
 
-function webSvg(track: Track) {
+function webSvg(track: Track, accent: string = THEME.accent.action) {
   const { mark, title, titleSize, artist } = artworkParts(track);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1290" viewBox="0 0 360 430"><rect width="360" height="430" rx="25" fill="${THEME.background.elevated}"/><rect x="16" y="16" width="328" height="398" rx="19" fill="none" stroke="${THEME.border.signal}"/><text x="28" y="59" fill="${THEME.text.primary}" font-family="sans-serif" font-size="17" font-weight="700" letter-spacing="3">VIBE2X</text><g transform="translate(27 94) scale(5.6)"><path d="${mark}" fill="none" stroke="${THEME.accent.action}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M28 248H332" stroke="${THEME.border.signal}"/>${title.map((value, index) => `<text x="28" y="${289 + index * 34}" fill="${THEME.text.primary}" font-family="sans-serif" font-size="${titleSize}" font-weight="700">${xml(value)}</text>`).join('')}<text x="28" y="360" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="16">${xml(artist)}</text><text x="28" y="389" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="10" letter-spacing="2">TRACK MARK</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1290" viewBox="0 0 360 430"><rect width="360" height="430" rx="25" fill="${THEME.background.elevated}"/><rect x="16" y="16" width="328" height="398" rx="19" fill="none" stroke="${THEME.border.signal}"/><text x="28" y="59" fill="${THEME.text.primary}" font-family="sans-serif" font-size="17" font-weight="700" letter-spacing="3">VIBE2X</text><g transform="translate(27 94) scale(5.6)"><path d="${mark}" fill="none" stroke="${accent}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M28 248H332" stroke="${THEME.border.signal}"/>${title.map((value, index) => `<text x="28" y="${289 + index * 34}" fill="${THEME.text.primary}" font-family="sans-serif" font-size="${titleSize}" font-weight="700">${xml(value)}</text>`).join('')}<text x="28" y="360" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="16">${xml(artist)}</text><text x="28" y="389" fill="${THEME.text.secondary}" font-family="sans-serif" font-size="10" letter-spacing="2">TRACK MARK</text></svg>`;
 }
 
-async function saveOnWeb(track: Track) {
-  const documentUrl = URL.createObjectURL(new Blob([webSvg(track)], { type: 'image/svg+xml;charset=utf-8' }));
+async function saveOnWeb(track: Track, accent: string) {
+  const documentUrl = URL.createObjectURL(new Blob([webSvg(track, accent)], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = documentUrl;
@@ -49,6 +50,7 @@ async function saveOnWeb(track: Track) {
 }
 
 export function TrackShareCard({ track }: { track: Track }) {
+  const theme = useTheme();
   const svgRef = useRef<Svg>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState(false);
@@ -57,7 +59,7 @@ export function TrackShareCard({ track }: { track: Track }) {
     if (working) return;
     setWorking(true); setError(false);
     try {
-      if (Platform.OS === 'web') { await saveOnWeb(track); return; }
+      if (Platform.OS === 'web') { await saveOnWeb(track, theme.accent); return; }
       const svg = svgRef.current;
       if (!svg || !(await Sharing.isAvailableAsync()) || !FileSystem.cacheDirectory) throw new Error('Sharing unavailable');
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -75,7 +77,7 @@ export function TrackShareCard({ track }: { track: Track }) {
         <Rect width={360} height={430} rx={25} fill="${THEME.background.elevated}" />
         <Rect x={16} y={16} width={328} height={398} rx={19} fill="none" stroke="${THEME.border.signal}" />
         <SvgText fontFamily="sans-serif" x={28} y={59} fill="${THEME.text.primary}" fontSize={17} fontWeight="700" letterSpacing={3}>VIBE2X</SvgText>
-        <G translateX={SIGNATURE.markX} translateY={SIGNATURE.markY} scale={SIGNATURE.markScale}><Path d={mark} fill="none" stroke={THEME.accent.action} strokeWidth={1.45} strokeLinecap="round" strokeLinejoin="round" /></G>
+        <G translateX={SIGNATURE.markX} translateY={SIGNATURE.markY} scale={SIGNATURE.markScale}><Path d={mark} fill="none" stroke={theme.accent} strokeWidth={1.45} strokeLinecap="round" strokeLinejoin="round" /></G>
         <Path d="M28 248H332" stroke="${THEME.border.signal}" />
         {title.map((line, index) => <SvgText fontFamily="sans-serif" key={index} x={28} y={289 + index * 34} fill="${THEME.text.primary}" fontSize={titleSize} fontWeight="700">{line}</SvgText>)}
         <SvgText fontFamily="sans-serif" x={28} y={360} fill="${THEME.text.secondary}" fontSize={16}>{artist}</SvgText>
