@@ -404,7 +404,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           library = 'failed';
         }
         const seen = new Set(discovered.map((track) => track.id));
-        const candidates = [...discovered, ...local.filter((track) => !seen.has(track.id))];
+        // A track he excluded from his taste profile never fills the queue, by
+        // either route. Home picks read the same list, so the exclusion means
+        // one thing across the app.
+        const excluded = new Set(LibraryService.getSettings().excludedFromTaste ?? []);
+        const candidates = [...discovered, ...local.filter((track) => !seen.has(track.id))]
+          .filter((track) => !excluded.has(track.id));
         let added = 0;
         if (refresh && candidates.length) {
           const replaced = candidates.slice(0, AUTO_QUEUE_TARGET);

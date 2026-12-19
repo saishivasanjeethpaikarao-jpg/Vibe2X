@@ -12,6 +12,7 @@
  */
 export type TrackMenuId =
   | 'share'
+  | 'toggleTaste'
   | 'addToPlaylist'
   | 'removeFromPlaylist'
   | 'addToQueue'
@@ -26,6 +27,8 @@ export type TrackMenuContext = {
   hasQueue: boolean;
   /** The album has tracks we can show. */
   canOpenAlbum: boolean;
+  /** This track is already kept out of the taste profile. */
+  excludedFromTaste: boolean;
 };
 
 export type TrackMenuItem = { id: TrackMenuId; label: string };
@@ -37,5 +40,10 @@ export function trackMenuItems(context: TrackMenuContext): TrackMenuItem[] {
   if (context.hasQueue) items.push({ id: 'goToQueue', label: 'Go to queue' });
   if (context.canOpenAlbum) items.push({ id: 'goToAlbum', label: 'Go to album' });
   items.push({ id: 'goToArtist', label: 'Go to artist' });
+  // The same row undoes it, so the label has to say which way it will go.
+  items.push({
+    id: 'toggleTaste',
+    label: context.excludedFromTaste ? 'Include in your taste profile' : 'Exclude from your taste profile',
+  });
   return items;
 }

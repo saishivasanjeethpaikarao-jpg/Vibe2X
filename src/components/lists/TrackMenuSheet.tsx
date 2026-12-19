@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Disc3, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Share2 } from 'lucide-react-native';
+import { Disc3, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Share2, Sparkles } from 'lucide-react-native';
 import { Track } from '../../core/types';
 import { FONTS, SIZES, THEME } from '../../constants/theme';
 import { useLibrary } from '../../hooks/useLibrary';
@@ -27,6 +27,7 @@ const ICONS: Record<TrackMenuId, React.ComponentType<{ color?: string; size?: nu
   goToQueue: ListMusic,
   goToAlbum: Disc3,
   goToArtist: Mic2,
+  toggleTaste: Sparkles,
 };
 
 /**
@@ -36,7 +37,7 @@ const ICONS: Record<TrackMenuId, React.ComponentType<{ color?: string; size?: nu
 export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRemoveFromPlaylist }: Props) {
   const navigation = useNavigation();
   const { addToQueue, currentTrack, queue } = usePlayer();
-  const { liked, playlists, recentlyPlayed } = useLibrary();
+  const { liked, playlists, recentlyPlayed, settings, updateSettings } = useLibrary();
   const { height: windowHeight } = useWindowDimensions();
 
   const albumTracks = useMemo(() => {
@@ -49,10 +50,12 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
   }, [track, liked, recentlyPlayed, playlists]);
 
   const hasQueue = Boolean(currentTrack) || queue.length > 0;
+  const excludedFromTaste = Boolean(track && (settings.excludedFromTaste ?? []).includes(track.id));
   const items = trackMenuItems({
     inPlaylist: Boolean(onRemoveFromPlaylist),
     hasQueue,
     canOpenAlbum: albumTracks.length > 0,
+    excludedFromTaste,
   });
 
   const run = (id: TrackMenuId) => {
@@ -81,6 +84,14 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
       case 'goToArtist':
         openArtist({ artistId: track.artist.id, name: track.artist.name, imageUrl: track.albumImageUrl });
         return;
+      case 'toggleTaste': {
+        // One list, read by Home picks and by autoplay fills, so excluding here
+        // means the same thing everywhere.
+        const current = settings.excludedFromTaste ?? [];
+        const next = current.includes(track.id) ? current.filter((id) => id !== track.id) : [...current, track.id];
+        updateSettings({ excludedFromTaste: next });
+        return;
+      }
     }
   };
 

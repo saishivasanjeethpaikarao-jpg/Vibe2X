@@ -143,9 +143,10 @@ export default function HomeScreen() {
       liked,
       preferences: settings.musicPreferences,
       current: currentTrack,
+      excludeIds: new Set(settings.excludedFromTaste ?? []),
       limit: 10,
     }).suggestions,
-    [libraryTracks, history, liked, settings.musicPreferences, currentTrack],
+    [libraryTracks, history, liked, settings.musicPreferences, settings.excludedFromTaste, currentTrack],
   );
   // An artist row puts the artist above the cards, not in them: a round avatar,
   // the name, then what that artist's listening looks like.

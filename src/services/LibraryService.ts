@@ -58,6 +58,12 @@ export type AppSettings = {
   updateChecksEnabled: boolean;
   /** A version the user chose to skip, so the prompt does not return for it. */
   updateSkippedVersion: string;
+  /**
+   * Tracks he excluded from his taste profile. One list, used by Home picks
+   * and by autoplay fills alike: if the two ever disagreed about what is
+   * excluded, the exclusion would not mean anything.
+   */
+  excludedFromTaste: string[];
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -77,6 +83,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateLastCheckedAt: 0,
   updateChecksEnabled: true,
   updateSkippedVersion: '',
+  excludedFromTaste: [],
 };
 
 export type SavedPlaybackState = {
@@ -508,6 +515,15 @@ class LibraryServiceImpl {
     void writeJson(STORAGE_KEYS.settings, this.settings);
     this.notifyChanged();
     return this.getSettings();
+  }
+
+  /** Add or remove a track from the taste exclusion list. */
+  setTasteExcluded(trackId: string, excluded: boolean): AppSettings {
+    const current = this.settings.excludedFromTaste ?? [];
+    const next = excluded
+      ? (current.includes(trackId) ? current : [...current, trackId])
+      : current.filter((id) => id !== trackId);
+    return this.updateSettings({ excludedFromTaste: next });
   }
 
   async saveUpdateSettings(
