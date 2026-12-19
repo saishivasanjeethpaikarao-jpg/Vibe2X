@@ -251,7 +251,7 @@ export default function QueueScreen() {
           <View style={styles.headerCenter}>
             <Text style={styles.headerSub}>PLAYING FROM</Text>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              {currentTrack?.isAutoSuggested && autoCount > 0 ? 'Smart Continue' : queueContext || 'Vibe2X'}
+              {queueContext || 'Vibe2X'}
             </Text>
           </View>
           {upcomingEntries.length > 0 ? (

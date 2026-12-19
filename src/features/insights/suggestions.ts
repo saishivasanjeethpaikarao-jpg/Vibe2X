@@ -144,7 +144,11 @@ export function buildSuggestions(input: SuggestionInput): SuggestionResult {
 
   let basis: string;
   if (stats.totalPlays === 0) {
-    basis = 'Nothing played yet. These come from your library, and this page fills in as you listen.';
+    // Never claim nothing has played while a session is running: the footer
+    // sits under a queue that may already be three tracks in.
+    basis = input.current
+      ? 'These come from your library. Play a few through and suggestions start following what you listen to.'
+      : 'Nothing played yet. These come from your library, and this page fills in as you listen.';
   } else if (cold) {
     basis = `${stats.windowPlays} ${stats.windowPlays === 1 ? 'play' : 'plays'} so far. Suggestions get sharper as you listen.`;
   } else {

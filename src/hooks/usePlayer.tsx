@@ -117,6 +117,13 @@ const HISTORY_MIN_RATIO = 0.25;
 
 /** How many unplayable tracks in a row we step over before giving up. */
 const MAX_AUTO_SKIPS = 3;
+/**
+ * How many automatic picks are kept ahead of playback, and the level that
+ * triggers a top-up. A queue that is three tracks deep is not a queue: it runs
+ * dry inside a minute of skipping and lands back on the empty state.
+ */
+const AUTO_QUEUE_TARGET = 15;
+const AUTO_QUEUE_LOW_WATER = 5;
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
 
@@ -277,11 +284,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || !queueRef.current.current || stopAtEndRef.current) return Promise.resolve();
     if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return Promise.resolve();
     const automaticCount = queueRef.current.autoUpcoming.length;
-    if (!refresh && automaticCount >= 3) return Promise.resolve();
+    if (!refresh && automaticCount >= AUTO_QUEUE_LOW_WATER) return Promise.resolve();
     if (autoFill.current) return autoFill.current;
     const session = autoSession.current;
     setIsPreparingAuto(true);
-    const requested = refresh ? 4 : Math.max(1, 4 - queueRef.current.autoUpcoming.length);
+    const requested = refresh ? AUTO_QUEUE_TARGET : Math.max(1, AUTO_QUEUE_TARGET - queueRef.current.autoUpcoming.length);
     const work = (async () => {
       try {
         const [recentIds, suppressedIds] = await Promise.all([getRecentTrackIds(12), getSuppressedTrackIds()]);
@@ -927,11 +934,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       // Nothing after this track: restart it, which is visible, and refill the
       // queue in the background so the next press has somewhere to go.
       void playbackEngine.seekTo(0);
-      if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < 2) void fillAuto();
+      if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < AUTO_QUEUE_LOW_WATER) void fillAuto();
       return;
     }
     if (session !== autoSession.current || intent !== nextIntent.current) return;
-    if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < 2) void fillAuto();
+    if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < AUTO_QUEUE_LOW_WATER) void fillAuto();
     // Consecutive presses in one JS turn coalesce into the latest selection.
     Promise.resolve().then(() => {
       if (intent === nextIntent.current) void loadCurrent({ autoPlay: true, intentAt });
