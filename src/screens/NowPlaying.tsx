@@ -710,7 +710,7 @@ const styles = StyleSheet.create({
   deviceButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   utilities: { marginTop: SIZES.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  utilityButton: { flexGrow: 1, minWidth: 64, borderRadius: SIZES.radius.sm, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
+  utilityButton: { minWidth: 88, borderRadius: SIZES.radius.sm, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SIZES.xs, paddingVertical: SIZES.xs },
   utilityLabel: { marginTop: 4, ...TYPE.caption, color: THEME.text.secondary, textAlign: 'center' },
   utilityLabelActive: { color: THEME.accent.secondary },
   errorBanner: {

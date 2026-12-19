@@ -14,6 +14,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { MusicArtwork } from '../components/common/MusicArtwork';
 import { TrackRow } from '../components/lists/TrackRow';
 import { useSnackbar } from '../components/common/SnackbarContext';
+import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 
 type ArtistParams = { artistId?: string; name: string; imageUrl?: string };
 
@@ -36,6 +37,7 @@ export default function ArtistScreen() {
   const { show } = useSnackbar();
   const { liked, playlists, history } = useLibrary();
   const { playTrack, currentTrack, isPlaying } = usePlayer();
+  const { completed } = useOfflineDownloads();
   const params = (route.params ?? {}) as ArtistParams;
   const name = params.name;
 
@@ -93,6 +95,8 @@ export default function ArtistScreen() {
 
   const hero = params.imageUrl ?? songs[0]?.albumImageUrl;
   const similar = related.length ? related : others;
+  const savedOffline = songs.filter((track) => completed.some((record) => record.trackId === track.id)).length;
+  const albums = new Set(songs.map((track) => track.album).filter(Boolean)).size;
 
   const toggleFollow = async () => {
     const saved = await readJson<Record<string, boolean>>(STORAGE_KEYS.followedArtists, {});
@@ -128,9 +132,7 @@ export default function ArtistScreen() {
             <Text style={styles.eyebrow}>ARTIST</Text>
             <Text style={styles.heroName} numberOfLines={2}>{name}</Text>
             <Text style={styles.heroFacts}>
-              {librarySongs.length
-                ? `${librarySongs.length} ${librarySongs.length === 1 ? 'song' : 'songs'} in your library`
-                : 'Not in your library yet'}
+              {librarySongs.length ? 'In your library' : 'Not in your library yet'}
             </Text>
           </View>
         </View>
@@ -160,15 +162,18 @@ export default function ArtistScreen() {
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>About the artist</Text>
-          <View style={styles.aboutRow}>
-            <MusicArtwork uri={hero} style={styles.aboutArt} iconSize={22} label={name} />
-            <View style={styles.aboutCopy}>
-              <Text style={styles.aboutName} numberOfLines={1}>{name}</Text>
-              <Text style={styles.aboutMeta} numberOfLines={2}>
-                {songs.length
-                  ? `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} available · ${librarySongs.length} saved in your library`
-                  : 'No songs available yet'}
-              </Text>
+          <View style={styles.statRow}>
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{songs.length}</Text>
+              <Text style={styles.statLabel}>{songs.length === 1 ? 'Song' : 'Songs'}</Text>
+            </View>
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{savedOffline}</Text>
+              <Text style={styles.statLabel}>Saved offline</Text>
+            </View>
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{albums}</Text>
+              <Text style={styles.statLabel}>{albums === 1 ? 'Album' : 'Albums'}</Text>
             </View>
           </View>
         </View>
@@ -261,11 +266,10 @@ const styles = StyleSheet.create({
   followText: { fontFamily: FONTS.medium, fontSize: 14, color: THEME.text.primary },
   card: { marginTop: SIZES.md, marginHorizontal: SIZES.md, padding: SIZES.md, borderRadius: SIZES.radius.md, backgroundColor: THEME.surface.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.glassBorder },
   cardTitle: { fontFamily: FONTS.bold, fontSize: 17, color: THEME.text.primary },
-  aboutRow: { flexDirection: 'row', alignItems: 'center', marginTop: SIZES.sm },
-  aboutArt: { width: 52, height: 52, borderRadius: 26 },
-  aboutCopy: { flex: 1, marginLeft: SIZES.sm },
-  aboutName: { fontFamily: FONTS.medium, fontSize: 16, color: THEME.text.primary },
-  aboutMeta: { fontFamily: FONTS.regular, fontSize: 13, color: THEME.text.secondary, marginTop: 2 },
+  statRow: { flexDirection: 'row', marginTop: SIZES.sm, gap: SIZES.lg },
+  stat: { minWidth: 64 },
+  statValue: { fontFamily: FONTS.bold, fontSize: 20, color: THEME.text.primary },
+  statLabel: { fontFamily: FONTS.regular, fontSize: 12, color: THEME.text.secondary, marginTop: 1 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: SIZES.md, marginTop: SIZES.lg, marginBottom: SIZES.xs },
   sectionTitle: { fontFamily: FONTS.bold, fontSize: 19, color: THEME.text.primary },
   empty: { fontFamily: FONTS.regular, fontSize: 14, color: THEME.text.secondary, paddingHorizontal: SIZES.md, paddingVertical: SIZES.sm },
