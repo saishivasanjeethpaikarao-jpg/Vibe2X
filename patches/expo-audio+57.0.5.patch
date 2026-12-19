@@ -8,7 +8,18 @@
  import java.lang.ref.WeakReference
  
  private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
-@@ -62,6 +63,15 @@
+@@ -37,6 +38,10 @@
+   player = ExoPlayer.Builder(context)
+     .setLooper(context.mainLooper)
+     .setAudioAttributes(AudioAttributes.DEFAULT, false)
++    // Keep the device and the network alive while audio plays. Without this a
++    // phone in a pocket drops the next track's load when the screen turns off:
++    // the queue is still there, the app is just no longer allowed to fetch it.
++    .setWakeMode(C.WAKE_MODE_NETWORK)
+     .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
+     .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
+     .apply {
+@@ -62,6 +67,15 @@
  
    // Lock screen controls
    var isActiveForLockScreen = false

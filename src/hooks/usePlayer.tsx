@@ -42,7 +42,7 @@ import { PlaybackTiming } from '../playback/timing';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
-import { DOWNLOADS_ORIGIN, connectivity, downloadFallbackTracks } from '../offline/downloadFallback';
+import { DOWNLOADS_ORIGIN, connectivity } from '../offline/downloadFallback';
 
 async function connectionIsOffline(): Promise<boolean> {
   try {
@@ -691,22 +691,14 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         offline = offline || networkRef.current === 'offline' || await connectionIsOffline() || (!usingDownloadedFile && exhaustedConnectionRetries);
         if (!transition.current.isCurrent(id)) return;
         if (offline && options.autoPlay !== false) {
+          // His queue is his. A dropped connection used to replace it with the
+          // downloads list, which is how a queue he built at 3am turned into
+          // "only downloaded songs played" and the queue disappeared. Nothing
+          // here touches the queue: it is kept exactly as it is, the failure is
+          // said plainly, and resumeStreamingQueue() picks it up again from the
+          // same track and position when the connection returns.
           if (!interruptedQueue.current && queueRef.current.context !== DOWNLOADS_ORIGIN) {
             interruptedQueue.current = { queue: queueRef.current.snapshot(), startPosition: options.startPosition };
-          }
-          const attempted = new Set(options.fallbackAttempted);
-          attempted.add(track.id);
-          const downloads = downloadFallbackTracks(queueRef.current.upcoming, offlineMediaService.library.all(), attempted);
-          if (downloads.length) {
-            preloader.cancel();
-            autoSession.current++;
-            autoFill.current = null;
-            refreshAfterNext.current = false;
-            queueRef.current.setTracks(downloads, 0, DOWNLOADS_ORIGIN);
-            bumpQueue();
-            persistQueue();
-            void loadCurrent({ autoPlay: true, intentAt: options.intentAt, fallbackAttempted: attempted });
-            return;
           }
           failureActive.current = true;
           transition.current.advance(id, 'failed');
@@ -714,7 +706,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           setTransitionFeedback('failed');
           setPendingTrack(track);
           setError(null);
-          setConnectionNotice(options.fallbackAttempted ? 'No playable downloads are left.' : 'No downloaded songs are available to play.');
+          setConnectionNotice(
+            options.fallbackAttempted
+              ? 'No connection yet. Your queue is kept; playback resumes when it is back.'
+              : 'No connection right now. Your queue is kept; playback resumes when the connection is back.'
+          );
           return;
         }
 
