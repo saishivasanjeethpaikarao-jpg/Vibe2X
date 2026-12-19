@@ -43,12 +43,12 @@ jobs:
       - name: Install dependencies and verify the native patch
         run: npm ci
 
-      - name: Test playback completion handling
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts
+      - name: Test playback and queue behaviour
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts
 
       - name: Set the APK version code
         env:
-          APK_VERSION_CODE: '13'
+          APK_VERSION_CODE: '14'
         run: |
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -254,9 +254,11 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            if [[ "$GITHUB_RUN_NUMBER" == 13 ]]; then
-              echo '### What changed in Build 13'
-              echo '- Playback ignores premature completion events without suppressing the real end of the track. This keeps the queue from skipping too early or going silent after the song finishes.'
+            if [[ "$GITHUB_RUN_NUMBER" == 14 ]]; then
+              echo '### What changed in Build 14'
+              echo '- Smart Continue keeps about fifteen picks queued ahead and refills as the queue drains, instead of leaving a queue of one or two after a tap from Search or any other list.'
+              echo '- A refill keeps going when one of its sources cannot be read, and Settings shows the last fill so a short queue can be traced to the source that did not answer.'
+              echo '- Optional mood matching from the recommendation service, best effort: it only changes the order when the service answers, and it stops calling when the provider reports a billing problem.'
               echo
             fi
             echo '### Commit history'
