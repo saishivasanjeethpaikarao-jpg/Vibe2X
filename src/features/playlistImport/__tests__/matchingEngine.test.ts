@@ -19,9 +19,13 @@ function playlist(titles: string[]): SourcePlaylist {
       title, artists: ['Singer'], album: 'Film', duration: 200 })) };
 }
 
+// Tests run the matcher on its real logic with the waiting turned down to zero,
+// so a retry costs nothing but a call.
+const FAST = { retryDelaysMs: [0, 0, 0], outageBaseMs: 0, outageMaxMs: 0, queryTimeoutMs: 50 };
+
 function engine(searchTracks: (query: string, signal: AbortSignal) => Promise<Track[]>, getYouTubeTrack?: (id: string, signal: AbortSignal) => Promise<Track>) {
   const unused = { fetchPlaylist: async () => { throw new Error('not used'); } };
-  return new PlaylistImportEngine({ youtube: unused, spotify: unused, searchTracks, getYouTubeTrack });
+  return new PlaylistImportEngine({ youtube: unused, spotify: unused, searchTracks, getYouTubeTrack }, FAST);
 }
 
 describe('bounded progressive metadata import', () => {
@@ -100,12 +104,27 @@ describe('bounded progressive metadata import', () => {
     await expect(engine(search).matchMetadata(playlist(['Song']), controller.signal)).rejects.toThrow('cancelled');
   });
 
-  it('stops hammering the provider during a broad outage and marks remaining rows as temporary', async () => {
+  it('keeps trying during a broad outage instead of latching every remaining row', async () => {
     const search = vi.fn(async () => { throw new Error('Network request failed'); });
-    const input = playlist(Array.from({ length: 100 }, (_, index) => `Song ${index}`));
+    const input = playlist(Array.from({ length: 20 }, (_, index) => `Song ${index}`));
     const results = await engine(search).matchMetadata(input, new AbortController().signal);
-    expect(search.mock.calls.length).toBeLessThan(10);
-    expect(results).toHaveLength(100);
+    // Every row was actually attempted, more than once: no row is written off
+    // without a request being made for it.
+    expect(search.mock.calls.length).toBeGreaterThanOrEqual(20 * 4);
+    expect(results).toHaveLength(20);
     expect(results.every((item) => item.failureReason === 'NETWORK_TIMEOUT' || item.failureReason === 'PROVIDER_ERROR')).toBe(true);
+  }, 30_000);
+
+  it('recovers a row once the provider answers again', async () => {
+    let calls = 0;
+    const search = vi.fn(async (query: string) => {
+      calls += 1;
+      // The first attempts fail, the way a throttled or flapping resolver does.
+      if (calls <= 3) throw new Error('Network request failed');
+      return [track(query.replace(/ Singer$/, ''))];
+    });
+    const result = await engine(search).matchMetadata(playlist(['Recovered']), new AbortController().signal);
+    expect(result[0].failureReason).toBeUndefined();
+    expect(result[0].selectedTrack?.title).toBe('Recovered');
   });
 });

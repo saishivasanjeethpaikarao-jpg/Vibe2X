@@ -22,8 +22,34 @@ export type EngineDependencies = {
   getYouTubeTrack?: (videoId: string, signal: AbortSignal) => Promise<Track>;
 };
 
-const MATCH_WORKERS = 4;
-const MATCH_QUERY_TIMEOUT_MS = 16_000;
+const MATCH_WORKERS = 3;
+
+/**
+ * Timings the matcher runs on. Injectable so tests do not have to sit through
+ * real backoff, and so a future setting can tune them without touching logic.
+ */
+export type MatchTiming = {
+  /** Waits between attempts for one query: a throttle needs longer than a hiccup. */
+  retryDelaysMs: number[];
+  /** When the provider looks down, hold the workers instead of failing every row. */
+  outageBaseMs: number;
+  outageMaxMs: number;
+  queryTimeoutMs: number;
+};
+
+export const DEFAULT_MATCH_TIMING: MatchTiming = {
+  retryDelaysMs: [600, 1_800, 4_000],
+  outageBaseMs: 2_000,
+  outageMaxMs: 20_000,
+  queryTimeoutMs: 16_000,
+};
+
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) { reject(cancelled()); return; }
+  const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+  const onAbort = () => { clearTimeout(timer); reject(cancelled()); };
+  signal.addEventListener('abort', onAbort, { once: true });
+});
 
 function youtubeId(url?: string): string | null {
   if (!url) return null;
@@ -40,7 +66,7 @@ const cancelled = () =>
   appErrorWithMessage('import_cancelled', 'Import cancelled. Nothing was saved.');
 
 export class PlaylistImportEngine {
-  constructor(private dependencies: EngineDependencies) {}
+  constructor(private dependencies: EngineDependencies, private timing: MatchTiming = DEFAULT_MATCH_TIMING) {}
 
   detect(input: string): ParsedPlaylistUrl | null {
     return parsePlaylistUrl(input);
@@ -85,7 +111,37 @@ export class PlaylistImportEngine {
     let completed = 0;
     let cursor = 0;
     let consecutiveProviderFailures = 0;
-    let providerOutage = false;
+    /**
+     * A provider that looks down is a pause, never a verdict.
+     *
+     * This used to be a latch: a few failures in a row marked every remaining
+     * track as temporarily failed without a single request being made, which
+     * is how an import of 108 songs ended with 72 "could not be checked".
+     * Now the workers wait out a backoff and try again.
+     */
+    let outageUntil = 0;
+    let outageStreak = 0;
+
+    const holdDuringOutage = async () => {
+      const now = Date.now();
+      if (now < outageUntil) await sleep(outageUntil - now, signal);
+    };
+
+    const noteProviderFailure = async (kind: string) => {
+      consecutiveProviderFailures += 1;
+      if (kind === 'rate_limited' || consecutiveProviderFailures >= MATCH_WORKERS) {
+        outageStreak += 1;
+        const wait = Math.min(this.timing.outageMaxMs, this.timing.outageBaseMs * 2 ** (outageStreak - 1));
+        outageUntil = Math.max(outageUntil, Date.now() + wait);
+        consecutiveProviderFailures = 0;
+        await holdDuringOutage();
+      }
+    };
+
+    const noteProviderSuccess = () => {
+      consecutiveProviderFailures = 0;
+      outageStreak = 0;
+    };
     const stats = { normalizationMs: 0, rankingMs: 0, providerMs: 0, providerCalls: 0, queryCacheHits: 0, sourceCacheHits: 0 };
 
     const search = (query: string, filter: 'Songs' | 'All' = 'Songs'): Promise<Track[]> => {
@@ -99,29 +155,41 @@ export class PlaylistImportEngine {
         const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });
         const onAbort = () => { controller.abort(); rejectAbort(cancelled()); };
         signal.addEventListener('abort', onAbort, { once: true });
-        let timer: ReturnType<typeof setTimeout> | undefined;
         const began = Date.now();
         try {
-          if (signal.aborted) throw cancelled();
-          const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              controller.abort();
-              reject(appErrorWithMessage('timeout', 'Search timed out.'));
-            }, MATCH_QUERY_TIMEOUT_MS);
-          });
-          const tracks = await Promise.race([this.dependencies.searchTracks(query, controller.signal, filter), timeout, aborted]);
-          consecutiveProviderFailures = 0;
-          return tracks;
-        } catch (error) {
-          if (signal.aborted) throw cancelled();
-          const kind = toAppError(error, 'provider_failed').kind;
-          consecutiveProviderFailures++;
-          if (kind === 'rate_limited' || consecutiveProviderFailures >= MATCH_WORKERS) providerOutage = true;
-          if (controller.signal.aborted) throw appErrorWithMessage('timeout', 'Search timed out.');
-          throw error;
+          for (let attempt = 0; ; attempt += 1) {
+            if (signal.aborted) throw cancelled();
+            await holdDuringOutage();
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              const timeout = new Promise<never>((_, reject) => {
+                timer = setTimeout(() => {
+                  controller.abort();
+                  reject(appErrorWithMessage('timeout', 'Search timed out.'));
+                }, this.timing.queryTimeoutMs);
+              });
+              const tracks = await Promise.race([this.dependencies.searchTracks(query, controller.signal, filter), timeout, aborted]);
+              noteProviderSuccess();
+              return tracks;
+            } catch (error) {
+              if (signal.aborted) throw cancelled();
+              const kind = toAppError(error, 'provider_failed').kind;
+              const retriable = kind === 'network' || kind === 'timeout' || kind === 'rate_limited' || kind === 'provider_failed';
+              if (!retriable || attempt >= this.timing.retryDelaysMs.length) {
+                await noteProviderFailure(kind);
+                if (kind === 'timeout') throw appErrorWithMessage('timeout', 'Search timed out.');
+                throw error;
+              }
+              // Back off and try this same query again: a throttle or a dropped
+              // request is not a reason to call the song unmatched.
+              const delay = this.timing.retryDelaysMs[attempt] + Math.floor(Math.random() * 250);
+              await sleep(kind === 'rate_limited' ? delay * 2 : delay, signal);
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+          }
         } finally {
           stats.providerMs += Date.now() - began;
-          if (timer) clearTimeout(timer);
           signal.removeEventListener('abort', onAbort);
         }
       })();
@@ -130,7 +198,7 @@ export class PlaylistImportEngine {
     };
 
     const matchOne = async (source: SourceTrack): Promise<Omit<SpotifyTrackMatch, 'source'>> => {
-      if (providerOutage) return { confidence: 'NO_MATCH', alternatives: [], selectedTrack: null, reviewed: true, failureReason: 'PROVIDER_ERROR' };
+      await holdDuringOutage();
       const candidates = new Map<string, Track>();
       const directId = youtubeId(source.sourceUrl);
       if (directId && this.dependencies.getYouTubeTrack) {
@@ -145,10 +213,7 @@ export class PlaylistImportEngine {
         } catch (error) {
           if (signal.aborted) throw cancelled();
           const kind = toAppError(error, 'provider_failed').kind;
-          if (kind === 'network' || kind === 'timeout' || kind === 'rate_limited') {
-            consecutiveProviderFailures++;
-            if (kind === 'rate_limited' || consecutiveProviderFailures >= MATCH_WORKERS) providerOutage = true;
-          }
+          if (kind === 'network' || kind === 'timeout' || kind === 'rate_limited') await noteProviderFailure(kind);
           // A stale/unavailable URL is not evidence that title metadata cannot match.
         } finally {
           stats.providerMs += Date.now() - metadataStarted;
@@ -167,7 +232,7 @@ export class PlaylistImportEngine {
       let searchFailure: 'NETWORK_TIMEOUT' | 'PROVIDER_ERROR' | undefined;
       for (const query of queries) {
         if (signal.aborted) throw cancelled();
-        if (providerOutage) return best.confidence === 'NO_MATCH' ? { ...best, failureReason: 'PROVIDER_ERROR' } : best;
+        await holdDuringOutage();
         try {
           for (const track of await search(query)) candidates.set(track.id, track);
         } catch (error) {
@@ -188,7 +253,7 @@ export class PlaylistImportEngine {
       // The ordinary Search screen uses the provider's All filter. Songs-only
       // results can omit uploads that Search can find, so try that same path
       // once before declaring a metadata row unmatched.
-      if (best.confidence !== 'HIGH' && !providerOutage) {
+      if (best.confidence !== 'HIGH') {
         try {
           for (const track of await search(source.title, 'All')) candidates.set(track.id, track);
           best = rank(source);
