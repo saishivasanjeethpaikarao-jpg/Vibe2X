@@ -1,13 +1,14 @@
 {
-  "version": "0.1.0",
-  "buildNumber": 26,
+  "version": "0.1.27",
+  "buildNumber": 27,
   "notes": [
-    "The media card on the lock screen and in the notification now shows the real cover instead of an empty square: the cover is saved locally where Android can read it.",
-    "Tapping that media card opens Vibe2X.",
-    "The play, pause and skip buttons on that card keep working while the app is rebuilding its player in the background, instead of the card disappearing when a tap arrives.",
-    "Warming the next track now waits for Wi-Fi unless you have allowed downloads over mobile data.",
-    "arm64-v8a only, so the download stays about half the size."
+    "The media card now appears whenever you play, not only after a restart, and keeps working when you tap it.",
+    "The update screen tells you which build you are on, and says Completed once an update is installed.",
+    "Playlist import no longer gives up on your tracks. It retries by itself, keeps what it already matched if the app closes, and lets you find any missing track yourself.",
+    "Tapping a song plays it. Artist and album moved into the 3-dot menu.",
+    "New: exclude a track from your taste profile.",
+    "Language tiles show the cover of what they tap into."
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.0-26.1/Vibe2X-0.1.0-android-26.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.27/Vibe2X-0.1.27-android-27.apk"
 }
