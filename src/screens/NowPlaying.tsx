@@ -26,8 +26,10 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Download,
   Timer,
   Share2,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react-native';
@@ -56,6 +58,8 @@ import { Track } from '../core/types';
 import { createSwipeGuard, swipeDirection } from '../core/swipeGuard';
 import { useArtworkTint } from '../hooks/useArtworkTint';
 import { LinearGradient } from 'expo-linear-gradient';
+import { downloadManager, offlineMediaService } from '../offline/runtime';
+import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { hexToRgb } from '../theme/artworkTint';
 
 /** The tint as an rgba string, so the wash can fade without washing out the ground. */
@@ -119,6 +123,7 @@ export default function NowPlayingScreen() {
   const { isLiked, toggleLike } = useLibrary();
   const { show } = useSnackbar();
   const [panel, setPanel] = useState<'tools' | 'card' | 'more' | null>(null);
+  const { completed } = useOfflineDownloads();
   const [showSource, setShowSource] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [addingTrack, setAddingTrack] = useState<Track | null>(null);
@@ -211,6 +216,7 @@ export default function NowPlayingScreen() {
   if (!shownTrack) return null;
 
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
+  const savedOffline = Boolean(currentTrack && completed.some((record) => record.trackId === currentTrack.id));
   const transitioning = transitionState === 'resolving' || transitionState === 'preparing' || transitionState === 'buffering';
   const busy = transitionFeedback === 'preparing' || transitionFeedback === 'long';
   const pendingMessage = transitionFeedback === 'long' ? 'Taking a little longer…' : 'Getting your next vibe…';
@@ -452,6 +458,18 @@ export default function NowPlayingScreen() {
               <View style={styles.mixPillIcon}><Sparkles color={THEME.text.primary} size={18} /></View>
               <Text style={styles.mixPillText}>Start Mix with this song</Text>
             </PressableScale>
+            <MoreRow
+              label={savedOffline ? 'Remove offline copy' : 'Save for offline'}
+              Icon={savedOffline ? Trash2 : Download}
+              onPress={() => {
+                setPanel(null);
+                if (!currentTrack) return;
+                if (savedOffline) { void offlineMediaService.remove(currentTrack.id).then(() => show('Offline copy removed')); return; }
+                void downloadManager.download([currentTrack])
+                  .then((summary) => show(summary.failed ? 'Could not save offline' : summary.streamingOnly === summary.total ? 'This song cannot be saved offline' : 'Saved for offline'))
+                  .catch(() => show('Could not save offline'));
+              }}
+            />
             <MoreRow
               label="Add to playlist"
               Icon={ListPlus}

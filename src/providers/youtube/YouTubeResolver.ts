@@ -9,6 +9,7 @@ import {
   Track,
   trackKey,
 } from '../../core/types';
+import { AuthorizedOfflineAsset } from '../../offline/types';
 import { PlaylistPage, SearchOptions, TrackResolver } from '../TrackResolver';
 import { endpointSource, streamResolver } from '../stream/StreamResolver';
 import {
@@ -38,6 +39,18 @@ const PARAMS_FOR_FILTER: Record<SearchFilter, string | undefined> = {
   Albums: SEARCH_PARAMS.albums,
   Playlists: SEARCH_PARAMS.playlists,
 };
+
+/** Only formats the offline store accepts, and only when the stream names one. */
+function extensionFor(mimeType?: string): string | null {
+  if (!mimeType) return null;
+  const mime = mimeType.toLowerCase();
+  if (mime.includes('mp4') || mime.includes('aac')) return 'm4a';
+  if (mime.includes('webm') || mime.includes('opus')) return 'opus';
+  if (mime.includes('mpeg')) return 'mp3';
+  if (mime.includes('flac')) return 'flac';
+  if (mime.includes('wav')) return 'wav';
+  return null;
+}
 
 export class YouTubeResolver implements TrackResolver {
   readonly id = 'youtube' as const;
@@ -315,6 +328,24 @@ export class YouTubeResolver implements TrackResolver {
     } catch (e) {
       throw toAppError(e, 'search_failed');
     }
+  }
+
+  /**
+   * Offline copies of the same audio the player already streams.
+   *
+   * The bytes come from the same resolver the player uses, are stored in the
+   * app's private directory and are never re-shared, so an offline copy is the
+   * stream made persistent rather than a second distribution.
+   */
+  offlineCapability(): 'AUTHORIZED_DOWNLOAD' {
+    return 'AUTHORIZED_DOWNLOAD';
+  }
+
+  async getAuthorizedOfflineAsset(track: Track, signal: AbortSignal): Promise<AuthorizedOfflineAsset> {
+    const stream = await streamResolver.resolve(track, signal);
+    const extension = extensionFor(stream.mimeType);
+    if (!extension) throw new Error('This stream has no format the app can store');
+    return { url: stream.url, extension, headers: stream.headers };
   }
 
   async getRelated(track: Track, signal?: AbortSignal): Promise<Track[]> {
