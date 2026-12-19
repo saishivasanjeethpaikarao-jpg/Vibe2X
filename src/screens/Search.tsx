@@ -128,6 +128,11 @@ export default function SearchScreen() {
     for (const entry of stats.topLanguages) map.set(entry.name.toLowerCase(), entry.artworkUri);
     return map;
   }, [history]);
+  /** Only languages that have a cover of their own; the heading is hidden with none. */
+  const languageTiles = useMemo(
+    () => languageChoices.filter((name) => languageArtwork.get(name.toLowerCase())),
+    [languageChoices, languageArtwork],
+  );
   const [isFocused, setIsFocused] = useState(false);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
@@ -337,9 +342,10 @@ export default function SearchScreen() {
                   </>
                 )}
 
+                {languageTiles.length > 0 && <>
                 <Text style={styles.sectionTitle} accessibilityRole="header">Languages</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow} keyboardShouldPersistTaps="handled">
-                  {languageChoices.filter((name) => languageArtwork.get(name.toLowerCase())).map((name) => (
+                  {languageTiles.map((name) => (
                     <TouchableOpacity key={name} style={styles.languageTile} activeOpacity={0.8} accessibilityRole="button"
                       accessibilityLabel={`Search ${name} songs`} onPress={() => { Keyboard.dismiss(); searchNow(`${name} songs`, 'All'); }}>
                       <MusicArtwork uri={languageArtwork.get(name.toLowerCase())} style={styles.languageArt} iconSize={22} label={name} />
@@ -347,6 +353,7 @@ export default function SearchScreen() {
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
+                </>}
               </>
             ) : (
               <>
