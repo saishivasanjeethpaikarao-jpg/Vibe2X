@@ -1,10 +1,11 @@
 {
-  "version": "0.1.32",
-  "buildNumber": 32,
+  "version": "0.1.33",
+  "buildNumber": 33,
   "notes": [
-    "Download is now in the song menu, with its state and a retry if it fails",
-    "The menu shows whether a song is downloading, downloaded, or failed, instead of a dead label"
+    "A new media card you can turn on in Settings under PLAYBACK; it is off by default and the old one keeps working until you turn it on",
+    "The new card is driven by the app, so it should not show play while a song is playing",
+    "If anything misbehaves, turn the switch off and the old card comes back"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.32/Vibe2X-0.1.32-android-32.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.33/Vibe2X-0.1.33-android-33.apk"
 }
