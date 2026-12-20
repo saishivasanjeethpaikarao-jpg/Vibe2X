@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { version as sourceVersion } from '../../../package.json';
+import { QrCode } from '../../components/rooms/QrCode';
 import { COLORS, SIZES, THEME } from '../../constants/theme';
 import { HostSnapshot } from '../../rooms/hostRoom';
 import { guestRoom } from '../../rooms/runtime';
@@ -118,6 +119,12 @@ export function LiveRoomPanel(props: {
 
       {!!code && (
         <View style={styles.codeCard}>
+          {isHost && !!host?.invite && (
+            <>
+              <QrCode text={host.invite} size={224} />
+              <Text style={styles.qrCaption}>Scan this, or type the code below</Text>
+            </>
+          )}
           <Text style={styles.codeLabel}>ROOM CODE</Text>
           <Text style={styles.code} accessibilityLabel={`Room code ${code}`}>{code}</Text>
           {isHost && !!host?.addresses.length && (
@@ -348,6 +355,7 @@ const styles = StyleSheet.create({
   },
   codeLabel: { fontSize: 10, letterSpacing: 1.6, fontWeight: '700', color: COLORS.text.secondary },
   code: { fontSize: 44, fontWeight: '700', letterSpacing: 10, color: COLORS.text.primary },
+  qrCaption: { fontSize: 12, color: COLORS.text.secondary, marginTop: SIZES.xs },
   address: { fontSize: 13, color: COLORS.text.secondary },
   shareButton: {
     marginTop: SIZES.sm,

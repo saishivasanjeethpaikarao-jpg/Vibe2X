@@ -26,12 +26,20 @@ device rather than from me.
 
 ## How it works, in one paragraph
 
-The host starts a server on port 47777 and shows a four-character code. A guest joins by the invite link
-(address, port, token) or by typing the code, which is resolved by a UDP broadcast on the local network. The
+The host starts a server on port 47777 and shows a QR and a four-character code. A guest joins by scanning
+the QR, by tapping the invite link (address, port, token), or by typing the code, which is resolved by a UDP
+broadcast on the local network. All three carry the same room; the QR and the link are the same string. The
 host downloads the song it is about to play, once, and serves that file to the room. Each guest measures the
 host's clock with NTP-style probes and reports its own measured offset once a second. A track change is one
 anchor: "this position, at this host-clock instant". Guests pre-roll, start early by a learned lead, then
 trim the playback rate by up to 0.5% to stay inside 15 ms, with a hard seek above 120 ms.
+
+## What has been checked here
+
+- `npx tsc --noEmit` clean, `npx vitest run` 508 passing.
+- The host's QR was rendered to a PNG and decoded with OpenCV's `QRCodeDetector`: it came back as exactly
+  `vibe2x://room?v=1&h=192.168.43.1&p=47777&c=K7M4&k=...&n=...`, the same string `buildInvite` produces and
+  the share sheet sends. So the code on the host's screen is a real, scannable code, not a picture of one.
 
 ## What is measured, not claimed
 
@@ -77,9 +85,11 @@ need hardware, in order:
   remove it, and needs a change in the playback layer.
 - **No buffered-ahead number.** `expo-audio` does not expose how far ahead it has buffered, so the readout
   reports stalls instead of a made-up figure.
-- **No QR in-app.** `android.permission.CAMERA` is in `blockedPermissions` in `app.json`, so the app cannot
-  scan a QR. The invite is a deep link: share it, or type the code. Showing a QR on the host needs a
-  pure-JS encoder; scanning one needs the camera permission and a scanner.
+- **Scanning a QR is not in yet.** The host shows a QR, and it encodes exactly the same string the share
+  sheet sends, so the two routes cannot drift. Reading it in-app needs `expo-camera`, which is waiting on a
+  decision before it goes in: it is the one new permission this app asks for. Until then a guest joins by
+  tapping a shared invite or typing the four-character code, and that path stays whether or not the camera
+  is ever added.
 - **The host has no trim.** The host is the clock, so its own speaker latency cannot be trimmed against
   itself. If the host is on a slow speaker, every guest is early by that much; use the guest trim instead.
 - **No host promotion.** Nobody else has the audio or the reference clock, so a new host cannot be faked.
