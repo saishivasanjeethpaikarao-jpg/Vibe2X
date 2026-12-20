@@ -12,5 +12,15 @@ declare class MediaSessionNativeModule extends NativeModule<{}> {
 /**
  * Null when this binary does not contain the card, which is every build before
  * the module was added and Expo Go. Callers must fall back to the old path.
+ *
+ * The require is wrapped because a native module that exists but fails to
+ * instantiate throws here, at import time, which is the app's launch path: a
+ * broken card must never be able to stop the app opening.
  */
-export default requireOptionalNativeModule<MediaSessionNativeModule>('VibeMediaSession');
+let loaded: MediaSessionNativeModule | null = null;
+try {
+  loaded = requireOptionalNativeModule<MediaSessionNativeModule>('VibeMediaSession');
+} catch {
+  loaded = null;
+}
+export default loaded;

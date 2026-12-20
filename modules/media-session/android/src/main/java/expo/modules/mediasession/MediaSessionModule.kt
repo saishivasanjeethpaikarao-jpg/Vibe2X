@@ -37,7 +37,7 @@ class MediaSessionModule : Module() {
      */
     Function("publish") { state: Map<String, Any?> ->
       val context = appContext.reactContext ?: return@Function false
-      MediaSessionBridge.ensureStarted(context)
+      if (!MediaSessionBridge.ensureStarted(context)) return@Function false
       MediaSessionBridge.publish(
         title = state["title"] as? String ?: "",
         artist = state["artist"] as? String ?: "",
@@ -52,9 +52,21 @@ class MediaSessionModule : Module() {
     }
 
     /** Nothing loaded: the card goes away. */
-    Function("clear") { MediaSessionBridge.clear() }
+    Function("clear") {
+      try {
+        MediaSessionBridge.clear()
+      } catch (error: Throwable) {
+        false
+      }
+    }
 
     /** What the card is showing, or null when nothing is running. */
-    Function("state") { MediaSessionBridge.state() }
+    Function("state") {
+      try {
+        MediaSessionBridge.state()
+      } catch (error: Throwable) {
+        null
+      }
+    }
   }
 }

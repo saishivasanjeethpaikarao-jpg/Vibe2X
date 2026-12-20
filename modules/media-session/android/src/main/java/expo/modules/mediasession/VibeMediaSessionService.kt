@@ -25,16 +25,25 @@ class VibeMediaSessionService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
 
-    val player = CardStatePlayer { command -> MediaSessionBridge.dispatch(command) }
-    val built = MediaSession.Builder(this, player)
-      .apply {
-        // Tapping the card opens the app; it does not deep link anywhere else.
-        buildSessionActivity()?.let { setSessionActivity(it) }
-      }
-      .build()
+    // A card that cannot be built must stop itself, not the app. This is the
+    // first thing the switch turns on, and a process death here would be a
+    // crash he cannot escape by flipping a switch back.
+    try {
+      val player = CardStatePlayer { command -> MediaSessionBridge.dispatch(command) }
+      val built = MediaSession.Builder(this, player)
+        .apply {
+          // Tapping the card opens the app; it does not deep link anywhere else.
+          buildSessionActivity()?.let { setSessionActivity(it) }
+        }
+        .build()
 
-    session = built
-    MediaSessionBridge.attach(this, built, player)
+      session = built
+      MediaSessionBridge.attach(this, built, player)
+    } catch (error: Throwable) {
+      MediaSessionBridge.detach()
+      session = null
+      stopSelf()
+    }
   }
 
   private fun buildSessionActivity(): PendingIntent? {

@@ -21,16 +21,21 @@ import { registerMediaCardApi } from './src/playback/nativeMediaCard';
 
 // The native card, if this binary carries it. Registering here keeps `expo`
 // out of the playback engine, which is loaded in tests and on web.
-registerMediaCardApi(
-  mediaSession.isMediaSessionAvailable()
-    ? {
-      isAvailable: mediaSession.isMediaSessionAvailable,
-      publish: mediaSession.publishMediaCard,
-      clear: mediaSession.clearMediaCard,
-      state: mediaSession.readMediaCardState,
-    }
-    : null
-);
+try {
+  registerMediaCardApi(
+    mediaSession.isMediaSessionAvailable()
+      ? {
+        isAvailable: mediaSession.isMediaSessionAvailable,
+        publish: mediaSession.publishMediaCard,
+        clear: mediaSession.clearMediaCard,
+        state: mediaSession.readMediaCardState,
+      }
+      : null
+  );
+} catch {
+  // A card that cannot be registered leaves the previous one in charge.
+  registerMediaCardApi(null);
+}
 import { AppConnectionBar } from './src/components/common/AppConnectionBar';
 import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';

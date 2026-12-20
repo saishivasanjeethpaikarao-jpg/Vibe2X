@@ -35,10 +35,16 @@ object MediaSessionBridge {
   fun isRunning(): Boolean = session != null && player != null
 
   /** Start the service if it is not up yet, so the card exists before a press. */
-  fun ensureStarted(context: Context) {
-    if (service != null) return
-    val intent = Intent(context, VibeMediaSessionService::class.java)
-    ContextCompat.startForegroundService(context, intent)
+  fun ensureStarted(context: Context): Boolean {
+    if (service != null) return true
+    return try {
+      val intent = Intent(context, VibeMediaSessionService::class.java)
+      ContextCompat.startForegroundService(context, intent)
+      true
+    } catch (error: Throwable) {
+      // A service that cannot start leaves the old card in charge, not a crash.
+      false
+    }
   }
 
   fun publish(
