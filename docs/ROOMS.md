@@ -85,11 +85,11 @@ need hardware, in order:
   remove it, and needs a change in the playback layer.
 - **No buffered-ahead number.** `expo-audio` does not expose how far ahead it has buffered, so the readout
   reports stalls instead of a made-up figure.
-- **Scanning a QR is not in yet.** The host shows a QR, and it encodes exactly the same string the share
-  sheet sends, so the two routes cannot drift. Reading it in-app needs `expo-camera`, which is waiting on a
-  decision before it goes in: it is the one new permission this app asks for. Until then a guest joins by
-  tapping a shared invite or typing the four-character code, and that path stays whether or not the camera
-  is ever added.
+- **The camera is the one new permission.** It is asked for only when a guest taps Scan, after a one-line
+  explanation on screen, and only to read a room's QR. Declining costs nothing: the four-character code and
+  the host's address are on the same screen and do not need the camera, and the sheet says so rather than
+  dead-ending. RECORD_AUDIO stays blocked in app.json and the camera plugin is configured with
+  recordAudioAndroid false, so the app never asks for the microphone.
 - **The host has no trim.** The host is the clock, so its own speaker latency cannot be trimmed against
   itself. If the host is on a slow speaker, every guest is early by that much; use the guest trim instead.
 - **No host promotion.** Nobody else has the audio or the reference clock, so a new host cannot be faked.
@@ -105,6 +105,7 @@ them is either invisible or broken:
 | `<RoomsRoot />` mounted once in `App.tsx` | Without it the room UI never renders. |
 | "Listen together" in the Now Playing overflow sheet | The way in. Without it, only a shared invite link reaches the room. |
 | `plugins/withRoomNet` registered in `app.json` | Sets `usesCleartextTraffic`. Without it a release build cannot load any guest audio, because Android blocks cleartext from API 28, in release builds only. Debug works and the APK does not, which is the worst way to find out. |
+| `CAMERA` out of `blockedPermissions`, `expo-camera` added | Reading a room's QR. The permission is requested at the moment of the tap, after the explanation, and never at launch. |
 
 All three are additive: no existing behaviour changes, and nothing in `src/playback`, `src/hooks/usePlayer.tsx`
 or `modules/media-session` was touched.

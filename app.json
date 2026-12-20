@@ -45,7 +45,6 @@
       ],
       "package": "io.github.saishivasanjeethpaikarao.vibe2x",
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ]
     },
@@ -64,6 +63,14 @@
       "./plugins/withReleaseSigning",
       "./plugins/withMusicApp",
       "./plugins/withRoomNet",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Vibe2X uses the camera only to read a room's QR code.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
       "expo-sqlite",
       "expo-sharing",
       [

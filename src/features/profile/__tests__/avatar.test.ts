@@ -64,9 +64,25 @@ describe('a profile photo the user picked', () => {
 });
 
 describe('the permissions the app asks for', () => {
-  it('blocks the camera and the microphone, which nothing in the app uses', () => {
+  it('still never asks for the microphone', () => {
     const blocked: string[] = appConfig.expo.android.blockedPermissions ?? [];
-    expect(blocked).toContain('android.permission.CAMERA');
     expect(blocked).toContain('android.permission.RECORD_AUDIO');
+  });
+
+  it('asks for the camera only to read a room QR, and says so in the prompt', () => {
+    // The camera was blocked while nothing used it. Rooms reads a QR, so it is
+    // allowed now, and the two things that must stay true are pinned here: the
+    // microphone stays blocked, and the prompt explains the camera.
+    const blocked: string[] = appConfig.expo.android.blockedPermissions ?? [];
+    expect(blocked).not.toContain('android.permission.CAMERA');
+
+    const plugins = (appConfig.expo.plugins ?? []) as unknown[];
+    const camera = plugins.find((entry) => Array.isArray(entry) && entry[0] === 'expo-camera');
+    expect(Array.isArray(camera)).toBe(true);
+    if (!Array.isArray(camera)) return;
+
+    const options = camera[1] as { cameraPermission?: string; recordAudioAndroid?: boolean };
+    expect(options.recordAudioAndroid).toBe(false);
+    expect(String(options.cameraPermission)).toMatch(/QR/);
   });
 });

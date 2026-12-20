@@ -6,6 +6,7 @@ import { isPrivateIPv4, RoomInvite } from '../../rooms/invite';
 import { normalizeRoomCode } from '../../rooms/roomCode';
 import { lookupRoom } from '../../../modules/room-net';
 import { roomPanelStyles as shared } from './CreateRoomPanel';
+import { ScanQrSheet } from './ScanQrSheet';
 
 /**
  * Join a room.
@@ -28,6 +29,7 @@ export function JoinRoomPanel(props: {
   const [name, setName] = useState('Guest');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   const find = async () => {
     const normalized = normalizeRoomCode(code);
@@ -88,8 +90,19 @@ export function JoinRoomPanel(props: {
       </View>
 
       {!invite && (
+        <TouchableOpacity
+          style={shared.primary}
+          onPress={() => setScanning(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Scan the room's QR code"
+        >
+          <Text style={shared.primaryText}>Scan the QR</Text>
+        </TouchableOpacity>
+      )}
+
+      {!invite && (
         <View style={shared.card}>
-          <Text style={shared.label}>Room code</Text>
+          <Text style={shared.label}>Or type the code</Text>
           <TextInput
             value={code}
             onChangeText={(text) => setCode(text.toUpperCase())}
@@ -183,6 +196,17 @@ export function JoinRoomPanel(props: {
       <TouchableOpacity style={shared.ghost} onPress={props.onCancel} accessibilityRole="button" accessibilityLabel="Close">
         <Text style={shared.ghostText}>Close</Text>
       </TouchableOpacity>
+
+      <ScanQrSheet
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onUseCode={() => setScanning(false)}
+        onScanned={(scanned) => {
+          setInvite(scanned);
+          setScanning(false);
+          setStatus(null);
+        }}
+      />
     </ScrollView>
   );
 }
