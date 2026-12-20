@@ -190,6 +190,7 @@ function parseStatus(value: unknown): MemberStatus | null {
     playing: source.playing === true,
     buffering: source.buffering === true,
     link: link(source.link),
+    audioError: text(source.audioError, 200),
   };
 }
 

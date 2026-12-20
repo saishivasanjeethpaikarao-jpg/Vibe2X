@@ -111,6 +111,9 @@ class RoomNetModule : Module() {
 
     Function("clientCount") { server?.clientCount() ?: 0 }
 
+    /** Request and byte counters, so a silent guest can be diagnosed. */
+    Function("serverStats") { server?.stats() ?: emptyMap<String, Any?>() }
+
     Function("serverPort") { boundPort }
 
     Function("addresses") { RoomServer.localAddresses() }

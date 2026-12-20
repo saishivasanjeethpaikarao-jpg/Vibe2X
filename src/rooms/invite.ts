@@ -9,7 +9,10 @@ import { normalizeRoomCode } from './roomCode';
  */
 export type RoomInvite = {
   code: string;
+  /** The first address to try. Always one of `hosts`. */
   host: string;
+  /** Every address the host advertises, in order. A phone has several. */
+  hosts?: string[];
   port: number;
   token: string;
   name: string;
@@ -18,14 +21,16 @@ export type RoomInvite = {
 export const INVITE_SCHEME = 'vibe2x://room';
 
 export function buildInvite(invite: RoomInvite): string {
+  const hosts = invite.hosts?.length ? invite.hosts : [invite.host];
   const params = [
     `v=1`,
-    `h=${encodeURIComponent(invite.host)}`,
+    `h=${encodeURIComponent(hosts[0])}`,
+    hosts.length > 1 ? `alt=${encodeURIComponent(hosts.slice(1).join(','))}` : '',
     `p=${invite.port}`,
     `c=${encodeURIComponent(invite.code)}`,
     `k=${encodeURIComponent(invite.token)}`,
     `n=${encodeURIComponent(invite.name)}`,
-  ];
+  ].filter(Boolean);
   return `${INVITE_SCHEME}?${params.join('&')}`;
 }
 
@@ -53,9 +58,18 @@ export function parseInvite(url: string | null | undefined): RoomInvite | null {
   // Only an address on a local network is a room address.
   if (!isPrivateIPv4(host)) return null;
 
+  // A phone has a Wi-Fi address and a hotspot address, and the guest has no
+  // way to know which one it can reach. The invite carries both.
+  const alternates = (params.get('alt') ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => isPrivateIPv4(entry) && entry !== host);
+  const hosts = [host, ...alternates];
+
   return {
     code,
     host,
+    hosts,
     port,
     token,
     name: (params.get('n') ?? 'Room').slice(0, 40),

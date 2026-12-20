@@ -116,3 +116,28 @@ or `modules/media-session` was touched.
 npx tsc --noEmit          # the whole app, including the room code
 npx vitest run src/rooms  # protocol, clock, timeline, invite, readout, and the simulated room
 ```
+
+## When a guest is silent
+
+There is no capture, no encoder and no frame stream in this design. The host resolves a song once, downloads
+it to its cache, and serves that file over HTTP with byte ranges; a guest fetches it and plays it with
+`expo-audio`. So "no audio" has exactly three places it can come from, and the room sheet now shows which
+one:
+
+| What the sheet says | What it means |
+| --- | --- |
+| `No guest has asked this phone for audio yet.` | The guest never got as far as fetching. Its socket is connected, so the room control path works but the audio request never arrived. |
+| `Server: N requests, X MB served` | The guest did fetch. If `PLAY` is still large, the problem is on the guest's player, not the network. |
+| `The host answered 404 for this song.` | The host has no file registered for that track: its own resolve or download failed. Look at the host's error line. |
+| `This phone could not reach the host at 192.168.43.1…` | The guest's preflight could not open an HTTP connection to the host. Wrong network, wrong address, or the host's server is not running. |
+| `audio: <player message>` under a guest's row | The host's server answered and the guest's player still refused the stream. That is the player's own error, verbatim. |
+
+The guest screen shows the same thing from its side: the address it is streaming from, the transport, and a
+**Try the audio again** button that re-runs the load.
+
+The invite carries every address the host has, not just one, and the guest tries each until one answers. A
+phone has a Wi-Fi address and a hotspot address and the guest has no way to know which it can reach.
+
+**The sync test click does not test the audio path.** It plays a bundled tone on each phone, so it proves
+the clock and the timeline and nothing about streaming. Test audio with a real song.
+

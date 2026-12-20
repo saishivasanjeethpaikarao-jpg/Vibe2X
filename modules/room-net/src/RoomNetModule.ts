@@ -1,6 +1,13 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 
-import { RoomLookupResult, RoomNetEvents, RoomServerInfo, RoomServerOptions, RoomTrackRegistration } from './RoomNet.types';
+import {
+  RoomLookupResult,
+  RoomNetEvents,
+  RoomServerInfo,
+  RoomServerOptions,
+  RoomServerStats,
+  RoomTrackRegistration,
+} from './RoomNet.types';
 
 declare class RoomNetNativeModule extends NativeModule<RoomNetEvents> {
   isAvailable(): boolean;
@@ -16,6 +23,7 @@ declare class RoomNetNativeModule extends NativeModule<RoomNetEvents> {
   serverPort(): number;
   addresses(): string[];
   lookupRoom(code: string, lookupPort: number, timeoutMs: number): Promise<RoomLookupResult>;
+  serverStats(): RoomServerStats;
 }
 
 /**

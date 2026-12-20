@@ -59,6 +59,11 @@ export type MemberStatus = {
   playing: boolean;
   buffering: boolean;
   link: RoomLink;
+  /**
+   * Why this device's player has no sound, when it has none. Null while it is
+   * working. This is what turns "the guest is silent" into a diagnosis.
+   */
+  audioError: string | null;
 };
 
 export type RoomState = {
@@ -75,6 +80,10 @@ export type RoomState = {
 
 /** A guest's live view of itself, for the readout. */
 export type GuestReading = MemberStatus & {
+  /** Whether the player has ever reported a position past the start. */
+  started: boolean;
+  /** Where the guest is fetching audio from, for the room sheet. */
+  streamUrl: string | null;
   /** Host clock minus local monotonic clock, ms. */
   clockOffsetMs: number;
   /** The rate the guest is currently trimming with, 1 when none. */

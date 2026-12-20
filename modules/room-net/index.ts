@@ -1,5 +1,12 @@
 import RoomNetModule from './src/RoomNetModule';
-import { RoomLookupResult, RoomNetEvents, RoomServerInfo, RoomServerOptions, RoomTrackRegistration } from './src/RoomNet.types';
+import {
+  RoomLookupResult,
+  RoomNetEvents,
+  RoomServerInfo,
+  RoomServerOptions,
+  RoomServerStats,
+  RoomTrackRegistration,
+} from './src/RoomNet.types';
 
 export * from './src/RoomNet.types';
 export { default as RoomNetModule } from './src/RoomNetModule';
@@ -90,6 +97,15 @@ export function localAddresses(): string[] {
     return RoomNetModule?.addresses() ?? [];
   } catch {
     return [];
+  }
+}
+
+/** What the host server has actually served, for the room sheet. */
+export function roomServerStats(): RoomServerStats | null {
+  try {
+    return RoomNetModule?.serverStats() ?? null;
+  } catch {
+    return null;
   }
 }
 

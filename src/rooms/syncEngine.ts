@@ -31,6 +31,10 @@ export class GuestSyncEngine {
   private positionSec = 0;
   private playing = false;
   private loaded = false;
+  /** The player's own last error, if it has one. Silence has a reason. */
+  private lastError: string | null = null;
+  /** True once the player has ever reported a position past the start. */
+  private started = false;
 
   private timer: ReturnType<typeof setInterval> | null = null;
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
@@ -63,7 +67,11 @@ export class GuestSyncEngine {
       this.buffering = Boolean(status?.isBuffering);
       this.playing = Boolean(status?.playing);
       this.loaded = Boolean(status?.isLoaded);
-      if (typeof status?.currentTime === 'number') this.positionSec = status.currentTime;
+      if (typeof status?.currentTime === 'number') {
+        this.positionSec = status.currentTime;
+        if (status.currentTime > 0.05) this.started = true;
+      }
+      if (status?.error) this.lastError = String(status.error);
       if (this.buffering && !wasBuffering) this.stalls += 1;
     });
 
@@ -72,11 +80,11 @@ export class GuestSyncEngine {
     this.loaded = false;
     this.stalls = 0;
     this.rate = 1;
+    this.started = false;
+    this.lastError = null;
     this.lastSeekAtMs = Number.NEGATIVE_INFINITY;
 
-    if (!this.timer) {
-      this.timer = setInterval(() => this.evaluate(), EVALUATION_INTERVAL_MS);
-    }
+    this.ensureLoop();
   }
 
   /**
@@ -87,6 +95,9 @@ export class GuestSyncEngine {
     this.anchor = anchor;
     if (!this.player) return;
 
+    // The loop is what makes a late start recoverable, so it starts here as
+    // well as in load(). A click track replaces the player without loading one.
+    this.ensureLoop();
     this.cancelPendingStart();
 
     const hostNowMs = this.clock.localToHost(now());
@@ -100,13 +111,13 @@ export class GuestSyncEngine {
     }
 
     if (plan.immediate) {
-      void this.startAt(plan.seekToSec + this.trimMs / 1000);
+      void this.startAt(anchor);
       return;
     }
 
     this.pendingStart = setTimeout(() => {
       this.pendingStart = null;
-      void this.startAt(plan.seekToSec + this.trimMs / 1000);
+      void this.startAt(anchor);
     }, Math.max(0, plan.waitMs));
   }
 
@@ -137,6 +148,13 @@ export class GuestSyncEngine {
     });
     this.player = player;
     this.url = 'click';
+    this.loaded = false;
+    this.stalls = 0;
+    this.started = false;
+    this.lastError = null;
+    this.rate = 1;
+    this.lastSeekAtMs = Number.NEGATIVE_INFINITY;
+    this.ensureLoop();
     this.applyAnchor(anchor);
   }
 
@@ -154,6 +172,9 @@ export class GuestSyncEngine {
       playing: this.playing,
       buffering: this.buffering,
       link,
+      audioError: this.lastError,
+      started: this.started,
+      streamUrl: this.url && this.url !== 'click' ? this.url : null,
       clockOffsetMs: this.clock.offsetMs,
       rate: this.rate,
     };
@@ -171,11 +192,26 @@ export class GuestSyncEngine {
 
   // ---- internals -----------------------------------------------------------
 
-  private async startAt(positionSec: number, attempt = 0): Promise<void> {
+  /**
+   * Start at wherever the room is *now*.
+   *
+   * The target is recomputed on every attempt rather than captured once: a
+   * player that refuses the first seek (the source is not ready yet) would
+   * otherwise retry to a position the room has already left behind, and land
+   * a few hundred milliseconds late with nothing to show for it.
+   */
+  private async startAt(anchor: Anchor, attempt = 0): Promise<void> {
     const player = this.player;
     if (!player) return;
+
+    const plan = planStart({
+      anchor,
+      hostNowMs: this.clock.localToHost(now()),
+      startupLeadMs: this.startupLeadMs,
+    });
+
     try {
-      await player.seekTo(Math.max(0, positionSec));
+      await player.seekTo(Math.max(0, plan.seekToSec + this.trimMs / 1000));
       this.lastSeekAtMs = now();
       player.setPlaybackRate(1);
       this.rate = 1;
@@ -186,7 +222,7 @@ export class GuestSyncEngine {
       if (attempt < 12 && this.player === player) {
         this.pendingStart = setTimeout(() => {
           this.pendingStart = null;
-          void this.startAt(positionSec, attempt + 1);
+          void this.startAt(anchor, attempt + 1);
         }, 250);
       }
     }
@@ -271,6 +307,11 @@ export class GuestSyncEngine {
     }
   }
 
+  private ensureLoop(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.evaluate(), EVALUATION_INTERVAL_MS);
+  }
+
   private cancelPendingStart(): void {
     if (this.pendingStart) {
       clearTimeout(this.pendingStart);
@@ -292,6 +333,8 @@ export class GuestSyncEngine {
     this.loaded = false;
     this.playing = false;
     this.buffering = false;
+    this.started = false;
+    this.lastError = null;
   }
 }
 

@@ -38,6 +38,7 @@ describe('invites', () => {
   const invite = {
     code: 'K7M4',
     host: '192.168.43.1',
+    hosts: ['192.168.43.1'],
     port: 47777,
     token: 'abcd1234efgh',
     name: "Sai's room",
@@ -46,6 +47,17 @@ describe('invites', () => {
   it('round-trips everything a guest needs', () => {
     const parsed = parseInvite(buildInvite(invite));
     expect(parsed).toEqual(invite);
+  });
+
+  it('carries every address the host advertises', () => {
+    const parsed = parseInvite(buildInvite({ ...invite, hosts: ['192.168.43.1', '10.0.0.9'] }));
+    expect(parsed?.host).toBe('192.168.43.1');
+    expect(parsed?.hosts).toEqual(['192.168.43.1', '10.0.0.9']);
+  });
+
+  it('drops an alternate that is not a local address', () => {
+    const parsed = parseInvite(buildInvite({ ...invite, hosts: ['192.168.43.1', '8.8.8.8'] }));
+    expect(parsed?.hosts).toEqual(['192.168.43.1']);
   });
 
   it('survives a name with spaces and an apostrophe', () => {
@@ -61,8 +73,10 @@ describe('invites', () => {
   });
 
   it('refuses a public address, because a room is never on the internet', () => {
-    expect(parseInvite(buildInvite({ ...invite, host: '8.8.8.8' }))).toBeNull();
-    expect(parseInvite(buildInvite({ ...invite, host: 'example.com' }))).toBeNull();
+    // The host list is what the invite actually carries, so the test has to
+    // override both fields, not just the first address.
+    expect(parseInvite(buildInvite({ ...invite, host: '8.8.8.8', hosts: ['8.8.8.8'] }))).toBeNull();
+    expect(parseInvite(buildInvite({ ...invite, host: 'example.com', hosts: ['example.com'] }))).toBeNull();
   });
 
   it('refuses a bad port or a missing token', () => {

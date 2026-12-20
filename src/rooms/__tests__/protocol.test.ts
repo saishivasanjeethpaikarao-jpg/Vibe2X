@@ -54,7 +54,7 @@ describe('guest messages', () => {
       JSON.stringify({
         t: 'status',
         rev: 1,
-        status: { measuredOffsetMs: -18, clockUncertaintyMs: 4, trimMs: 0, stalls: 0, positionSec: 40, playing: true, buffering: false, link: 'wifi' },
+        status: { measuredOffsetMs: -18, clockUncertaintyMs: 4, trimMs: 0, stalls: 0, audioError: null, positionSec: 40, playing: true, buffering: false, link: 'wifi' },
       })
     );
     expect(ok?.t).toBe('status');

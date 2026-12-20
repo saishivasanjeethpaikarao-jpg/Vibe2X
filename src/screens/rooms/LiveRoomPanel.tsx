@@ -158,6 +158,20 @@ export function LiveRoomPanel(props: {
         </View>
       )}
 
+      {!isHost && !!guest?.error && guest.phase !== 'ended' && (
+        <View style={styles.alertCard}>
+          <Text style={styles.alertText}>{guest.error}</Text>
+          <TouchableOpacity
+            style={styles.shareButton}
+            onPress={() => { void guestRoom.retryAudio(); }}
+            accessibilityRole="button"
+            accessibilityLabel="Try loading the audio again"
+          >
+            <Text style={styles.shareText}>Try the audio again</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {!isHost && guest?.phase === 'ended' && (
         <View style={styles.alertCard}>
           <Text style={styles.alertText}>{guest.error ?? 'The host stopped answering. The room ended.'}</Text>
@@ -198,11 +212,23 @@ export function LiveRoomPanel(props: {
                 <Text style={styles.rowMeta}>stalls {row.stalls ?? '—'}</Text>
                 <Text style={styles.rowMeta}>{formatLink(row.link)}</Text>
               </View>
+              {!!host?.readings[host.members.find((member) => member.name === row.name)?.id ?? '']?.audioError && (
+                <Text style={styles.rowError}>
+                  audio: {host.readings[host.members.find((member) => member.name === row.name)?.id ?? '']?.audioError}
+                </Text>
+              )}
             </View>
           ))}
           {rows.length > 0 && (
             <Text style={styles.legend}>
               play is what this phone measured against the room. net is play minus its speaker trim.
+            </Text>
+          )}
+          {!!host?.served && (
+            <Text style={styles.legend}>
+              {host.served.requests === 0
+                ? 'No guest has asked this phone for audio yet.'
+                : `Server: ${host.served.requests} requests, ${(host.served.bytes / (1024 * 1024)).toFixed(1)} MB served${host.served.notFound ? `, ${host.served.notFound} not found` : ''}.`}
             </Text>
           )}
           <TouchableOpacity style={styles.shareButton} onPress={shareReport} accessibilityRole="button" accessibilityLabel="Share the sync report">
@@ -220,6 +246,11 @@ export function LiveRoomPanel(props: {
             </View>
           </View>
           <Text style={styles.bigCaption}>measured against the room, after this phone's speaker trim</Text>
+          <Text style={styles.transport}>
+            {guest?.track?.id === 'click'
+              ? 'Sync test tone, played on this phone'
+              : `Streaming from ${guest?.hostAddress || 'the host'} over ${formatLink(myReading?.link ?? 'unknown')}`}
+          </Text>
 
           <View style={styles.metrics}>
             <Metric label="clock" value={formatClock(myReading?.clockUncertaintyMs ?? null)} />
@@ -392,6 +423,8 @@ const styles = StyleSheet.create({
   cardLabel: { fontSize: 10, letterSpacing: 1.4, fontWeight: '700', color: COLORS.text.secondary },
   empty: { fontSize: 13, color: COLORS.text.secondary },
   legend: { fontSize: 11, lineHeight: 16, color: COLORS.text.muted },
+  transport: { fontSize: 12, color: COLORS.text.secondary, marginTop: SIZES.xs },
+  rowError: { fontSize: 11, lineHeight: 16, color: COLORS.text.primary, paddingLeft: 18 },
 
   row: { paddingVertical: SIZES.sm, gap: 4 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: SIZES.sm },

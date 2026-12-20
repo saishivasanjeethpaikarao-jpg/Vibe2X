@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A small HTTP/1.1 + WebSocket server that lives on the host phone.
@@ -58,6 +60,17 @@ internal class RoomServer(
   private val clients = CopyOnWriteArrayList<Client>()
   private val tracks = ConcurrentHashMap<String, TrackEntry>()
   private val clientCounter = AtomicInteger(0)
+
+  // Counters, because "the guest is silent" has three very different causes and
+  // this is how the host tells them apart: nobody asked, somebody asked and got
+  // an error, or somebody got the bytes and their player still did not play.
+  private val requestCount = AtomicInteger(0)
+  private val servedCount = AtomicInteger(0)
+  private val notFoundCount = AtomicInteger(0)
+  private val rangeCount = AtomicInteger(0)
+  private val bytesServed = AtomicLong(0)
+  private val lastPath = AtomicReference("")
+  private val lastStatus = AtomicInteger(0)
   private var serverSocket: ServerSocket? = null
   private var acceptThread: Thread? = null
 
@@ -120,6 +133,18 @@ internal class RoomServer(
   }
 
   fun clientCount(): Int = clients.size
+
+  fun stats(): Map<String, Any?> = mapOf(
+    "requests" to requestCount.get(),
+    "served" to servedCount.get(),
+    "notFound" to notFoundCount.get(),
+    "ranges" to rangeCount.get(),
+    "bytesServed" to bytesServed.get(),
+    "clients" to clients.size,
+    "tracks" to tracks.size,
+    "lastPath" to lastPath.get(),
+    "lastStatus" to lastStatus.get()
+  )
 
   private fun sendText(client: Client, text: String): Boolean {
     if (!client.open) return false
@@ -184,6 +209,9 @@ internal class RoomServer(
         readFrames(connected)
         return
       }
+
+      requestCount.incrementAndGet()
+      lastPath.set(request.path)
 
       when {
         request.path == HEALTH_PATH -> {
@@ -273,6 +301,8 @@ internal class RoomServer(
     val id = request.path.removePrefix(TRACK_PREFIX)
     val entry = tracks[id]
     if (entry == null) {
+      notFoundCount.incrementAndGet()
+      lastStatus.set(404)
       writeSimple(output, 404, "Not Found", "text/plain", "no such track".toByteArray())
       return
     }
@@ -281,6 +311,7 @@ internal class RoomServer(
     var end = entry.size - 1
     var partial = false
     val range = request.headers["range"]
+    if (range != null) rangeCount.incrementAndGet()
     if (range != null && range.startsWith("bytes=")) {
       val spec = range.removePrefix("bytes=").substringBefore(',')
       val dash = spec.indexOf('-')
@@ -328,6 +359,7 @@ internal class RoomServer(
     }
     head.append("Cache-Control: no-store\r\n")
     head.append("Connection: close\r\n\r\n")
+    lastStatus.set(if (partial) 206 else 200)
     output.write(head.toString().toByteArray(Charsets.ISO_8859_1))
     output.flush()
 
@@ -351,8 +383,10 @@ internal class RoomServer(
         if (read <= 0) break
         output.write(buffer, 0, read)
         remaining -= read
+        bytesServed.addAndGet(read.toLong())
       }
       output.flush()
+      servedCount.incrementAndGet()
     }
   }
 

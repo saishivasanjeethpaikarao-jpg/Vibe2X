@@ -3,6 +3,7 @@ import {
   disconnectGuest,
   localAddresses,
   onRoomNetEvent,
+  roomServerStats,
   sendToGuest,
   startRoomServer,
   stopRoomServer,
@@ -11,7 +12,7 @@ import { Track } from '../core/types';
 import { Emitter } from './emitter';
 import { EXTENSION_MS, MAX_MEMBERS, MEMBER_SILENCE_MS, PRE_ROLL_MS } from './constants';
 import { clearServedTracks, serveTrack, stopServing } from './hostAudio';
-import { buildInvite, chooseHostAddress } from './invite';
+import { buildInvite, chooseHostAddress, isPrivateIPv4 } from './invite';
 import { PROTOCOL_VERSION, parseGuestMessage, serialize } from './protocol';
 import { generateRoomCode, generateRoomToken } from './roomCode';
 import { Anchor, MemberStatus, RoomMember, RoomState, RoomTrack, ServedTrack } from './types';
@@ -43,6 +44,8 @@ export type HostSnapshot = {
   anchor: Anchor | null;
   preparing: boolean;
   revision: number;
+  /** What the host's server has actually served, for diagnosis. */
+  served: { requests: number; bytes: number; lastStatus: number; notFound: number } | null;
 };
 
 export const EMPTY_HOST_SNAPSHOT: HostSnapshot = {
@@ -62,6 +65,7 @@ export const EMPTY_HOST_SNAPSHOT: HostSnapshot = {
   anchor: null,
   preparing: false,
   revision: 0,
+  served: null,
 };
 
 type MemberRecord = RoomMember & { clientId: string; lastSeenMs: number };
@@ -120,10 +124,14 @@ export class HostRoom {
 
       const addresses = info.addresses.length ? info.addresses : localAddresses();
       const host = chooseHostAddress(addresses);
+      // A phone has more than one address, and a guest cannot know which one
+      // it can reach. The invite carries all of them.
+      const others = addresses.filter((address) => address !== host && isPrivateIPv4(address));
       const invite = host
         ? buildInvite({
           code,
           host,
+          hosts: [host, ...others],
           port: info.port,
           token: this.token,
           name: options.roomName || 'Room',
@@ -525,7 +533,19 @@ export class HostRoom {
       link: member.link,
       phase: member.phase,
     }));
-    this.patch({ members, readings: { ...this.readings } });
+    const stats = roomServerStats();
+    this.patch({
+      members,
+      readings: { ...this.readings },
+      served: stats
+        ? {
+          requests: stats.requests,
+          bytes: stats.bytesServed,
+          lastStatus: stats.lastStatus,
+          notFound: stats.notFound,
+        }
+        : null,
+    });
   }
 
   private sweep(): void {

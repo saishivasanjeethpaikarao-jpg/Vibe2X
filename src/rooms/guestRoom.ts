@@ -24,6 +24,8 @@ export type GuestSnapshot = {
   code: string;
   roomName: string;
   hostName: string;
+  /** Where this guest is fetching audio from. */
+  hostAddress: string;
   memberId: string;
   members: RoomMember[];
   queue: RoomTrack[];
@@ -42,6 +44,7 @@ export const EMPTY_GUEST_SNAPSHOT: GuestSnapshot = {
   code: '',
   roomName: '',
   hostName: '',
+  hostAddress: '',
   memberId: '',
   members: [],
   queue: [],
@@ -104,6 +107,7 @@ export class GuestRoom {
       phase: 'connecting',
       code: invite.code,
       roomName: invite.name,
+      hostAddress: `${invite.host}:${invite.port}`,
     });
     this.open();
   }
@@ -118,6 +122,16 @@ export class GuestRoom {
   setTrim(ms: number): void {
     this.engine.setTrim(ms);
     this.publishReading();
+  }
+
+  /** Load the current song again, after the player or the network failed. */
+  async retryAudio(): Promise<void> {
+    const track = this.snapshot.track;
+    const anchor = this.snapshot.anchor;
+    if (!track || !anchor) return;
+    this.loadedTrackId = null;
+    this.patch({ error: null });
+    await this.loadTrack(track, anchor);
   }
 
   /** Leave the room but keep the current song playing on this phone. */
@@ -278,7 +292,25 @@ export class GuestRoom {
 
     const invite = this.invite;
     if (!invite) return;
-    const url = `http://${invite.host}:${invite.port}${track.path}`;
+
+    // Ask the host for two bytes before handing the URL to the player. This is
+    // the difference between "the network never reached the host" and "the host
+    // answered and the player still would not play", which are different bugs.
+    const candidates = invite.hosts?.length ? invite.hosts : [invite.host];
+    let url = `http://${candidates[0]}:${invite.port}${track.path}`;
+    let problem: string | null = null;
+
+    for (const candidate of candidates) {
+      const attempt = `http://${candidate}:${invite.port}${track.path}`;
+      problem = await this.probeStream(attempt);
+      if (!problem) {
+        url = attempt;
+        this.patch({ hostAddress: `${candidate}:${invite.port}` });
+        break;
+      }
+    }
+
+    if (problem) this.patch({ error: problem });
 
     try {
       await this.engine.load(url);
@@ -290,6 +322,29 @@ export class GuestRoom {
       this.patch({ error: e instanceof Error ? e.message : 'That song would not load.' });
     }
     this.publishReading();
+  }
+
+  /** Returns a sentence when the host could not be reached, null when it answered. */
+  private async probeStream(url: string): Promise<string | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const address = url.replace(/^http:\/\//, '').split('/')[0];
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-1' },
+        signal: controller.signal,
+      });
+      if (response.status !== 200 && response.status !== 206) {
+        return `The host answered ${response.status} for this song, so it has no audio to serve.`;
+      }
+      return null;
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      return `This phone could not reach the host at ${address}. Check that both phones are on the same Wi-Fi, or on the host's hotspot. (${reason})`;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private startProbeBurst(): void {
@@ -340,6 +395,7 @@ export class GuestRoom {
           playing: reading.playing,
           buffering: reading.buffering,
           link: reading.link,
+          audioError: reading.audioError,
         },
       });
       this.patch({ reading });

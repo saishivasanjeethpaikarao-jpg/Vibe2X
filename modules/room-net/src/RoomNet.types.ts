@@ -30,6 +30,18 @@ export type RoomLookupResult = {
   attempts?: number;
 };
 
+export type RoomServerStats = {
+  requests: number;
+  served: number;
+  notFound: number;
+  ranges: number;
+  bytesServed: number;
+  clients: number;
+  tracks: number;
+  lastPath: string;
+  lastStatus: number;
+};
+
 export type RoomNetEvents = {
   clientConnected: (event: { clientId: string; remote: string }) => void;
   clientDisconnected: (event: { clientId: string }) => void;
