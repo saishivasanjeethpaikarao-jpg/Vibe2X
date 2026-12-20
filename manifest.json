@@ -1,11 +1,17 @@
 {
-  "version": "0.1.29",
-  "buildNumber": 29,
+  "version": "0.1.30",
+  "buildNumber": 30,
   "notes": [
-    "Opening a playlist no longer closes the app",
-    "Opening the app now lands on Home instead of the player",
-    "The mini player takes its colour from the album art"
+    "The sleep timer no longer stops playback for the rest of the session after it fires",
+    "The app no longer gets stuck on the logo if saved data is damaged",
+    "Importing two files with the same name keeps both",
+    "A dropped connection no longer replaces your queue at the end of a song",
+    "Go to artist works",
+    "Deleting a playlist asks first",
+    "Backup export says why it failed",
+    "Downloading a playlist on mobile data now offers the choice",
+    "The media card no longer flickers when you press play or pause"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.29/Vibe2X-0.1.29-android-29.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.30/Vibe2X-0.1.30-android-30.apk"
 }
