@@ -1,17 +1,11 @@
 {
-  "version": "0.1.30",
-  "buildNumber": 30,
+  "version": "0.1.31",
+  "buildNumber": 31,
   "notes": [
-    "The sleep timer no longer stops playback for the rest of the session after it fires",
-    "The app no longer gets stuck on the logo if saved data is damaged",
-    "Importing two files with the same name keeps both",
-    "A dropped connection no longer replaces your queue at the end of a song",
-    "Go to artist works",
-    "Deleting a playlist asks first",
-    "Backup export says why it failed",
-    "Downloading a playlist on mobile data now offers the choice",
-    "The media card no longer flickers when you press play or pause"
+    "Pause now decides from what the player is actually doing instead of what the screen shows",
+    "Settings diagnostics records your last play or pause press, so a fault can be pinned down instead of guessed at",
+    "A track change replaced by another one can no longer leave the controls stuck"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.30/Vibe2X-0.1.30-android-30.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.31/Vibe2X-0.1.31-android-31.apk"
 }
