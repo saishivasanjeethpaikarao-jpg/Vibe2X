@@ -254,10 +254,9 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 31'
-            echo '- Pause now decides from what the player is actually doing instead of what the screen shows'
-            echo '- Settings diagnostics records your last play or pause press, so a fault can be pinned down instead of guessed at'
-            echo '- A track change replaced by another one can no longer leave the controls stuck'
+            echo '### What changed in Build 32'
+            echo '- Download is now in the song menu, with its state and a retry if it fails'
+            echo '- The menu shows whether a song is downloading, downloaded, or failed, instead of a dead label'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
