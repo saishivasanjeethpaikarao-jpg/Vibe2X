@@ -1,0 +1,6 @@
+{
+  "name": "vibe2x-room-net",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The room transport Vibe2X owns: a LAN HTTP/WebSocket server on the host phone, Range serving for the audio it already has, and the broadcast lookup a guest uses to find a room by code."
+}

@@ -1,0 +1,106 @@
+# Rooms
+
+One phone hosts a room, other phones join it, and every phone plays the same song at the same moment. No
+cloud, no account, no internet on the guests. The host phone is the room: it serves the audio, keeps the
+clock and owns the queue.
+
+Status: **v1, built on branch `rooms-v1`, not yet run on a phone.** Everything below that is a number is a
+design target until it is measured on hardware; the readout exists so the first real number comes from a
+device rather than from me.
+
+---
+
+## What is here
+
+| Path | What it is |
+| --- | --- |
+| `modules/room-net` | The native transport. An HTTP/1.1 + WebSocket server on the host, byte-range serving for the audio it has, and a UDP broadcast responder so a typed room code can find a host. |
+| `src/rooms/protocol.ts` | The messages, and the validation for everything that arrives from the network. |
+| `src/rooms/clock.ts` | The guest's clock against the host's, with the error bound it reports. |
+| `src/rooms/timeline.ts` | Anchor maths: where the track should be, when to start, what to correct. |
+| `src/rooms/syncEngine.ts` | A guest's playback: its own player, pre-roll, rate trim, hard resync. |
+| `src/rooms/hostRoom.ts` | The host: server, members, anchors, and mirroring the host's own player. |
+| `src/rooms/guestRoom.ts` | A guest: socket, probes, state, reconnect. |
+| `src/rooms/readout.ts` | The measured numbers, the verdicts and the shareable report. |
+| `src/screens/rooms/` | Create, join, and the live room sheet. |
+
+## How it works, in one paragraph
+
+The host starts a server on port 47777 and shows a four-character code. A guest joins by the invite link
+(address, port, token) or by typing the code, which is resolved by a UDP broadcast on the local network. The
+host downloads the song it is about to play, once, and serves that file to the room. Each guest measures the
+host's clock with NTP-style probes and reports its own measured offset once a second. A track change is one
+anchor: "this position, at this host-clock instant". Guests pre-roll, start early by a learned lead, then
+trim the playback rate by up to 0.5% to stay inside 15 ms, with a hard seek above 120 ms.
+
+## What is measured, not claimed
+
+Every device reports its own numbers to the host: clock error bound, measured playback offset, speaker trim,
+stall count, and link type. The host's room sheet shows them all; a guest sees its own. The report is plain
+text and can be shared.
+
+`PLAY` is the device's own position minus the position the room timeline says it should be at, in
+milliseconds. `NET` is `PLAY` minus that device's speaker trim. A speaker that is 150 ms late reads
+`PLAY +150 ms, TRIM +150 ms, NET 0 ms`: the app did its job and the speaker did not.
+
+---
+
+## What only a phone can prove
+
+The arithmetic is tested (66 tests, including a simulated four-guest room with clock error, crystal drift, a
+30-second stall and seek noise). None of that proves two speakers play together. These are the checks that
+need hardware, in order:
+
+1. **Release build, not debug.** A release APK can load `http://<host>:47777/...` and open `ws://`. Debug
+   builds allow cleartext by default; release builds do not. If this fails, nothing else matters.
+2. **Two phones, same Wi-Fi.** Host starts a room, guest joins, both play the same song. Listen: one
+   source, no echo, no flam.
+3. **Two phones, host hotspot, guest with mobile data off.** Same result, and the guest's data counter does
+   not move.
+4. **Readout.** Both phones' numbers, screenshotted. `PLAY` under 25 ms and `NET` under 25 ms on the host's
+   sheet.
+5. **The click test.** A third phone records the room for 20 seconds while both phones play the sync test
+   click. Open the recording in any editor: the spacing between the two phones' transients is the real
+   acoustic offset, Bluetooth included. This is the only measurement that does not depend on the app's own
+   numbers.
+6. **Bluetooth, separately.** One phone on a Bluetooth speaker, one on its own speaker. Expect the readout
+   to say `NET` is fine and the click test to disagree by 100–300 ms. That is speaker latency, and the trim
+   is what fixes it: adjust until the click test agrees.
+7. **Screen off.** Both phones' screens off for a track. Audio continues, sync holds.
+8. **Host leaves.** Kill the host app mid-track. The guest finishes the song from its own buffer, in sync,
+   then says the room ended.
+
+## Known limits in v1
+
+- **The host downloads each song twice**: once for its own playback and once for the room's copy. On mobile
+  data that is about 2 MB per minute instead of 1. Serving the host's own player from the room server would
+  remove it, and needs a change in the playback layer.
+- **No buffered-ahead number.** `expo-audio` does not expose how far ahead it has buffered, so the readout
+  reports stalls instead of a made-up figure.
+- **No QR in-app.** `android.permission.CAMERA` is in `blockedPermissions` in `app.json`, so the app cannot
+  scan a QR. The invite is a deep link: share it, or type the code. Showing a QR on the host needs a
+  pure-JS encoder; scanning one needs the camera permission and a scanner.
+- **The host has no trim.** The host is the clock, so its own speaker latency cannot be trimmed against
+  itself. If the host is on a slow speaker, every guest is early by that much; use the guest trim instead.
+- **No host promotion.** Nobody else has the audio or the reference clock, so a new host cannot be faked.
+- **iOS untested.** The native module is Android-only, as the stream extractor already is.
+
+## The patches that are not applied
+
+Three shared files need a small change each, and they are left for sequencing rather than applied here:
+
+| Patch | What it does |
+| --- | --- |
+| `rooms-patches/01-mount-roomsroot.patch` | Mounts `<RoomsRoot />` once in `App.tsx`. Without it the room UI never renders. |
+| `rooms-patches/02-nowplaying-entry.patch` | Adds "Listen together" to the Now Playing overflow sheet. Without it, the only way in is a shared invite link. |
+| `rooms-patches/03-cleartext-plugin.patch` | Registers `plugins/withRoomNet`, which permits cleartext HTTP so the room can serve audio. Without it, a release build cannot load any guest audio. |
+
+Apply with `git apply rooms-patches/01-mount-roomsroot.patch` and so on. All three are additive lines; none
+changes an existing behaviour.
+
+## Testing what is here without a phone
+
+```sh
+npx tsc --noEmit          # the whole app, including the room code
+npx vitest run src/rooms  # protocol, clock, timeline, invite, readout, and the simulated room
+```

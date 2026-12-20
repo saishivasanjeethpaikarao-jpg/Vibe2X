@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The room server listens on the local network only. INTERNET already
+       covers sockets for a targetSdk of 36 or lower; from targetSdk 37 Android
+       also wants ACCESS_LOCAL_NETWORK, declared here and requested at runtime
+       by the app before it starts a room. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+</manifest>
