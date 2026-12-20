@@ -286,3 +286,31 @@ describe('audio session configuration', () => {
     expect(String(onError.mock.calls[0][0]?.detail ?? '')).toMatch(/nothing loaded/i);
   });
 });
+
+describe('media card publishing', () => {
+  beforeEach(() => {
+    Platform.OS = 'android';
+    native.listeners.clear();
+    vi.clearAllMocks();
+  });
+
+  it('publishes the card once per pause, not twice', async () => {
+    const engine = new PlaybackEngine();
+    const loading = engine.load(track('A'), stream);
+    await vi.waitFor(() => expect(native.player.play).toHaveBeenCalledTimes(1));
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: true, currentTime: 0, duration: 180 }));
+    await loading;
+
+    // Attach happens once, on the first real playback.
+    expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(1);
+    native.player.updateLockScreenMetadata.mockClear();
+
+    engine.pause();
+    // The native status update arrives after the press.
+    native.listeners.forEach((listener) => listener({ isLoaded: true, playing: false, currentTime: 5, duration: 180 }));
+
+    // One post per press. Two is what made the card flicker.
+    expect(native.player.updateLockScreenMetadata).toHaveBeenCalledTimes(1);
+    await engine.release();
+  });
+});

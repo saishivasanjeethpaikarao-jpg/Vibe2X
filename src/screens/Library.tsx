@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   StyleSheet,
   Text,
   View,
@@ -349,7 +350,18 @@ export default function LibraryScreen() {
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.deleteButton}
-                      onPress={() => deletePlaylist(playlist.id)}
+                      onPress={() => {
+                        Alert.alert(
+                          `Delete ${playlistName(playlist)}?`,
+                          playlist.tracks.length
+                            ? `This removes the playlist and its ${playlist.tracks.length} ${playlist.tracks.length === 1 ? 'track' : 'tracks'} from your library. The songs themselves are not deleted.`
+                            : 'This removes the empty playlist from your library.',
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Delete', style: 'destructive', onPress: () => deletePlaylist(playlist.id) },
+                          ]
+                        );
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`Delete ${playlist.name}`}
                     >

@@ -193,8 +193,15 @@ export class PlaylistImportEngine {
           signal.removeEventListener('abort', onAbort);
         }
       })();
-      queryCache.set(key, work);
-      return work;
+      // A rejection is not a result. Cached, it made every later row that
+      // normalized to the same query report "could not be checked" without a
+      // request ever being made for it.
+      const tracked = work.catch((error: unknown) => {
+        queryCache.delete(key);
+        throw error;
+      });
+      queryCache.set(key, tracked);
+      return tracked;
     };
 
     const matchOne = async (source: SourceTrack): Promise<Omit<SpotifyTrackMatch, 'source'>> => {

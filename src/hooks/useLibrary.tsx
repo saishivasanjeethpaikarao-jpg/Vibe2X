@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   ReactNode,
 } from 'react';
@@ -28,6 +29,10 @@ type LibraryContextType = {
   touchPlaylist: (playlistId: string) => void;
   settings: AppSettings;
   isLoaded: boolean;
+  /** Set when the stored library could not be read. The app still opens. */
+  loadError: string | null;
+  /** Try the load again after a failure. */
+  reloadLibrary: () => void;
 
   isLiked: (trackId: string) => boolean;
   toggleLike: (track: Track) => void;
@@ -67,13 +72,52 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [settings, setSettings] = useState<AppSettings>(LibraryService.getSettings());
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
+  /**
+   * Publish the library, but only the parts that changed.
+   *
+   * The player notifies this hook on every track start, and the old version
+   * replaced all five collections with fresh arrays each time. Every consumer
+   * re-rendered and Home rescanned the whole library while the JS thread was
+   * also supposed to answer the media card's play and pause. Comparing ids is
+   * cheap and stops the rescan when nothing about the collection changed.
+   */
+  const lastSync = useRef<{ liked: string[]; playlists: string[]; recents: string[]; history: string[]; settings: string }>({
+    liked: [], playlists: [], recents: [], history: [], settings: '',
+  });
   const sync = useCallback(() => {
-    setLiked(LibraryService.getLiked());
-    setPlaylists(LibraryService.getPlaylists());
-    setRecentlyPlayed(LibraryService.getRecentlyPlayed());
-    setHistory(LibraryService.getHistory());
-    setSettings(LibraryService.getSettings());
+    const ids = (items: { id: string }[]) => items.map((item) => item.id);
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+
+    const liked = LibraryService.getLiked();
+    if (!same(lastSync.current.liked, ids(liked))) {
+      lastSync.current.liked = ids(liked);
+      setLiked(liked);
+    }
+    const playlists = LibraryService.getPlaylists();
+    const playlistKey = playlists.map((playlist) => `${playlist.id}:${playlist.tracks.length}:${playlist.name}:${playlist.updatedAt ?? ''}`);
+    if (!same(lastSync.current.playlists, playlistKey)) {
+      lastSync.current.playlists = playlistKey;
+      setPlaylists(playlists);
+    }
+    const recents = LibraryService.getRecentlyPlayed();
+    if (!same(lastSync.current.recents, ids(recents))) {
+      lastSync.current.recents = ids(recents);
+      setRecentlyPlayed(recents);
+    }
+    const history = LibraryService.getHistory();
+    if (!same(lastSync.current.history, ids(history))) {
+      lastSync.current.history = ids(history);
+      setHistory(history);
+    }
+    const settings = LibraryService.getSettings();
+    const settingsKey = JSON.stringify(settings);
+    if (settingsKey !== lastSync.current.settings) {
+      lastSync.current.settings = settingsKey;
+      setSettings(settings);
+    }
   }, []);
 
   const touchPlaylist = useCallback(
@@ -105,7 +149,22 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
     let cancelled = false;
 
     (async () => {
-      await LibraryService.load();
+      // The app opens whatever happens here. A rejected load used to leave
+      // `isLoaded` false forever, and the launch overlay renders until it is
+      // true, so one unreadable row meant the logo and nothing else on every
+      // start, with no message and no way out but clearing app data.
+      try {
+        await LibraryService.load();
+        if (!cancelled) setLoadError(null);
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(
+            error instanceof Error && error.message
+              ? `Your library could not be read (${error.message}). Some songs and playlists may be missing.`
+              : 'Your library could not be read. Some songs and playlists may be missing.'
+          );
+        }
+      }
       if (cancelled) return;
 
       sync();
@@ -115,7 +174,12 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
     return () => {
       cancelled = true;
     };
-  }, [sync]);
+  }, [sync, loadAttempt]);
+
+  const reloadLibrary = useCallback(() => {
+    setLoadError(null);
+    setLoadAttempt((attempt) => attempt + 1);
+  }, []);
 
   /**
    * Recents are written by the player, not by this hook, so poll them while
@@ -248,6 +312,8 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
       touchPlaylist,
       settings,
       isLoaded,
+      loadError,
+      reloadLibrary,
       isLiked,
       toggleLike,
       createPlaylist,

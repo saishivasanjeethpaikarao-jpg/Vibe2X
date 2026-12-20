@@ -99,6 +99,23 @@ const MAX_HISTORY = 300;
  * All locally-persisted user data: liked songs, playlists, recents, settings.
  * There is no remote database and no account -- this is the whole library.
  */
+/**
+ * Stored tracks are data, not truth: a record written by an older build, or a
+ * half-written one, can arrive without an artist, and every list in the app
+ * reads `track.artist.name` on render. Filtering unusable rows and filling the
+ * artist keeps one bad row from taking a screen down with it.
+ */
+function isUsableTrack(track: Track | null | undefined): track is Track {
+  const candidate = track as Track | null | undefined;
+  return Boolean(candidate && typeof candidate === 'object' && typeof candidate.id === 'string' && candidate.id.length > 0);
+}
+
+function withArtist(track: Track): Track {
+  const artist = track.artist;
+  if (artist && typeof artist === 'object' && typeof artist.name === 'string') return track;
+  return { ...track, artist: { id: 'unknown-artist', name: 'Unknown artist', imageUrl: '' } };
+}
+
 class LibraryServiceImpl {
   private liked: Track[] = [];
   private likedIds = new Set<string>();
@@ -161,9 +178,16 @@ class LibraryServiceImpl {
       readJson<Track[]>(STORAGE_KEYS.localImports, []),
     ]);
 
-    this.liked = Array.isArray(liked) ? liked : [];
+    this.liked = Array.isArray(liked) ? liked.filter(isUsableTrack).map(withArtist) : [];
     this.likedIds = new Set(this.liked.map((t) => t.id));
-    this.playlists = Array.isArray(playlists) ? playlists : [];
+    this.playlists = Array.isArray(playlists)
+      ? playlists
+        .filter((playlist) => Boolean(playlist && typeof playlist === 'object'))
+        .map((playlist) => ({
+          ...playlist,
+          tracks: Array.isArray(playlist?.tracks) ? playlist.tracks.filter(isUsableTrack).map(withArtist) : [],
+        }))
+      : [];
     this.recents = Array.isArray(recents) ? recents : [];
     const stored = settings ?? {};
     this.settings = {

@@ -24,6 +24,7 @@ import { usePlayer } from '../hooks/usePlayer';
 import { useLibrary } from '../hooks/useLibrary';
 import { LikedSongsCover } from '../components/common/LikedSongsCover';
 import { downloadManager } from '../offline/runtime';
+import { WifiConsentNeeded } from '../offline/DownloadManager';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import { useSnackbar } from '../components/common/SnackbarContext';
 
@@ -91,9 +92,24 @@ export default function PlaylistDetailScreen() {
         { text: 'Cancel', style: 'cancel' },
         { text: 'Download', onPress: () => {
           setBulkDownloading(true);
-          void downloadManager.download(tracks).then((summary) => {
-            show(`${summary.completed} available offline • ${summary.streamingOnly} streaming only${summary.failed ? ` • ${summary.failed} failed` : ''}`);
-          }).catch(() => show('Could not start downloads')).finally(() => setBulkDownloading(false));
+          const run = (allowMobileData: boolean) => downloadManager.download(tracks, { allowMobileData })
+            .then((summary) => {
+              show(`${summary.completed} available offline • ${summary.streamingOnly} streaming only${summary.failed ? ` • ${summary.failed} failed` : ''}`);
+            })
+            .finally(() => setBulkDownloading(false));
+          void run(false).catch((error: unknown) => {
+            // Wi-Fi only on mobile data is a choice, not a failure: offer the
+            // same choice Now Playing offers instead of "could not start".
+            if (error instanceof WifiConsentNeeded) {
+              setBulkDownloading(false);
+              Alert.alert('Save on mobile data?', 'Wi-Fi only is on and you are not on Wi-Fi. Downloading now can use mobile data.', [
+                { text: 'Not now', style: 'cancel' },
+                { text: 'Use mobile data', onPress: () => { setBulkDownloading(true); void run(true).catch(() => show('Could not start downloads')); } },
+              ]);
+              return;
+            }
+            show('Could not start downloads');
+          });
         } },
       ]);
   };

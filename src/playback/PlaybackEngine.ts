@@ -385,7 +385,9 @@ export class PlaybackEngine {
     } catch (e) {
       this.listeners.onError?.(toAppError(e, 'playback_failed'));
     }
-    this.refreshLockScreen();
+    // The card is published from the status listener, which fires on the
+    // playing flag itself. Publishing here as well posted the same state to
+    // the notification twice per press, which is the flicker he saw.
   }
 
   pause(): void {
@@ -394,7 +396,7 @@ export class PlaybackEngine {
     } catch {
       /* pausing a released player is harmless */
     }
-    this.refreshLockScreen();
+    // See play(): the status listener publishes the card, once.
   }
 
   /**

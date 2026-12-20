@@ -225,7 +225,17 @@ export default function DownloadsStorageScreen() {
               ) : (
                 <TouchableOpacity
                   style={styles.rowButton}
-                  onPress={() => void downloadManager.download([record.track!]).then((summary) => show(summary.failed ? 'Download failed' : summary.cancelled ? 'Download cancelled' : 'Available offline')).catch(() => show('Could not start download'))}
+                  onPress={() => {
+                    // An older record can be here without its track object;
+                    // the non-null assertion made that a crash on tap.
+                    if (!record.track) {
+                      show('This download needs its song again. Find it in Search and save it.');
+                      return;
+                    }
+                    void downloadManager.download([record.track])
+                      .then((summary) => show(summary.failed ? 'Download failed' : summary.cancelled ? 'Download cancelled' : 'Available offline'))
+                      .catch(() => show('Could not start download'));
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Retry ${record.title ?? record.trackId} download`}
                 >

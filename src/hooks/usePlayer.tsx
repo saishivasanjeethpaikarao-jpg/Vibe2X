@@ -343,9 +343,26 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     };
   }, []);
 
+  /**
+   * Whether the sleep timer has just fired, clearing it as it does.
+   *
+   * A fired timer is an event, not a mode. The deadline used to stay in the
+   * ref forever, so every later check read "the timer has passed" and the app
+   * behaved as if it were permanently stopped: no next track at the end of a
+   * song, no Smart Continue, no resume. It is true once, for the moment it
+   * fires, and null after that, which is what the sheet already showed.
+   */
+  const sleepExpired = useCallback((): boolean => {
+    const until = sleepTimerUntil.current;
+    if (until === null || Date.now() < until) return false;
+    sleepTimerUntil.current = null;
+    playbackEngine.setSleepTimer(null);
+    return true;
+  }, []);
+
   const fillAuto = useCallback((refresh = false): Promise<void> => {
     if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN || !queueRef.current.current || stopAtEndRef.current) return Promise.resolve();
-    if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return Promise.resolve();
+    if (sleepExpired()) return Promise.resolve();
     const automaticCount = queueRef.current.autoUpcoming.length;
     if (!refresh && automaticCount >= AUTO_QUEUE_LOW_WATER) return Promise.resolve();
     if (autoFill.current) return autoFill.current;
@@ -381,7 +398,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
         if (session !== autoSession.current || queueRef.current.current?.id !== startedWith) return;
         if (!LibraryService.getSettings().autoplayRelated || LibraryService.getSettings().offlineMode || stopAtEndRef.current) return;
-        if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
+        if (sleepExpired()) return;
         const current = queueRef.current.current;
         let liked: Track[] = [];
         let library: FillSourceState = 'empty';
@@ -631,6 +648,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         quietRetries.current = 0;
         consecutiveFailures.current = 0;
         setConnectionNotice(null);
+        // A track loaded, so any snapshot kept from an earlier failure is now
+        // stale: restoring it at the end of this song would replace the queue
+        // he has been building since with the one from before the drop.
+        interruptedQueue.current = null;
         loadingTrackId.current = null;
         if (__DEV__) console.log('[playback] started', track.title);
         LibraryService.recordPlay(track);
@@ -777,7 +798,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const resumeStreamingQueue = useCallback(() => {
     const previous = interruptedQueue.current;
     if (!previous || networkRef.current !== 'online' || LibraryService.getSettings().offlineMode || transitioning.current) return false;
-    if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return false;
+    if (sleepExpired()) return false;
     interruptedQueue.current = null;
     queueRef.current.restore(previous.queue);
     const track = queueRef.current.current;
@@ -850,7 +871,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     playbackEngine.on('onComplete', () => {
       if (transitioning.current) return;
-      if (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current) return;
+      if (sleepExpired()) return;
       if (!stopAtEndRef.current && resumeStreamingQueue()) return;
       if (LibraryService.getSettings().offlineMode) {
         if (queueRef.current.repeat === 'one') {
@@ -877,7 +898,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         const session = autoSession.current;
         void fillAuto().then(() => {
           if (session !== autoSession.current || queueRef.current.current?.id !== completedId) return;
-          if (stopAtEndRef.current || (sleepTimerUntil.current && Date.now() >= sleepTimerUntil.current)) return;
+          if (stopAtEndRef.current || sleepExpired()) return;
           if (queueRef.current.next(true)) {
             bumpQueue();
             persistQueue();

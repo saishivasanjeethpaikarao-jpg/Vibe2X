@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { StyleSheet, View, Platform } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -21,7 +21,7 @@ import * as Linking from 'expo-linking';
 import { openAudioUri } from './src/features/localImport/openAudioUri';
 
 function AppShell() {
-  const { isLoaded } = useLibrary();
+  const { isLoaded, loadError, reloadLibrary } = useLibrary();
   const { isReady: isPlayerReady } = usePlayer();
   const { playTrack } = usePlayer();
   const routedOnLaunch = useRef(false);
@@ -61,6 +61,14 @@ function AppShell() {
     <View style={styles.webWrapper}>
       <View style={styles.appContainer}>
         <AppConnectionBar />
+        {!!loadError && (
+          <View style={styles.loadError} accessibilityRole="alert">
+            <Text style={styles.loadErrorText}>{loadError}</Text>
+            <TouchableOpacity onPress={reloadLibrary} accessibilityRole="button" accessibilityLabel="Try reading the library again">
+              <Text style={styles.loadErrorAction}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         <RootNavigator />
         <StatusBar style="light" />
         <LaunchExperience appReady={isLoaded && isPlayerReady} />
@@ -102,6 +110,18 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  loadError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: COLORS.background === '#000000' ? '#241014' : '#2a1418',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
+  },
+  loadErrorText: { flex: 1, fontSize: 12, lineHeight: 17, color: '#f2dede' },
+  loadErrorAction: { fontSize: 12, fontWeight: '600', color: '#ffffff' },
   webWrapper: {
     flex: 1,
     backgroundColor: '#000000', // Darker background for the empty space on desktop

@@ -70,11 +70,32 @@ export async function getListenHistory(limit = 100): Promise<HistoryEntry[]> {
     'SELECT id, timestamp, track_json FROM plays ORDER BY timestamp DESC LIMIT ?',
     limit
   );
-  return rows.map((r) => ({
-    id: r.id,
-    playedAt: r.timestamp,
-    track: JSON.parse(r.track_json) as Track,
-  }));
+  // One unreadable row must not take the whole library load with it: this
+  // parse is unguarded in the read path, and a throw here is what left the app
+  // on the launch logo on every start. Bad rows are dropped from the result and
+  // repaired in the table so the next launch does not pay for them again.
+  const entries: HistoryEntry[] = [];
+  const broken: string[] = [];
+  for (const row of rows) {
+    try {
+      const track = JSON.parse(row.track_json) as Track;
+      if (!track || typeof track !== 'object' || typeof track.id !== 'string') throw new Error('bad track');
+      entries.push({ id: row.id, playedAt: row.timestamp, track });
+    } catch {
+      broken.push(String(row.id));
+    }
+  }
+  if (broken.length) {
+    try {
+      await database.runAsync(
+        `DELETE FROM plays WHERE id IN (${broken.map(() => '?').join(',')})`,
+        ...broken
+      );
+    } catch {
+      // Repair is best effort; history still opens without those rows.
+    }
+  }
+  return entries;
 }
 
 export async function clearListenHistory() {

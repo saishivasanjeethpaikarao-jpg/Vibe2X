@@ -118,7 +118,9 @@ export default function SettingsScreen() {
       await FileSystem.writeAsStringAsync(uri, data);
       await Sharing.shareAsync(uri, { mimeType: 'application/json' });
     } catch (e) {
-      console.warn('Export failed', e);
+      // A tap that does nothing is worse than a tap that fails out loud.
+      const reason = e instanceof Error && e.message ? e.message : 'Storage or sharing is unavailable.';
+      show(`Could not export the backup. ${reason}`);
     }
   };
 

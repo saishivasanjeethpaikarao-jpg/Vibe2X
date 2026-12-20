@@ -564,7 +564,15 @@ export default function NowPlayingScreen() {
               onPress={() => {
                 const artist = currentTrack?.artist.name;
                 setPanel(null);
-                if (artist) (navigation as any).navigate('SearchTab', { queryRequest: Date.now(), initialQuery: artist });
+                // SearchTab lives inside the tab navigator under Main, so a
+                // root-stack screen has to name the parent route first. The
+                // bare navigate was unhandled and the row did nothing.
+                if (artist) {
+                  (navigation as any).navigate('Main', {
+                    screen: 'SearchTab',
+                    params: { queryRequest: Date.now(), initialQuery: artist },
+                  });
+                }
               }}
             />
             <MoreRow

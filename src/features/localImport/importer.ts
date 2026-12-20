@@ -3,7 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Track } from '../../core/types';
 import { LibraryService } from '../../services/LibraryService';
 import { extractArtwork } from './artworkExtraction';
-import { isAudioFile, PickedAudioFile, trackFromImportedFile } from './importFiles';
+import { isAudioFile, PickedAudioFile, trackFromImportedFile, uniqueFileName } from './importFiles';
 
 /** App-private folder. Files here survive restarts and are removed with the app. */
 export const IMPORT_DIRECTORY = `${FileSystem.documentDirectory}imported-audio/`;
@@ -51,6 +51,13 @@ export async function importAudioFiles(
   if (picked.canceled) return { imported: [], skipped: 0, cancelled: true };
 
   await ensureDirectory(IMPORT_DIRECTORY, { intermediates: true }).catch(() => undefined);
+  const listDirectory = async (dir: string): Promise<string[]> => {
+    try {
+      return await FileSystem.readDirectoryAsync(dir);
+    } catch {
+      return [];
+    }
+  };
 
   const imported: Track[] = [];
   let skipped = 0;
@@ -60,7 +67,14 @@ export async function importAudioFiles(
       skipped += 1;
       continue;
     }
-    const target = `${IMPORT_DIRECTORY}${safeName(asset.name)}`;
+    // Two files both called "Track 1.mp3" are common in real libraries, and
+    // this path used to overwrite the first with the second: one audio file
+    // lost, one track instead of two. The VIEW-intent importer already solved
+    // this; the picker did not.
+    const taken = new Set(await listDirectory(IMPORT_DIRECTORY).catch(() => [] as string[]));
+    const chosen = uniqueFileName(safeName(asset.name), (candidate) => taken.has(candidate));
+    taken.add(chosen);
+    const target = `${IMPORT_DIRECTORY}${chosen}`;
     try {
       await copy({ from: asset.uri, to: target });
     } catch {
