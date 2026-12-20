@@ -254,10 +254,16 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 29'
-            echo '- Opening a playlist no longer closes the app'
-            echo '- Opening the app now lands on Home instead of the player'
-            echo '- The mini player takes its colour from the album art'
+            echo '### What changed in Build 30'
+            echo '- The sleep timer no longer stops playback for the rest of the session after it fires'
+            echo '- The app no longer gets stuck on the logo if saved data is damaged'
+            echo '- Importing two files with the same name keeps both'
+            echo '- A dropped connection no longer replaces your queue at the end of a song'
+            echo '- Go to artist works'
+            echo '- Deleting a playlist asks first'
+            echo '- Backup export says why it failed'
+            echo '- Downloading a playlist on mobile data now offers the choice'
+            echo '- The media card no longer flickers when you press play or pause'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
