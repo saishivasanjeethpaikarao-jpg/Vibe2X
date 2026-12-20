@@ -1,0 +1,6 @@
+{
+  "name": "vibe2x-media-session",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The media card Vibe2X owns: a MediaSession and its notification, driven from JS."
+}

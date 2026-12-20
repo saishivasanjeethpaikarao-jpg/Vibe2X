@@ -5,6 +5,7 @@ import { LastSaveError } from '../components/settings/LastSaveError';
 import { LastTintSample } from '../components/settings/LastTintSample';
 import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
 import { LastTransportPress } from '../components/settings/LastTransportPress';
+import { canUseNativeMediaCard } from '../playback/nativeMediaCard';
 import { PermissionsSection } from '../components/settings/PermissionsSection';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
@@ -355,6 +356,23 @@ export default function SettingsScreen() {
             <Switch value={settings.aiRecommendationsEnabled} onValueChange={(value) => updateSettings({ aiRecommendationsEnabled: value })}
               {...switchLook(theme.control)}
               accessibilityLabel="AI-assisted suggestions" disabled={!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT} />
+          </View>
+          <View style={[styles.infoRow, styles.smartContinueRow]}>
+            <View style={styles.smartContinueText}>
+              <Text style={styles.rowValue}>Native media card</Text>
+              <Text style={styles.infoDescription}>
+                The lock screen and notification card built by Vibe2X itself, instead of the one the audio library draws. Off is the previous card. If anything about the new one looks wrong, turn this back off.
+              </Text>
+              {!canUseNativeMediaCard() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+            </View>
+            <Switch
+              {...switchLook(theme.control)}
+              value={settings.nativeMediaCard}
+              onValueChange={(value) => updateSettings({ nativeMediaCard: value })}
+              disabled={!canUseNativeMediaCard()}
+              accessibilityLabel="Native media card"
+              accessibilityHint="Uses Vibe2X's own media card. Turn off to return to the previous one."
+            />
           </View>
           {recommendationQAEnabled && <View style={styles.infoRow}>
             <View style={styles.smartContinueText}>

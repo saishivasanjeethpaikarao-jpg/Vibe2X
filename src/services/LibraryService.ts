@@ -50,6 +50,12 @@ export type AppSettings = {
   /** Take the accent from the current cover instead of the grid. */
   dynamicColour: boolean;
   wifiOnlyDownloads: boolean;
+  /**
+   * The native media card. Off means the expo-audio session, exactly as it was.
+   * The switch exists so he can flip back with one tap if the new card
+   * misbehaves on his phone.
+   */
+  nativeMediaCard: boolean;
   offlineMode: boolean;
   /** Where the app looks for a newer build. Empty falls back to the built-in address. */
   updateManifestUrl: string;
@@ -78,6 +84,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   amoledBlack: false,
   dynamicColour: false,
   wifiOnlyDownloads: true,
+  nativeMediaCard: false,
   offlineMode: false,
   updateManifestUrl: '',
   updateLastCheckedAt: 0,
@@ -199,6 +206,7 @@ class LibraryServiceImpl {
       // recommendation service is on a free tier and every call is best
       // effort, so this cannot bill anyone or break a fill.
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
+      nativeMediaCard: stored.nativeMediaCard === true,
       accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
         ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
         : 'acid',

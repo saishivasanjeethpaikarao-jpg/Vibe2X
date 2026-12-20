@@ -6,6 +6,7 @@ import {
   setIsAudioActiveAsync,
 } from 'expo-audio';
 import { appError, toAppError } from '../core/errors';
+import { isNativeMediaCardEnabled } from './nativeMediaCard';
 import { recordPlaybackProblem } from './diagnostics';
 import { localArtworkUri } from './lockScreenArtwork';
 import { ResolvedStream, Track } from '../core/types';
@@ -409,6 +410,9 @@ export class PlaybackEngine {
    */
   private refreshLockScreen(): void {
     if (Platform.OS === 'web') return;
+    // Two cards cannot share a notification. While the native card is switched
+    // on, this engine never touches the expo-audio session at all.
+    if (isNativeMediaCardEnabled()) return;
     if (!this.lockScreenActive) {
       // Nothing is attached yet: this is the moment to attach, not to return.
       this.syncLockScreenOnce();
@@ -511,6 +515,7 @@ export class PlaybackEngine {
    */
   private setLockScreenMetadata(track: Track): void {
     if (Platform.OS === 'web') return;
+    if (isNativeMediaCardEnabled()) return;
 
     this.lockScreenTrack = track;
     this.lockScreenSynced = false;
@@ -537,6 +542,7 @@ export class PlaybackEngine {
    */
   private syncLockScreenOnce(): void {
     if (Platform.OS === 'web') return;
+    if (isNativeMediaCardEnabled()) return;
     // Synced means "the session is active with this track". If the session is
     // not active, a sync that happened earlier did not stick, and the next
     // status update has to try again: a missed attach used to latch forever,

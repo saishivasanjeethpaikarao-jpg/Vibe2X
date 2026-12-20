@@ -40,6 +40,7 @@ import {
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
+import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
@@ -1043,6 +1044,30 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       if (__DEV__) console.log('[history] logged', currentTrack.title);
     }
   }, [currentTrack, positionSecond, status.duration]);
+
+  // ---- the native media card -------------------------------------------
+
+  // The switch decides which card is in charge. Reading it here means the
+  // engine can gate itself without importing the library service.
+  useEffect(() => {
+    setNativeMediaCardEnabled(LibraryService.getSettings().nativeMediaCard === true);
+    return LibraryService.subscribe(() => {
+      setNativeMediaCardEnabled(LibraryService.getSettings().nativeMediaCard === true);
+    });
+  }, []);
+
+  // Push state to the card while it is the one in charge. The position is the
+  // one the player reports, so the bar moves with the audio instead of with a
+  // guess.
+  useEffect(() => {
+    if (LibraryService.getSettings().nativeMediaCard !== true) return;
+    publishNativeCard(
+      trackCardSource(currentTrack, { isPlaying: status.isPlaying, position: status.position, duration: status.duration }, {
+        hasNext: queueRef.current.hasNext,
+        hasPrevious: queueRef.current.hasPrevious,
+      })
+    );
+  }, [currentTrack, status.isPlaying, positionSecond, queueVersion]);
 
   // Flush pending writes when the app goes to the background or the tab closes.
   useEffect(() => {

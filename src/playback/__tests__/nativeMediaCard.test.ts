@@ -1,0 +1,95 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cardIsInSync,
+  mediaCardState,
+  publishNativeCard,
+  registerMediaCardApi,
+  setNativeMediaCardEnabled,
+  trackCardSource,
+} from '../nativeMediaCard';
+
+const publish = vi.fn(() => true);
+const clear = vi.fn(() => true);
+const state = vi.fn(() => ({ running: true, playing: true, positionMs: 1000, hasSession: true }));
+
+beforeEach(() => {
+  publish.mockClear();
+  clear.mockClear();
+  state.mockClear();
+  registerMediaCardApi(null);
+  setNativeMediaCardEnabled(false);
+});
+
+describe('the card switch', () => {
+  it('publishes nothing until the switch is on', () => {
+    registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
+    expect(publishNativeCard({ title: 'A', playing: true, hasNext: false, hasPrevious: false })).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes nothing when the binary has no module, even with the switch on', () => {
+    setNativeMediaCardEnabled(true);
+    expect(publishNativeCard({ title: 'A', playing: true, hasNext: false, hasPrevious: false })).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes once the switch is on and the module is there', () => {
+    registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
+    setNativeMediaCardEnabled(true);
+    expect(publishNativeCard({ title: 'A', playing: true, hasNext: true, hasPrevious: false })).toBe(true);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the card down when the switch goes off, so no stale card is left behind', () => {
+    registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
+    setNativeMediaCardEnabled(true);
+    setNativeMediaCardEnabled(false);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the card when nothing is playing', () => {
+    registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
+    setNativeMediaCardEnabled(true);
+    expect(publishNativeCard(null)).toBe(true);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the state the card shows', () => {
+  it('converts the app seconds into the system milliseconds', () => {
+    const card = mediaCardState({ title: 'A', artist: 'B', playing: true, position: 12.5, duration: 240, hasNext: false, hasPrevious: false });
+    expect(card.positionMs).toBe(12500);
+    expect(card.durationMs).toBe(240000);
+  });
+
+  it('never sends a negative or NaN position', () => {
+    const card = mediaCardState({ title: 'A', playing: false, position: Number.NaN, duration: -3, hasNext: false, hasPrevious: false });
+    expect(card.positionMs).toBe(0);
+    expect(card.durationMs).toBe(0);
+  });
+
+  it('builds from a track, with the artist and album the row shows', () => {
+    const source = trackCardSource(
+      { id: 't1', sourceId: 't1', provider: 'youtube', title: 'Kanna', artist: { id: 'a', name: 'Sai' }, album: 'Bison', albumImageUrl: 'https://x/y.jpg', duration: 198 } as never,
+      { isPlaying: true, position: 5, duration: 0 },
+      { hasNext: true, hasPrevious: false }
+    );
+    expect(source).toMatchObject({ title: 'Kanna', artist: 'Sai', album: 'Bison', duration: 198, hasNext: true });
+  });
+
+  it('has no source when there is no track', () => {
+    expect(trackCardSource(null, { isPlaying: false, position: 0, duration: 0 }, { hasNext: false, hasPrevious: false })).toBeNull();
+  });
+});
+
+describe('whether the card agrees with the app', () => {
+  it('is false when nothing is registered', () => {
+    expect(cardIsInSync(mediaCardState({ title: 'A', playing: true, hasNext: false, hasPrevious: false }))).toBe(false);
+  });
+
+  it('is true when the card reports the same playing state and a close position', () => {
+    registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
+    const expected = mediaCardState({ title: 'A', playing: true, position: 1, hasNext: false, hasPrevious: false });
+    expect(cardIsInSync(expected)).toBe(true);
+  });
+});
