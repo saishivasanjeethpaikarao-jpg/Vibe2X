@@ -19,16 +19,59 @@ object MediaSessionBridge {
   /** Commands from the card, forwarded to JavaScript. */
   var onCommand: ((String) -> Unit)? = null
 
+  /**
+   * The song published before the service was up.
+   *
+   * Starting a service is asynchronous: the first publish of a session starts
+   * it and then has nothing to publish to, because `attach` only runs in the
+   * service's onCreate. That race used to return false, which the app read as
+   * "the card rejected this song", switched the card off and persisted it off,
+   * so the very first song after the switch was turned on was enough to lose
+   * the card for good. A publish that arrives early is now held here and
+   * applied the moment the service attaches.
+   */
+  private data class CardPublish(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val artworkUri: String?,
+    val playing: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val hasNext: Boolean,
+    val hasPrevious: Boolean
+  )
+
+  private var pending: CardPublish? = null
+
   fun attach(service: VibeMediaSessionService, session: MediaSession, player: CardStatePlayer) {
     this.service = service
     this.session = session
     this.player = player
+    // Whatever was published while this service was starting is the first thing
+    // the card should show.
+    pending?.let { state ->
+      player.publish(
+        state.title,
+        state.artist,
+        state.album,
+        state.artworkUri,
+        state.playing,
+        state.positionMs,
+        state.durationMs,
+        state.hasNext,
+        state.hasPrevious
+      )
+      pending = null
+    }
   }
 
   fun detach() {
     service = null
     session = null
     player = null
+    // A song held for a service that is gone must not reappear on a later one.
+    pending = null
   }
 
   fun isRunning(): Boolean = session != null && player != null
@@ -63,13 +106,21 @@ object MediaSessionBridge {
     hasNext: Boolean,
     hasPrevious: Boolean
   ): Boolean {
-    val target = player ?: return false
+    val state = CardPublish(title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    val target = player
+    if (target == null) {
+      // Accepted, not rejected: the service is still starting and will apply it.
+      pending = state
+      return true
+    }
     target.publish(title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    pending = null
     return true
   }
 
   fun clear(): Boolean {
-    val target = player ?: return false
+    pending = null
+    val target = player ?: return true
     target.clearState()
     return true
   }

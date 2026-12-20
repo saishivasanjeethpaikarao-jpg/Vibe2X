@@ -120,3 +120,16 @@ describe('when the native card fails', () => {
     registerNativeCardFailureHandler(null);
   });
 });
+
+describe('turning the card back on', () => {
+  it('forgets the reason it turned itself off', async () => {
+    const { getNativeCardFailure } = await import('../nativeMediaCard');
+    registerMediaCardApi({ isAvailable: () => true, publish: () => false, clear, state });
+    setNativeMediaCardEnabled(true);
+    publishNativeCard({ title: 'A', playing: true, hasNext: false, hasPrevious: false });
+    expect(getNativeCardFailure()).not.toBeNull();
+    setNativeMediaCardEnabled(false);
+    setNativeMediaCardEnabled(true);
+    expect(getNativeCardFailure()).toBeNull();
+  });
+});

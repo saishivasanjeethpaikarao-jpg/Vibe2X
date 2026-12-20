@@ -90,7 +90,13 @@ function failNativeCard(reason: unknown): void {
 export function setNativeMediaCardEnabled(value: boolean): void {
   if (enabled === value) return;
   enabled = value;
-  if (!value) api?.clear();
+  if (!value) {
+    api?.clear();
+    return;
+  }
+  // Turning it back on is him saying "try again". A reason recorded by an
+  // earlier build should not sit under the switch looking like a live failure.
+  failure = null;
 }
 
 export function isNativeMediaCardEnabled(): boolean {
