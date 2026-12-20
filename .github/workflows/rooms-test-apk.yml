@@ -163,7 +163,7 @@ jobs:
           retention-days: 30
 
   publish:
-    if: github.ref == 'refs/heads/apk-build'
+    if: github.ref == 'refs/heads/rooms-release'
     name: Publish the APK prerelease
     needs: apk
     runs-on: ubuntu-latest
