@@ -1,11 +1,10 @@
 {
-  "version": "0.1.31",
-  "buildNumber": 31,
+  "version": "0.1.32",
+  "buildNumber": 32,
   "notes": [
-    "Pause now decides from what the player is actually doing instead of what the screen shows",
-    "Settings diagnostics records your last play or pause press, so a fault can be pinned down instead of guessed at",
-    "A track change replaced by another one can no longer leave the controls stuck"
+    "Download is now in the song menu, with its state and a retry if it fails",
+    "The menu shows whether a song is downloading, downloaded, or failed, instead of a dead label"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.31/Vibe2X-0.1.31-android-31.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.32/Vibe2X-0.1.32-android-32.apk"
 }
