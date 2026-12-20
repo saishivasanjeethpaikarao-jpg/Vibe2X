@@ -1,11 +1,12 @@
 {
-  "version": "0.1.33",
-  "buildNumber": 33,
+  "version": "0.1.34",
+  "buildNumber": 34,
   "notes": [
-    "A new media card you can turn on in Settings under PLAYBACK; it is off by default and the old one keeps working until you turn it on",
-    "The new card is driven by the app, so it should not show play while a song is playing",
-    "If anything misbehaves, turn the switch off and the old card comes back"
+    "A song you take out of the queue stays out for that session, instead of coming back through Smart Continue",
+    "The new media card no longer closes the app when you switch it on",
+    "If the new card fails for any reason it now switches itself off and tells you why in Settings",
+    "It comes back only when you start a new queue"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.33/Vibe2X-0.1.33-android-33.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.34/Vibe2X-0.1.34-android-34.apk"
 }
