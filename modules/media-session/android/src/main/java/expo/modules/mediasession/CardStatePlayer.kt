@@ -89,13 +89,18 @@ class CardStatePlayer(
       .setDurationUs(durationMs * 1000)
       .build()
 
+    // No song means no item at all: an empty playlist is how a session says
+    // "nothing is loaded", and an item with an empty title would draw a blank
+    // card instead.
+    val playlist = if (hasItem) listOf(item) else emptyList()
+
     return State.Builder()
       .setAvailableCommands(commands)
-      .setPlaylist(listOf(item))
+      .setPlaylist(playlist)
       .setCurrentMediaItemIndex(0)
       .setContentPositionMs(positionMs)
       .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-      .setPlaybackState(if (playing) Player.STATE_READY else Player.STATE_READY)
+      .setPlaybackState(Player.STATE_READY)
       .build()
   }
 
@@ -104,22 +109,26 @@ class CardStatePlayer(
     return Futures.immediateVoidFuture()
   }
 
+  /**
+   * Every seek arrives here, including next and previous.
+   *
+   * `SimpleBasePlayer` has no `handleSeekToNext`: it forwards `seekToNext()` and
+   * `seekToPrevious()` through this method with the matching seek command, so
+   * the branching happens here rather than in overrides that do not exist.
+   * Signatures checked against the media3 1.9.0 reference before this commit.
+   */
   override fun handleSeek(
     mediaItemIndex: Int,
     positionMs: Long,
     seekCommand: Int
   ): ListenableFuture<*> {
-    onCommand("seek:$positionMs")
-    return Futures.immediateVoidFuture()
-  }
-
-  override fun handleSeekToNext(): ListenableFuture<*> {
-    onCommand("next")
-    return Futures.immediateVoidFuture()
-  }
-
-  override fun handleSeekToPrevious(): ListenableFuture<*> {
-    onCommand("previous")
+    when (seekCommand) {
+      Player.COMMAND_SEEK_TO_NEXT,
+      Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> onCommand("next")
+      Player.COMMAND_SEEK_TO_PREVIOUS,
+      Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> onCommand("previous")
+      else -> onCommand("seek:$positionMs")
+    }
     return Futures.immediateVoidFuture()
   }
 }
