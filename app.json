@@ -6,7 +6,7 @@
       "android",
       "ios"
     ],
-    "version": "0.1.35",
+    "version": "0.1.36",
     "orientation": "portrait",
     "scheme": [
       "vibe2x",
@@ -16,7 +16,7 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
-      "buildNumber": "35",
+      "buildNumber": "36",
       "supportsTablet": true,
       "infoPlist": {
         "UIBackgroundModes": [
@@ -25,7 +25,7 @@
       }
     },
     "android": {
-      "versionCode": 35,
+      "versionCode": 36,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
