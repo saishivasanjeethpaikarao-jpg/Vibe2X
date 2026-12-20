@@ -51,7 +51,8 @@ export default function CollectionDetail() {
       : (kind === 'album' ? await MusicService.getAlbum(browseId, controller.signal)
         : await MusicService.getPlaylist(browseId, { signal: controller.signal })).tracks;
     load().then(
-      (tracks) => { if (!controller.signal.aborted) setState({ status: 'ready', tracks }); },
+      // One row per song, so the key can be the song.
+      (tracks) => { if (!controller.signal.aborted) setState({ status: 'ready', tracks: [...new Map(tracks.map((track) => [track.id, track])).values()] }); },
       () => { if (!controller.signal.aborted) setState({ status: 'error', tracks: [] }); }
     );
     return () => controller.abort();
@@ -71,7 +72,8 @@ export default function CollectionDetail() {
       <Text style={styles.navLabel}>{kind.toUpperCase()}</Text>
       <View style={styles.back} />
     </View>
-    <FlatList data={tracks} keyExtractor={(track, index) => `${track.id}:${index}`}
+    <FlatList data={tracks} keyExtractor={(track) => track.id}
+      initialNumToRender={12} maxToRenderPerBatch={10} windowSize={7}
       contentContainerStyle={[styles.content, { paddingBottom: bottom + (hasPlayer ? SIZES.miniPlayerClearance : 0) }]}
       ListHeaderComponent={<View style={styles.hero}>
         <MusicArtwork uri={artwork} style={styles.cover} />

@@ -109,16 +109,21 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
     </TouchableOpacity>
   );
 
+  // Mounted only while it is open. The sheet reads both the player and the
+  // library, so a closed one on every row meant every visible row re-rendered
+  // twice on every play press and every library change.
   const withMenu = (
     <>
       {row}
-      <TrackMenuSheet
-        track={track}
-        visible={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onAddToPlaylist={(item) => onAddToPlaylist?.(item)}
-        onRemoveFromPlaylist={onRemoveFromPlaylist}
-      />
+      {menuOpen && (
+        <TrackMenuSheet
+          track={track}
+          visible
+          onClose={() => setMenuOpen(false)}
+          onAddToPlaylist={(item) => onAddToPlaylist?.(item)}
+          onRemoveFromPlaylist={onRemoveFromPlaylist}
+        />
+      )}
     </>
   );
 

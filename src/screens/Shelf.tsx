@@ -50,6 +50,9 @@ export default function ShelfScreen() {
       <FlatList
         data={cards}
         keyExtractor={(track) => track.id}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         numColumns={2}
         columnWrapperStyle={styles.column}
         contentContainerStyle={[styles.content, { paddingBottom: contentBottom }]}

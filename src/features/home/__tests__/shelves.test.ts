@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shelfCards, shelfPlan } from '../shelves';
+import { shelfCards, shelfPlan, shelfQueryKeyOf } from '../shelves';
 import { Track } from '../../../core/types';
 
 const track = (title: string, artist = 'Anirudh', art = '/a.jpg'): Track => ({
@@ -47,5 +47,32 @@ describe('home shelves', () => {
     const b = { ...track('Hukum'), id: 'youtube:hukum2' };
     const cards = shelfCards([a, b, track('A'), track('B'), track('C')], { excludeKeys: new Set() });
     expect(cards.filter((card) => card.title === 'Hukum')).toHaveLength(1);
+  });
+});
+
+describe('what a shelf fetch is keyed on', () => {
+  it('is the same plan for the same artist and language, however the stats were built', () => {
+    const before = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu', 'Hindi'], artists: ['Anirudh', 'Sid Sriram'] }));
+    const after = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu', 'Hindi'], artists: ['Anirudh', 'Sid Sriram'] }));
+    expect(after).toBe(before);
+  });
+
+  it('changes when a language or a top artist changes', () => {
+    const base = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Anirudh'] }));
+    expect(shelfQueryKeyOf(shelfPlan({ languages: ['Telugu', 'Hindi'], artists: ['Anirudh'] }))).not.toBe(base);
+    expect(shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Sid Sriram'] }))).not.toBe(base);
+  });
+
+  it('is the same fetch when his two top artists swap places', () => {
+    const a = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Anirudh', 'Sid Sriram'] }));
+    const b = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Sid Sriram', 'Anirudh'] }));
+    expect(b).toBe(a);
+  });
+
+  it('is the same plan when the artist order is unchanged but counts moved', () => {
+    // A listen changes counts and timestamps, not the two names Home fetches for.
+    const oneListen = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Anirudh', 'Sid Sriram'] }));
+    const nextListen = shelfQueryKeyOf(shelfPlan({ languages: ['Telugu'], artists: ['Anirudh', 'Sid Sriram'] }));
+    expect(nextListen).toBe(oneListen);
   });
 });

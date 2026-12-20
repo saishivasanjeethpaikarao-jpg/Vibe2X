@@ -386,6 +386,9 @@ export default function QueueScreen() {
             data={visibleQueueData ?? queueData}
             renderItem={renderUpcomingTrack}
             keyExtractor={(item) => item.id}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
             // The library wraps FlatList in its own View. Without sizing that
             // wrapper, the inner flex:1 list can measure to zero in this sheet.
             containerStyle={styles.list}

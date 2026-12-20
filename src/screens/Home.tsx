@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -47,6 +47,7 @@ import {
   familyOfShelfId,
   shelfCards,
   shelfPlan,
+  shelfQueryKeyOf,
   shelfVisible,
 } from '../features/home/shelves';
 import { realTracksOnly } from '../core/musicQuality';
@@ -157,17 +158,30 @@ export default function HomeScreen() {
     () => new Set([...history.map((entry) => logicalSongKey(entry.track)), ...liked.map((track) => logicalSongKey(track))]),
     [history, liked],
   );
-  useEffect(() => {
-    let cancelled = false;
-    const plan = shelfPlan({
+  // What the shelves are fetched for: his languages and his top artists. The
+  // plan is rebuilt when his stats change, but the fetch below is keyed on the
+  // plan it produces, so recording a listen no longer refetches every shelf.
+  const shelfQueries = useMemo(
+    () => shelfPlan({
       languages: settings.musicPreferences.languages.filter((name) => name.trim().toLowerCase() !== 'other'),
       artists: stats.topArtists.map((artist) => artist.name),
-    });
+    }),
+    [settings.musicPreferences.languages, stats],
+  );
+  const shelfQueryKey = shelfQueryKeyOf(shelfQueries);
+  const shelfQueriesRef = useRef(shelfQueries);
+  shelfQueriesRef.current = shelfQueries;
+
+  useEffect(() => {
+    let cancelled = false;
+    const plan = shelfQueriesRef.current;
     void Promise.all(plan.map(async (entry) => {
       try {
         const results = await MusicService.search(entry.query, { limit: 20 });
-        // Search keeps every result; Home leads only with real tracks.
-        return { id: entry.id, title: entry.title, cards: shelfCards(realTracksOnly(results.tracks), { excludeKeys: ownedKeys }) };
+        // Search keeps every result; Home leads only with real tracks. What he
+        // already owns is filtered when the shelves render, not here: doing it
+        // here made the whole fetch depend on his history.
+        return { id: entry.id, title: entry.title, cards: shelfCards(realTracksOnly(results.tracks), { excludeKeys: new Set<string>(), limit: 20 }) };
       } catch {
         return { id: entry.id, title: entry.title, cards: [] as Track[] };
       }
@@ -175,7 +189,20 @@ export default function HomeScreen() {
       if (!cancelled) setCatalogueShelves(shelves.filter((shelf) => shelf.cards.length > 0));
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [settings.musicPreferences.languages, stats, ownedKeys]);
+  }, [shelfQueryKey]);
+
+  // The render-time half of the same rule: a shelf never leads with a song he
+  // already owns, and one that thins below four cards is dropped rather than
+  // shown with a gap.
+  const visibleShelves = useMemo(
+    () => catalogueShelves
+      .map((shelf) => ({
+        ...shelf,
+        cards: shelf.cards.filter((track) => !ownedKeys.has(logicalSongKey(track))).slice(0, 10),
+      }))
+      .filter((shelf) => shelf.cards.length >= 4),
+    [catalogueShelves, ownedKeys],
+  );
 
   // A language tile shows the cover of the song its tap plays, never a glyph.
   const [languageCovers, setLanguageCovers] = useState<Record<string, Track>>({});
@@ -226,14 +253,14 @@ export default function HomeScreen() {
   // compact row, so the page stops reading as thirteen identical strips.
   // The hero is a song shelf: an artist shelf keeps its round avatar and its
   // own shape, so it never doubles as the two-up block.
-  const heroShelf = catalogueShelves.find((shelf) => familyOfShelfId(shelf.id) === 'song');
+  const heroShelf = visibleShelves.find((shelf) => familyOfShelfId(shelf.id) === 'song');
   const otherShelves = useMemo(
-    () => catalogueShelves.filter((shelf) => shelf.id !== heroShelf?.id),
-    [catalogueShelves, heroShelf],
+    () => visibleShelves.filter((shelf) => shelf.id !== heroShelf?.id),
+    [visibleShelves, heroShelf],
   );
   const artistShelfNames = useMemo(
-    () => new Set(catalogueShelves.filter((shelf) => familyOfShelfId(shelf.id) === 'artist').map((shelf) => shelf.id)),
-    [catalogueShelves],
+    () => new Set(visibleShelves.filter((shelf) => familyOfShelfId(shelf.id) === 'artist').map((shelf) => shelf.id)),
+    [visibleShelves],
   );
   const artistArtwork = useCallback(
     (id: string) => stats.topArtists.find((artist) => artist.name === id.slice('artist:'.length))?.artworkUri,
@@ -574,7 +601,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        {filter === 'songs' && onRepeat.entries.length === 0 && catalogueShelves.length === 0 && recentTracks.length === 0 && forYou.length === 0 && languageTiles.length === 0 && (
+        {filter === 'songs' && onRepeat.entries.length === 0 && visibleShelves.length === 0 && recentTracks.length === 0 && forYou.length === 0 && languageTiles.length === 0 && (
           <Text style={styles.filterEmpty} accessibilityLiveRegion="polite">
             Nothing to play yet. Songs you play, and online picks, show up here.
           </Text>
@@ -590,7 +617,7 @@ export default function HomeScreen() {
           </Text>
         )}
 
-        {catalogueShelves.length === 0 && starterState === 'error' && (
+        {visibleShelves.length === 0 && starterState === 'error' && (
           <Text style={styles.catalogNotice} accessibilityLiveRegion="polite">
             Online shelves are unavailable right now. Your own music below still plays.
           </Text>

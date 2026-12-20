@@ -50,7 +50,7 @@ type LibraryItem =
   | { kind: 'playlist'; playlist: Playlist }
   | { kind: 'artist'; artist: LibraryArtist }
   | { kind: 'album'; album: LibraryAlbum }
-  | { kind: 'local'; track: Track }
+  | { kind: 'local'; track: Track; source: 'import' | 'local' }
   | { kind: 'scan' }
   | { kind: 'empty'; message: string };
 
@@ -180,15 +180,22 @@ export default function LibraryScreen() {
         return derived.albums.length
           ? derived.albums.map((album) => ({ kind: 'album', album }))
           : [{ kind: 'empty', message: 'Albums appear here as you save music.' }];
-      case 'Local Files':
+      case 'Local Files': {
+        // An imported song can also be found by a scan. It is one row, and the
+        // import wins, so the key can be what the row is instead of where it
+        // landed in the list.
+        const importedIds = new Set(importedTracks.map((track) => track.id));
         return [
           { kind: 'scan' },
-          ...importedTracks.map((track) => ({ kind: 'local' as const, track })),
-          ...localTracks.map((track) => ({ kind: 'local' as const, track })),
+          ...importedTracks.map((track) => ({ kind: 'local' as const, track, source: 'import' as const })),
+          ...localTracks
+            .filter((track) => !importedIds.has(track.id))
+            .map((track) => ({ kind: 'local' as const, track, source: 'local' as const })),
           ...(hasScanned && localTracks.length === 0
             ? [{ kind: 'empty' as const, message: 'No local audio files found.' }]
             : []),
         ];
+      }
       default:
         return [];
     }
@@ -198,16 +205,19 @@ export default function LibraryScreen() {
     <View style={styles.container}>
       <FlatList
         data={libraryItems}
-        keyExtractor={(item, index) => {
+        keyExtractor={(item) => {
           switch (item.kind) {
             case 'playlist': return `playlist:${item.playlist.id}`;
             case 'artist': return `artist:${item.artist.name}`;
             case 'album': return `album:${item.album.name}:${item.album.artist}`;
-            case 'local': return `local:${item.track.id}:${index}`;
+            case 'local': return `local:${item.source}:${item.track.id}`;
             case 'scan': return 'scan';
             case 'empty': return `empty:${activeFilter}`;
           }
         }}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[

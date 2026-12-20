@@ -227,8 +227,19 @@ export default function SearchScreen() {
   const searchSections = useMemo<SearchSection[]>(() => {
     if (isBrowsing) return [];
 
-    const makeItems = (kind: SearchSectionKind, tracks: Track[]): SearchListItem[] =>
-      tracks.map((track, index) => ({ key: `${kind}:${track.id}:${index}`, track }));
+    // Keyed by what the row is, not where it landed. The index that used to be
+    // in the key was standing in for "a provider may repeat a track", so that
+    // is handled here instead, and an insert no longer remounts the rows below.
+    const makeItems = (kind: SearchSectionKind, tracks: Track[]): SearchListItem[] => {
+      const seen = new Set<string>();
+      const items: SearchListItem[] = [];
+      for (const track of tracks) {
+        if (seen.has(track.id)) continue;
+        seen.add(track.id);
+        items.push({ key: `${kind}:${track.id}`, track });
+      }
+      return items;
+    };
 
     return [
       { title: 'Songs', kind: 'track' as const, data: makeItems('track', results.tracks) },
@@ -243,6 +254,9 @@ export default function SearchScreen() {
       <SectionList<SearchListItem, SearchSection>
         sections={searchSections}
         keyExtractor={(item) => item.key}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         keyboardShouldPersistTaps="handled"
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}

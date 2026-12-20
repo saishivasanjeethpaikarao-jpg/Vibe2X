@@ -33,6 +33,18 @@ export function shelfPlan({
 }
 
 /**
+ * Identity of a shelf fetch.
+ *
+ * Two plans with the same queries describe the same shelves, however many
+ * listens were recorded in between. Home keys its fetch on this string, so a
+ * new listening history does not turn into seven new searches.
+ */
+export function shelfQueryKeyOf(plan: readonly ShelfPlan[]): string {
+  // Sorted, so the same two artists in a different order are the same fetch.
+  return plan.map((entry) => `${entry.id}|${entry.query}`).sort().join(';');
+}
+
+/**
  * Cards for a shelf: one per song, nothing he already has, and never a row that
  * is mostly dead space. A shelf with fewer than `minimum` cards is dropped
  * rather than shown with a wide gap.
