@@ -254,11 +254,10 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 34'
-            echo '- A song you take out of the queue stays out for that session, instead of coming back through Smart Continue'
-            echo '- The new media card no longer closes the app when you switch it on'
-            echo '- If the new card fails for any reason it now switches itself off and tells you why in Settings'
-            echo '- It comes back only when you start a new queue'
+            echo '### What changed in Build 35'
+            echo '- The home page no longer rebuilds its shelves every time a song finishes being counted'
+            echo '- The song menu now loads only when you open it, so lists repaint less while you use them'
+            echo '- Lists draw fewer rows at a time, so scrolling is lighter'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
