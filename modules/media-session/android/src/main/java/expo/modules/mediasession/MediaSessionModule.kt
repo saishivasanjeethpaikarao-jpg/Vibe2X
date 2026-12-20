@@ -39,6 +39,7 @@ class MediaSessionModule : Module() {
       val context = appContext.reactContext ?: return@Function false
       if (!MediaSessionBridge.ensureStarted(context)) return@Function false
       MediaSessionBridge.publish(
+        mediaId = state["mediaId"] as? String ?: "",
         title = state["title"] as? String ?: "",
         artist = state["artist"] as? String ?: "",
         album = state["album"] as? String ?: "",

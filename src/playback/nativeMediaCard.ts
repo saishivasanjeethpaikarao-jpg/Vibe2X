@@ -2,6 +2,8 @@ import { Track } from '../core/types';
 
 /** What the native card can do. Registered by the app, never imported here. */
 export type MediaCardState = {
+  /** Which song this is; the card keys its item on this. */
+  mediaId: string;
   title: string;
   artist: string;
   album: string;
@@ -109,6 +111,8 @@ export function canUseNativeMediaCard(): boolean {
 }
 
 export type MediaCardSource = {
+  /** The song's identity, so the card can tell one song from the next. */
+  mediaId?: string;
   title?: string;
   artist?: string;
   album?: string;
@@ -130,6 +134,7 @@ export type MediaCardSource = {
 export function mediaCardState(source: MediaCardSource): MediaCardState {
   const seconds = (value: number | undefined) => (Number.isFinite(value) && (value as number) > 0 ? (value as number) : 0);
   return {
+    mediaId: source.mediaId ?? '',
     title: source.title ?? '',
     artist: source.artist ?? '',
     album: source.album ?? '',
@@ -173,6 +178,7 @@ export function trackCardSource(
 ): MediaCardSource | null {
   if (!track) return null;
   return {
+    mediaId: track.id,
     title: track.title,
     artist: track.artist?.name ?? '',
     album: track.album ?? '',

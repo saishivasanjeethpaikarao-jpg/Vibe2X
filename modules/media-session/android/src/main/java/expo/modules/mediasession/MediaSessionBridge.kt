@@ -31,6 +31,7 @@ object MediaSessionBridge {
    * applied the moment the service attaches.
    */
   private data class CardPublish(
+    val mediaId: String,
     val title: String,
     val artist: String,
     val album: String,
@@ -52,6 +53,7 @@ object MediaSessionBridge {
     // the card should show.
     pending?.let { state ->
       player.publish(
+        state.mediaId,
         state.title,
         state.artist,
         state.album,
@@ -96,6 +98,7 @@ object MediaSessionBridge {
   }
 
   fun publish(
+    mediaId: String,
     title: String,
     artist: String,
     album: String,
@@ -106,14 +109,14 @@ object MediaSessionBridge {
     hasNext: Boolean,
     hasPrevious: Boolean
   ): Boolean {
-    val state = CardPublish(title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    val state = CardPublish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
     val target = player
     if (target == null) {
       // Accepted, not rejected: the service is still starting and will apply it.
       pending = state
       return true
     }
-    target.publish(title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    target.publish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
     pending = null
     return true
   }

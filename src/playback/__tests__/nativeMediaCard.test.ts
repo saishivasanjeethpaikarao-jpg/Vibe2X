@@ -133,3 +133,19 @@ describe('turning the card back on', () => {
     expect(getNativeCardFailure()).toBeNull();
   });
 });
+
+describe('which song the card is showing', () => {
+  it('carries the song identity, so the card can tell one song from the next', () => {
+    const card = mediaCardState({ mediaId: 'youtube:abc', title: 'A', playing: true, hasNext: false, hasPrevious: false });
+    expect(card.mediaId).toBe('youtube:abc');
+  });
+
+  it('takes that identity from the track itself', () => {
+    const track = {
+      id: 'youtube:abc', provider: 'youtube' as const, sourceId: 'abc', title: 'A',
+      artist: { id: 'a', name: 'Artist' }, albumImageUrl: '/a.jpg', duration: 200,
+    };
+    const source = trackCardSource(track, { isPlaying: true, position: 3, duration: 200 }, { hasNext: false, hasPrevious: false });
+    expect(source?.mediaId).toBe('youtube:abc');
+  });
+});

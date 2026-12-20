@@ -21,6 +21,8 @@ class CardStatePlayer(
   private val onCommand: (String) -> Unit
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
+  /** Which song the card is showing; media3 keys the item on this. */
+  private var mediaId: String = "vibe2x"
   private var title: String = ""
   private var artist: String = ""
   private var album: String = ""
@@ -34,6 +36,7 @@ class CardStatePlayer(
 
   /** Everything JS knows, in one call, so the card cannot be half-updated. */
   fun publish(
+    mediaId: String,
     title: String,
     artist: String,
     album: String,
@@ -44,6 +47,10 @@ class CardStatePlayer(
     hasNext: Boolean,
     hasPrevious: Boolean
   ) {
+    // A constant item id is what made the card keep the first song: media3
+    // identifies an item by its uid, so a new song under the same uid is the
+    // same item with new text, and the session keeps the old one on screen.
+    this.mediaId = mediaId.ifEmpty { "vibe2x" }
     this.title = title
     this.artist = artist
     this.album = album
@@ -84,8 +91,8 @@ class CardStatePlayer(
       .apply { artworkUri?.let { setArtworkUri(android.net.Uri.parse(it)) } }
       .build()
 
-    val item = MediaItemData.Builder("vibe2x")
-      .setMediaItem(MediaItem.Builder().setMediaId("vibe2x").setMediaMetadata(metadata).build())
+    val item = MediaItemData.Builder(mediaId)
+      .setMediaItem(MediaItem.Builder().setMediaId(mediaId).setMediaMetadata(metadata).build())
       .setDurationUs(durationMs * 1000)
       .build()
 
