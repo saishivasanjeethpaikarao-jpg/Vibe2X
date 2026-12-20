@@ -254,9 +254,10 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 32'
-            echo '- Download is now in the song menu, with its state and a retry if it fails'
-            echo '- The menu shows whether a song is downloading, downloaded, or failed, instead of a dead label'
+            echo '### What changed in Build 33'
+            echo '- A new media card you can turn on in Settings under PLAYBACK; it is off by default and the old one keeps working until you turn it on'
+            echo '- The new card is driven by the app, so it should not show play while a song is playing'
+            echo '- If anything misbehaves, turn the switch off and the old card comes back'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
