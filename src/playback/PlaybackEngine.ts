@@ -419,7 +419,11 @@ export class PlaybackEngine {
     try {
       this.player?.updateLockScreenMetadata(this.metadataFor(track));
     } catch {
-      /* best effort: the session is native state we do not own */
+      // The session is native state we do not own, and an update that failed
+      // means it is no longer the session we think we have. Forget it here so
+      // the next publish attaches instead of updating something that is gone.
+      this.lockScreenActive = false;
+      this.lockScreenSynced = false;
     }
   }
 

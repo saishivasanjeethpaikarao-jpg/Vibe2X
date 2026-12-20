@@ -4,6 +4,7 @@ import { LastQueueFill } from '../components/settings/LastQueueFill';
 import { LastSaveError } from '../components/settings/LastSaveError';
 import { LastTintSample } from '../components/settings/LastTintSample';
 import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
+import { LastTransportPress } from '../components/settings/LastTransportPress';
 import { PermissionsSection } from '../components/settings/PermissionsSection';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
@@ -419,6 +420,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.sectionLabel}>PLAYBACK</Text>
         <MediaCardDiagnostics />
+        <LastTransportPress />
         <LastPlaybackProblem />
         <LastQueueFill />
         <LastSaveError />

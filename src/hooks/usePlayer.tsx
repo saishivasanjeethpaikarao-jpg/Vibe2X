@@ -39,6 +39,7 @@ import {
   TransitionState,
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
+import { recordTransportPress } from '../playback/diagnostics';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
@@ -790,6 +791,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         } else {
           setError(messageFor(err));
         }
+      } finally {
+        // Every exit from a load gives the transport back. A superseded load
+        // used to return without clearing this flag, and from that moment
+        // pause, the next track and Smart Continue were all silently dropped
+        // for the rest of the process: the audio kept playing and the app
+        // looked deaf. The guard keeps a newer load's ownership of the flag.
+        if (loadId.current === id) transitioning.current = false;
       }
     },
     [bumpQueue, persistQueue, fillAuto, clearFeedbackTimers, clearBufferingTimers, startFeedbackTimers, scheduleNext]
@@ -1092,15 +1100,37 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   );
 
   const togglePlayPause = useCallback(() => {
-    if (transitioning.current) return;
     const track = queueRef.current.current ?? currentTrack;
     if (!track) return;
+    // Decide from the engine's live status, never from the React copy. While a
+    // load is in flight the status handler deliberately stops updating React
+    // state so the transition UI is not clobbered, which means the React copy
+    // can say "not playing" while audio is coming out of the speaker. Trusting
+    // it turned a pause press into a play press, so the song kept playing and
+    // pressing again did the same thing.
+    const playing = statusRef.current.isPlaying;
+    const note = (decided: 'pause' | 'play' | 'load' | 'ignored') => recordTransportPress({
+      at: Date.now(),
+      decided,
+      uiPlaying: status.isPlaying,
+      enginePlaying: playing,
+      transitioning: transitioning.current,
+      source: 'app',
+    });
+    if (transitioning.current) {
+      // A pause is always the user's to make, even mid-load. Play waits for
+      // the load; stop does not.
+      if (playing) playbackEngine.pause();
+      note(playing ? 'pause' : 'ignored');
+      return;
+    }
     // Restored-but-never-loaded track: the first press starts it.
     if (playbackEngine.trackId !== track.id) {
       if (!queueRef.current.current) {
         queueRef.current.setTracks([track], 0, '');
         bumpQueue();
       }
+      note('load');
       void loadCurrent({
         autoPlay: true,
         startPosition: lastAttempt.current?.position ?? 0,
@@ -1108,7 +1138,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return;
     }
 
-    if (status.isPlaying) playbackEngine.pause();
+    note(playing ? 'pause' : 'play');
+    if (playing) playbackEngine.pause();
     else playbackEngine.play();
   }, [bumpQueue, currentTrack, loadCurrent, status.isPlaying]);
 
