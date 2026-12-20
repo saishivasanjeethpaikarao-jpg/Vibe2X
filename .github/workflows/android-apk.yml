@@ -254,10 +254,9 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 33'
-            echo '- A new media card you can turn on in Settings under PLAYBACK; it is off by default and the old one keeps working until you turn it on'
-            echo '- The new card is driven by the app, so it should not show play while a song is playing'
-            echo '- If anything misbehaves, turn the switch off and the old card comes back'
+            echo '### What changed in Build 34'
+            echo '- A song you take out of the queue stays out for that session, instead of coming back through Smart Continue'
+            echo '- It comes back only when you start a new queue'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
