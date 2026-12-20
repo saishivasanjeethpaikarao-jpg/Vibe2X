@@ -1,12 +1,11 @@
 {
-  "version": "0.1.34",
-  "buildNumber": 34,
+  "version": "0.1.35",
+  "buildNumber": 35,
   "notes": [
-    "A song you take out of the queue stays out for that session, instead of coming back through Smart Continue",
-    "The new media card no longer closes the app when you switch it on",
-    "If the new card fails for any reason it now switches itself off and tells you why in Settings",
-    "It comes back only when you start a new queue"
+    "The home page no longer rebuilds its shelves every time a song finishes being counted",
+    "The song menu now loads only when you open it, so lists repaint less while you use them",
+    "Lists draw fewer rows at a time, so scrolling is lighter"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.34/Vibe2X-0.1.34-android-34.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.35/Vibe2X-0.1.35-android-35.apk"
 }
