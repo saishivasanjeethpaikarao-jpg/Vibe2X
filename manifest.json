@@ -1,11 +1,11 @@
 {
-  "version": "0.1.35",
-  "buildNumber": 35,
+  "version": "0.1.36",
+  "buildNumber": 36,
   "notes": [
-    "The home page no longer rebuilds its shelves every time a song finishes being counted",
-    "The song menu now loads only when you open it, so lists repaint less while you use them",
-    "Lists draw fewer rows at a time, so scrolling is lighter"
+    "A song that cannot be played is now skipped with a message instead of stopping the music",
+    "If a song fails to load, it tries one fresh link before giving up",
+    "Settings records why a song was skipped, with the details, even if it happened while you were in another app"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.35/Vibe2X-0.1.35-android-35.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.36/Vibe2X-0.1.36-android-36.apk"
 }
