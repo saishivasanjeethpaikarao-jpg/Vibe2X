@@ -85,18 +85,19 @@ need hardware, in order:
 - **No host promotion.** Nobody else has the audio or the reference clock, so a new host cannot be faked.
 - **iOS untested.** The native module is Android-only, as the stream extractor already is.
 
-## The patches that are not applied
+## The three shared-file changes
 
-Three shared files need a small change each, and they are left for sequencing rather than applied here:
+Three shared files needed one small change each. They are applied on this branch, because a room without
+them is either invisible or broken:
 
-| Patch | What it does |
+| Change | Why |
 | --- | --- |
-| `rooms-patches/01-mount-roomsroot.patch` | Mounts `<RoomsRoot />` once in `App.tsx`. Without it the room UI never renders. |
-| `rooms-patches/02-nowplaying-entry.patch` | Adds "Listen together" to the Now Playing overflow sheet. Without it, the only way in is a shared invite link. |
-| `rooms-patches/03-cleartext-plugin.patch` | Registers `plugins/withRoomNet`, which permits cleartext HTTP so the room can serve audio. Without it, a release build cannot load any guest audio. |
+| `<RoomsRoot />` mounted once in `App.tsx` | Without it the room UI never renders. |
+| "Listen together" in the Now Playing overflow sheet | The way in. Without it, only a shared invite link reaches the room. |
+| `plugins/withRoomNet` registered in `app.json` | Sets `usesCleartextTraffic`. Without it a release build cannot load any guest audio, because Android blocks cleartext from API 28, in release builds only. Debug works and the APK does not, which is the worst way to find out. |
 
-Apply with `git apply rooms-patches/01-mount-roomsroot.patch` and so on. All three are additive lines; none
-changes an existing behaviour.
+All three are additive: no existing behaviour changes, and nothing in `src/playback`, `src/hooks/usePlayer.tsx`
+or `modules/media-session` was touched.
 
 ## Testing what is here without a phone
 

@@ -34,6 +34,7 @@ import {
   Share2,
   Trash2,
   UserRound,
+  Users,
   X,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -77,6 +78,7 @@ function tintAlpha(hex: string, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
+import { openRooms } from './rooms/RoomsRoot';
 import { useLibrary } from '../hooks/useLibrary';
 import { usePlayer } from '../hooks/usePlayer';
 import { confirmLocalMutation } from '../core/confirmedMutation';
@@ -557,6 +559,11 @@ export default function NowPlayingScreen() {
               label="Add to playlist"
               Icon={ListPlus}
               onPress={() => { setPanel(null); if (currentTrack) setAddingTrack(currentTrack); }}
+            />
+            <MoreRow
+              label="Listen together"
+              Icon={Users}
+              onPress={() => { setPanel(null); openRooms(); }}
             />
             <MoreRow
               label={`Go to artist${currentTrack ? ` (${currentTrack.artist.name})` : ''}`}

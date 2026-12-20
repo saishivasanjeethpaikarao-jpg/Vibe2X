@@ -14,6 +14,7 @@ import { SnackbarProvider } from './src/components/common/SnackbarContext';
 import { ThemeProvider } from './src/theme/ThemeProvider';
 import { UpdateGate } from './src/components/update/UpdateGate';
 import { PermissionGate } from './src/components/permissions/PermissionGate';
+import { RoomsRoot } from './src/screens/rooms/RoomsRoot';
 import { navigationRef } from './src/navigation/navigationRef';
 import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
 import * as mediaSession from './modules/media-session';
@@ -99,6 +100,7 @@ function AppShell() {
         <LaunchExperience appReady={isLoaded && isPlayerReady} />
         <UpdateGate />
         <PermissionGate />
+        <RoomsRoot />
       </View>
     </View>
   );

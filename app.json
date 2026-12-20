@@ -63,6 +63,7 @@
       "./plugins/withAndroidAbis",
       "./plugins/withReleaseSigning",
       "./plugins/withMusicApp",
+      "./plugins/withRoomNet",
       "expo-sqlite",
       "expo-sharing",
       [
