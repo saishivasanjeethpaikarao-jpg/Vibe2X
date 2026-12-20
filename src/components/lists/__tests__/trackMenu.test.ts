@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { trackMenuItems } from '../trackMenu';
+import { downloadLabel, trackMenuItems } from '../trackMenu';
 
 const base = { inPlaylist: false, hasQueue: true, canOpenAlbum: true, excludedFromTaste: false };
 
 describe('trackMenuItems', () => {
   it('offers the items that always apply', () => {
+    // Download joins the always-on rows, because a track that can be kept on
+    // the device should say so wherever the menu is opened.
     expect(trackMenuItems(base).map((item) => item.id)).toEqual([
-      'share', 'addToPlaylist', 'addToQueue', 'goToQueue', 'goToAlbum', 'goToArtist', 'toggleTaste',
+      'share', 'addToPlaylist', 'addToQueue', 'download', 'goToQueue', 'goToAlbum', 'goToArtist', 'toggleTaste',
     ]);
+  });
+
+  it('says where the download actually stands, and what the tap will do', () => {
+    const label = (download?: Parameters<typeof downloadLabel>[0]) => downloadLabel(download);
+    expect(label(undefined)).toBe('Download');
+    expect(label({ status: 'queued' })).toBe('Cancel download · waiting');
+    expect(label({ status: 'downloading', percent: 42 })).toBe('Cancel download · 42%');
+    expect(label({ status: 'downloading' })).toBe('Cancel download');
+    expect(label({ status: 'completed' })).toBe('Remove download');
+    expect(label({ status: 'failed', error: 'No connection' })).toBe('Download failed · No connection · Retry');
+    expect(label({ status: 'failed' })).toBe('Download failed · Retry');
+  });
+
+  it('leaves the download row out when the track cannot be kept', () => {
+    expect(trackMenuItems({ ...base, canDownload: false }).map((item) => item.id)).not.toContain('download');
   });
 
   it('offers Remove from this playlist only inside a playlist', () => {

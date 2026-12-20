@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Disc3, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Share2, Sparkles } from 'lucide-react-native';
+import { ArrowDownToLine, Disc3, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Share2, Sparkles } from 'lucide-react-native';
 import { Track } from '../../core/types';
 import { FONTS, SIZES, THEME } from '../../constants/theme';
 import { useLibrary } from '../../hooks/useLibrary';
@@ -9,6 +9,10 @@ import { usePlayer } from '../../hooks/usePlayer';
 import { LiquidSheet } from '../liquid/LiquidSheet';
 import { openArtist } from '../../navigation/navigationRef';
 import { trackMenuItems, TrackMenuId } from './trackMenu';
+import { useOfflineDownloads } from '../../hooks/useOfflineDownloads';
+import { downloadManager, offlineMediaService } from '../../offline/runtime';
+import { WifiConsentNeeded } from '../../offline/DownloadManager';
+import { useSnackbar } from '../common/SnackbarContext';
 
 type Props = {
   track: Track | null;
@@ -28,6 +32,7 @@ const ICONS: Record<TrackMenuId, React.ComponentType<{ color?: string; size?: nu
   goToAlbum: Disc3,
   goToArtist: Mic2,
   toggleTaste: Sparkles,
+  download: ArrowDownToLine,
 };
 
 /**
@@ -38,6 +43,8 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
   const navigation = useNavigation();
   const { addToQueue, currentTrack, queue } = usePlayer();
   const { liked, playlists, recentlyPlayed, settings, updateSettings } = useLibrary();
+  const { records } = useOfflineDownloads(Boolean(track));
+  const { show } = useSnackbar();
   const { height: windowHeight } = useWindowDimensions();
 
   const albumTracks = useMemo(() => {
@@ -51,11 +58,19 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
 
   const hasQueue = Boolean(currentTrack) || queue.length > 0;
   const excludedFromTaste = Boolean(track && (settings.excludedFromTaste ?? []).includes(track.id));
+  const record = track ? records.find((entry) => entry.trackId === track.id) : undefined;
+  const percent = record?.totalBytes && record.bytesWritten
+    ? Math.min(99, Math.round((record.bytesWritten / record.totalBytes) * 100))
+    : undefined;
   const items = trackMenuItems({
     inPlaylist: Boolean(onRemoveFromPlaylist),
     hasQueue,
     canOpenAlbum: albumTracks.length > 0,
     excludedFromTaste,
+    canDownload: track ? track.provider !== 'local' : false,
+    download: record
+      ? { status: record.status === 'cancelled' ? 'failed' : record.status, percent, error: record.error }
+      : undefined,
   });
 
   const run = (id: TrackMenuId) => {
@@ -84,6 +99,35 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
       case 'goToArtist':
         openArtist({ artistId: track.artist.id, name: track.artist.name, imageUrl: track.albumImageUrl });
         return;
+      case 'download': {
+        const current = records.find((entry) => entry.trackId === track.id);
+        if (current?.status === 'completed') {
+          void offlineMediaService.remove(track.id).then(() => show('Removed from this device'));
+          return;
+        }
+        if (current?.status === 'downloading' || current?.status === 'queued') {
+          downloadManager.cancel(track.id);
+          show('Download cancelled');
+          return;
+        }
+        const start = (allowMobileData: boolean) => downloadManager.download([track], { allowMobileData })
+          .then((summary) => {
+            if (summary.failed) show('Download failed · tap Download again to retry');
+            else if (!summary.cancelled) show('Available offline');
+          });
+        void start(false).catch((error: unknown) => {
+          // Wi-Fi only on mobile data is his choice to make, not a failure.
+          if (error instanceof WifiConsentNeeded) {
+            Alert.alert('Save on mobile data?', 'Wi-Fi only is on and you are not on Wi-Fi. Saving this song now can use mobile data.', [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Use mobile data', onPress: () => { void start(true).catch(() => show('Could not start the download')); } },
+            ]);
+            return;
+          }
+          show('Could not start the download');
+        });
+        return;
+      }
       case 'toggleTaste': {
         // One list, read by Home picks and by autoplay fills, so excluding here
         // means the same thing everywhere.
