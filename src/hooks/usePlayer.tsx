@@ -35,6 +35,7 @@ import {
   MAX_CONSECUTIVE_FAILURES,
   retryDelayFor,
   shouldAdvanceAfterFailure,
+  sourceVerdict,
   TransitionFeedback,
   TransitionState,
 } from '../playback/transition';
@@ -250,6 +251,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const autoSkips = useRef(0);
   /** Quiet retries used by the track being loaded now. */
   const quietRetries = useRef(0);
+  /** What the failed load was actually given, for the one line that names it. */
+  const attemptMeta = useRef<{ url: string; resolvedAt: number; hadExpire: boolean; network: string | null } | null>(null);
+  /** The load id whose URL has already been re-resolved and compared. */
+  const reResolvedFor = useRef<number | null>(null);
   /** Pending quiet retry, cancelled by any newer intent. */
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Tracks that failed in a row, reset by any track that plays. */
@@ -621,6 +626,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
         stream ??= await MusicService.resolveStream(track, controller.signal);
         if (!transition.current.isCurrent(id)) return; // superseded by a newer load
+        attemptMeta.current = {
+          url: stream.url,
+          resolvedAt: Date.now(),
+          hadExpire: /[?&]expire=/.test(stream.url),
+          network: networkRef.current,
+        };
         timing.mark('resolverComplete');
         setStreamFormat(formatLabel(stream.mimeType, stream.bitrate));
         transition.current.advance(id, 'preparing');
@@ -698,15 +709,71 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           MusicService.invalidateStream(track);
         }
 
+        // A URL that fails to load is usually one this phone can no longer use:
+        // googlevideo binds a URL to the address and client that requested it,
+        // so a track preloaded on one network and played on another comes back
+        // 403 even with the extractor's User-Agent attached. Discard it, resolve
+        // once more, and compare. A different URL is worth retrying. The same
+        // URL twice means this source cannot be played here at all, and
+        // retrying it would only make him wait for the same failure.
+        const attempt = attemptMeta.current;
+        let freshUrl: string | null = null;
+        let compared = false;
+        if (err.kind !== 'network' && err.kind !== 'timeout' && attempt && reResolvedFor.current !== id) {
+          reResolvedFor.current = id;
+          compared = true;
+          try {
+            const fresh = await MusicService.resolveStream(track, controller.signal);
+            freshUrl = fresh.url;
+          } catch {
+            freshUrl = null;
+          }
+          if (!transition.current.isCurrent(id)) return;
+        }
+        const attemptDetail = attempt
+          ? [
+            `url age ${Math.round((Date.now() - attempt.resolvedAt) / 1000)}s`,
+            attempt.hadExpire ? 'carried expire' : 'no expire',
+            `network ${attempt.network ?? 'unknown'} to ${networkRef.current ?? 'unknown'}`,
+            !compared
+              ? 'not re-resolved'
+              : freshUrl === null
+                ? 'fresh resolve failed'
+                : freshUrl === attempt.url
+                  ? 'same url after a fresh resolve'
+                  : 'fresh url differed',
+          ].join(', ')
+          : null;
+
         // Always say what class of failure this was, in a form a bug report can
         // be diagnosed from: a dead resolve, a dropped connection, or a source
         // that returned nothing.
         recordPlaybackProblem({
           phase: 'load',
           kind: err.kind,
-          detail: err.detail ?? err.message ?? null,
+          detail: [err.detail ?? err.message ?? null, attemptDetail].filter(Boolean).join(' | ') || null,
           at: Date.now(),
         });
+
+        // The same URL twice: this song cannot be played from here. Skip it and
+        // say so, so a skipped song is never silent, including when he is in
+        // another app and only sees it afterwards in Settings.
+        if (sourceVerdict({ compared, attemptedUrl: attempt?.url ?? null, freshUrl }) === 'unplayable') {
+          recordPlaybackProblem({
+            phase: 'load',
+            kind: 'source_unplayable',
+            detail: `${track.title}: ${attemptDetail ?? 'same url after a fresh resolve'}`,
+            at: Date.now(),
+          });
+          setConnectionNotice('Skipped a song this phone could not play. Your queue is kept.');
+          autoSkips.current += 1;
+          sessionFailures.current += 1;
+          queueRef.current.next(false);
+          bumpQueue();
+          persistQueue();
+          void loadCurrent({ autoPlay: true, intentAt: options.intentAt });
+          return;
+        }
         console.info('[playback] failure', JSON.stringify({
           failureClass: failureClassFor(err.kind),
           kind: err.kind,

@@ -35,7 +35,9 @@ export function LastPlaybackProblem() {
       {problem ? (
         <>
           <Text style={styles.value}>
-            {problem.phase === 'complete'
+            {problem.kind === 'source_unplayable'
+              ? 'A song was skipped: this phone could not play its source'
+              : problem.phase === 'complete'
               ? 'The player reported the end of a track too early'
               : problem.phase === 'native'
                 ? 'The player reported an error'

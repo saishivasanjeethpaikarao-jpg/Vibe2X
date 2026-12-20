@@ -101,3 +101,25 @@ export class PlaybackTransition {
     this.phase = 'idle';
   }
 }
+
+/**
+ * What a failed load's URL tells us.
+ *
+ * A fresh resolve that returns the same URL means the source itself cannot be
+ * played from here, so retrying it only makes him wait for the same failure. A
+ * different URL is worth the retry ladder, and a failed re-resolve leaves the
+ * question open.
+ */
+export function sourceVerdict({
+  compared,
+  attemptedUrl,
+  freshUrl,
+}: {
+  compared: boolean;
+  attemptedUrl: string | null;
+  freshUrl: string | null;
+}): 'unplayable' | 'retry' | 'unknown' {
+  if (!compared || !attemptedUrl) return 'unknown';
+  if (freshUrl === null) return 'unknown';
+  return freshUrl === attemptedUrl ? 'unplayable' : 'retry';
+}

@@ -7,6 +7,7 @@ import {
   failureClassFor,
   retryDelayFor,
   shouldAdvanceAfterFailure,
+  sourceVerdict,
   MAX_CONSECUTIVE_FAILURES,
 } from '../transition';
 import { PlaybackTiming } from '../timing';
@@ -93,5 +94,21 @@ describe('playback transition feedback', () => {
     });
     expect(JSON.stringify(result)).not.toContain('https');
     log.mockRestore();
+  });
+});
+
+describe('what a failed stream URL tells us', () => {
+  it('is unplayable when a fresh resolve hands back the same URL', () => {
+    expect(sourceVerdict({ compared: true, attemptedUrl: 'https://x/a', freshUrl: 'https://x/a' })).toBe('unplayable');
+  });
+
+  it('is worth a retry when the fresh resolve hands back a different URL', () => {
+    expect(sourceVerdict({ compared: true, attemptedUrl: 'https://x/a', freshUrl: 'https://x/b' })).toBe('retry');
+  });
+
+  it('says nothing when the re-resolve never ran or failed', () => {
+    expect(sourceVerdict({ compared: false, attemptedUrl: 'https://x/a', freshUrl: 'https://x/a' })).toBe('unknown');
+    expect(sourceVerdict({ compared: true, attemptedUrl: 'https://x/a', freshUrl: null })).toBe('unknown');
+    expect(sourceVerdict({ compared: true, attemptedUrl: null, freshUrl: 'https://x/a' })).toBe('unknown');
   });
 });
