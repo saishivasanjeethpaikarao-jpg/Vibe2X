@@ -41,6 +41,7 @@ import {
 import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
 import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
 import { downloadManager, offlineMediaService } from '../offline/runtime';
@@ -225,6 +226,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [usingDownload, setUsingDownload] = useState(false);
   const networkRef = useRef<'online' | 'offline' | null>(null);
   const interruptedQueue = useRef<{ queue: QueueSnapshot; startPosition?: number } | null>(null);
+  /** Tracks he took out of the queue: they may not come back this session. */
+  const removedThisSession = useRef<Set<string>>(new Set());
   const [queueVersion, setQueueVersion] = useState(0);
   const [volume, setVolumeState] = useState(1);
   const [sleepTimerExpiration, setSleepTimerExpiration] = useState<number | null>(null);
@@ -427,8 +430,14 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         // either route. Home picks read the same list, so the exclusion means
         // one thing across the app.
         const excluded = new Set(LibraryService.getSettings().excludedFromTaste ?? []);
-        const candidates = [...discovered, ...local.filter((track) => !seen.has(track.id))]
-          .filter((track) => !excluded.has(track.id));
+        // One filter for both routes: a track he removed from the queue must
+        // not come back through the catalogue side while being blocked on the
+        // local side. That is exactly how Smart Continue re-added it.
+        const candidates = filterCandidates(
+          [...discovered, ...local.filter((track) => !seen.has(track.id))],
+          removedThisSession.current,
+          excluded
+        );
         let added = 0;
         if (refresh && candidates.length) {
           const replaced = candidates.slice(0, AUTO_QUEUE_TARGET);
@@ -1095,6 +1104,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     (track: Track, context?: { tracks?: Track[]; label?: string; candidates?: Track[]; query?: string }) => {
       if (transitioning.current && loadingTrackId.current === track.id) return;
       interruptedQueue.current = null;
+      // A new selection is a new session: what he removed from the last queue
+      // is fair game again.
+      removedThisSession.current.clear();
       nextIntent.current++;
       sessionFailures.current = 0;
       refreshAfterNext.current = false;
@@ -1382,6 +1394,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     (trackId: string) => {
       const removedAuto = queueRef.current.autoUpcoming.find((track) => track.id === trackId);
       if (removedAuto) autoManager.current.noteSkip(removedAuto);
+      noteRemoved(removedThisSession.current, trackId);
       const removedCurrent = queueRef.current.remove(trackId);
       bumpQueue();
       persistQueue();
@@ -1397,6 +1410,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const removeManualUpcoming = useCallback((trackId: string): boolean => {
     if (!queueRef.current.removeManualUpcoming(trackId)) return false;
+    noteRemoved(removedThisSession.current, trackId);
     bumpQueue();
     persistQueue();
     scheduleNext();
@@ -1419,6 +1433,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const origin = queueRef.current.removeUpcoming(trackId);
     if (!origin) return false;
     if (autoTrack) autoManager.current.noteSkip(autoTrack);
+    noteRemoved(removedThisSession.current, trackId);
     bumpQueue();
     persistQueue();
     scheduleNext();
