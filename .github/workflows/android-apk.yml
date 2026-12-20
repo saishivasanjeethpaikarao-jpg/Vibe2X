@@ -254,9 +254,9 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 37'
-            echo '- The new media card no longer switches itself off on the first song you play'
-            echo '- Turning the native card on now sticks instead of being undone a second later'
+            echo '### What changed in Build 38'
+            echo '- The new media card now shows the song that is actually playing'
+            echo '- Changing track updates the card instead of leaving the previous song on it'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
