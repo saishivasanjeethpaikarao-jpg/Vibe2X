@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import {
   cardIsInSync,
   mediaCardState,
   publishNativeCard,
   registerMediaCardApi,
+  registerNativeCardFailureHandler,
   setNativeMediaCardEnabled,
   trackCardSource,
 } from '../nativeMediaCard';
@@ -91,5 +93,30 @@ describe('whether the card agrees with the app', () => {
     registerMediaCardApi({ isAvailable: () => true, publish, clear, state });
     const expected = mediaCardState({ title: 'A', playing: true, position: 1, hasNext: false, hasPrevious: false });
     expect(cardIsInSync(expected)).toBe(true);
+  });
+});
+
+describe('when the native card fails', () => {
+  it('turns the switch off, keeps the old card, and remembers why', async () => {
+    const { getNativeCardFailure } = await import('../nativeMediaCard');
+    const persistOff = vi.fn();
+
+    registerNativeCardFailureHandler(persistOff);
+    registerMediaCardApi({
+      isAvailable: () => true,
+      publish: () => { throw new Error('service could not start'); },
+      clear,
+      state,
+    });
+    setNativeMediaCardEnabled(true);
+
+    expect(publishNativeCard({ title: 'A', playing: true, hasNext: false, hasPrevious: false })).toBe(false);
+    expect(getNativeCardFailure()).toMatch(/service could not start/);
+    expect(persistOff).toHaveBeenCalledTimes(1);
+    // And it stays off: a second publish does not try again.
+    clear.mockClear();
+    expect(publishNativeCard({ title: 'A', playing: true, hasNext: false, hasPrevious: false })).toBe(false);
+    expect(clear).not.toHaveBeenCalled();
+    registerNativeCardFailureHandler(null);
   });
 });

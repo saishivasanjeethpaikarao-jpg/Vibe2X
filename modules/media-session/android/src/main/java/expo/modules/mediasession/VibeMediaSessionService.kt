@@ -1,7 +1,12 @@
 package expo.modules.mediasession
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -22,6 +27,28 @@ class VibeMediaSessionService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
+
+    // First, before anything else: hold the foreground. Relying on Media3's
+    // provider to do it meant that a paused first state could leave the
+    // service without a notification, and the platform kills the process in
+    // that case, not the service. This notification is silent and is replaced
+    // by Media3's the moment the session becomes active.
+    try {
+      createChannel()
+      startForeground(
+        ONGOING_ID,
+        ongoingNotification(),
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+          0
+        }
+      )
+    } catch (error: Throwable) {
+      // No foreground, no card. Stop quietly and let the old card run.
+      stopSelf()
+      return
+    }
 
     // A card that cannot be built must stop itself, not the app. This is the
     // first thing the switch turns on, and a process death here would be a
@@ -44,6 +71,40 @@ class VibeMediaSessionService : MediaSessionService() {
     }
   }
 
+  private fun createChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+    manager.createNotificationChannel(
+      NotificationChannel(CHANNEL_ID, "Now playing", NotificationManager.IMPORTANCE_LOW).apply {
+        setShowBadge(false)
+        description = "The Vibe2X media card"
+      }
+    )
+  }
+
+  /**
+   * Silent, ongoing, and only there to hold the foreground.
+   *
+   * Built with the platform builder on purpose: the module declares no
+   * dependency on androidx.core, and a helper that is only there transitively
+   * is a compile failure waiting for the next version bump.
+   */
+  private fun ongoingNotification(): Notification {
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Notification.Builder(this, CHANNEL_ID)
+    } else {
+      Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
+    }
+    return builder
+      .setSmallIcon(android.R.drawable.ic_media_play)
+      .setContentTitle("Vibe2X")
+      .setContentText("Preparing the media card")
+      .setOngoing(true)
+      .setShowWhen(false)
+      .build()
+  }
+
   private fun buildSessionActivity(): PendingIntent? {
     val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
     launch.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -62,6 +123,11 @@ class VibeMediaSessionService : MediaSessionService() {
     if (session?.player?.playWhenReady != true) {
       stopSelf()
     }
+  }
+
+  companion object {
+    private const val CHANNEL_ID = "vibe2x_media_card"
+    private const val ONGOING_ID = 4701
   }
 
   override fun onDestroy() {

@@ -17,11 +17,16 @@ import { PermissionGate } from './src/components/permissions/PermissionGate';
 import { navigationRef } from './src/navigation/navigationRef';
 import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
 import * as mediaSession from './modules/media-session';
-import { registerMediaCardApi } from './src/playback/nativeMediaCard';
+import { registerMediaCardApi, registerNativeCardFailureHandler } from './src/playback/nativeMediaCard';
+import { LibraryService } from './src/services/LibraryService';
 
 // The native card, if this binary carries it. Registering here keeps `expo`
 // out of the playback engine, which is loaded in tests and on web.
 try {
+  // If the card ever fails, this is what makes the switch stay off next launch.
+  registerNativeCardFailureHandler(() => {
+    LibraryService.updateSettings({ nativeMediaCard: false });
+  });
   registerMediaCardApi(
     mediaSession.isMediaSessionAvailable()
       ? {

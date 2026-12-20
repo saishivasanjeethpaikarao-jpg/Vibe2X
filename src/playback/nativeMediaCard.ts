@@ -41,6 +41,52 @@ export function registerMediaCardApi(next: MediaCardApi | null): void {
  */
 let enabled = false;
 
+/**
+ * How the app saves "off" so the next launch does not try again. Registered by
+ * the app, never imported here: the playback engine is loaded in tests and on
+ * web, and pulling settings into it drags `expo` along.
+ */
+let persistOff: (() => void) | null = null;
+
+export function registerNativeCardFailureHandler(next: (() => void) | null): void {
+  persistOff = next;
+}
+
+/** Why the card turned itself off, in his words. Null when it has not. */
+let failure: string | null = null;
+
+export function getNativeCardFailure(): string | null {
+  return failure;
+}
+
+export function clearNativeCardFailure(): void {
+  failure = null;
+}
+
+/**
+ * A card that cannot work must switch itself off, not take the app with it.
+ *
+ * This is the boundary the parent asked for: anything that throws on the way
+ * to the native card, or that reports it could not start, turns the switch off
+ * and persists that, so the next launch does not even try. The old card takes
+ * over immediately, and the reason is kept for Settings.
+ */
+function failNativeCard(reason: unknown): void {
+  const message = reason instanceof Error && reason.message ? reason.message : 'The native card could not start.';
+  failure = message;
+  enabled = false;
+  try {
+    persistOff?.();
+  } catch {
+    // If even that fails, the in-memory switch is still off.
+  }
+  try {
+    api?.clear();
+  } catch {
+    // Nothing left to do: the card is already off.
+  }
+}
+
 export function setNativeMediaCardEnabled(value: boolean): void {
   if (enabled === value) return;
   enabled = value;
@@ -100,11 +146,18 @@ export function cardIsInSync(expected: MediaCardState): boolean {
 /** Push state to the card, if the switch is on and the module exists. */
 export function publishNativeCard(source: MediaCardSource | null): boolean {
   if (!enabled || !api?.isAvailable()) return false;
-  if (!source || !source.title) {
-    api.clear();
-    return true;
+  try {
+    if (!source || !source.title) {
+      api.clear();
+      return true;
+    }
+    const published = api.publish(mediaCardState(source));
+    if (!published) failNativeCard(new Error('The native card did not accept the song.'));
+    return published;
+  } catch (error) {
+    failNativeCard(error);
+    return false;
   }
-  return api.publish(mediaCardState(source));
 }
 
 export function trackCardSource(

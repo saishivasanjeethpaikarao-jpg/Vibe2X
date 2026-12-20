@@ -5,7 +5,7 @@ import { LastSaveError } from '../components/settings/LastSaveError';
 import { LastTintSample } from '../components/settings/LastTintSample';
 import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
 import { LastTransportPress } from '../components/settings/LastTransportPress';
-import { canUseNativeMediaCard } from '../playback/nativeMediaCard';
+import { canUseNativeMediaCard, getNativeCardFailure } from '../playback/nativeMediaCard';
 import { PermissionsSection } from '../components/settings/PermissionsSection';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
@@ -364,6 +364,11 @@ export default function SettingsScreen() {
                 The lock screen and notification card built by Vibe2X itself, instead of the one the audio library draws. Off is the previous card. If anything about the new one looks wrong, turn this back off.
               </Text>
               {!canUseNativeMediaCard() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+              {!!getNativeCardFailure() && (
+                <Text style={styles.infoDescription}>
+                  Turned off automatically: {getNativeCardFailure()}
+                </Text>
+              )}
             </View>
             <Switch
               {...switchLook(theme.control)}

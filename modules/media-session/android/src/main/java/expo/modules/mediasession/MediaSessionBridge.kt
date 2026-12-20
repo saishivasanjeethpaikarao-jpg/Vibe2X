@@ -2,7 +2,6 @@ package expo.modules.mediasession
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaSession
 
 /**
@@ -39,7 +38,13 @@ object MediaSessionBridge {
     if (service != null) return true
     return try {
       val intent = Intent(context, VibeMediaSessionService::class.java)
-      ContextCompat.startForegroundService(context, intent)
+      // Deliberately NOT startForegroundService. That call puts the service
+      // under a five second obligation to call startForeground, and Android
+      // kills the whole process when it is missed. The app is in the
+      // foreground when this runs, so a plain start is legal and carries no
+      // such contract. The service still calls startForeground itself, first
+      // thing, so the card exists from the first moment.
+      context.startService(intent)
       true
     } catch (error: Throwable) {
       // A service that cannot start leaves the old card in charge, not a crash.
