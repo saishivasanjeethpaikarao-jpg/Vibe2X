@@ -1,11 +1,10 @@
 {
-  "version": "0.1.36",
-  "buildNumber": 36,
+  "version": "0.1.37",
+  "buildNumber": 37,
   "notes": [
-    "A song that cannot be played is now skipped with a message instead of stopping the music",
-    "If a song fails to load, it tries one fresh link before giving up",
-    "Settings records why a song was skipped, with the details, even if it happened while you were in another app"
+    "The new media card no longer switches itself off on the first song you play",
+    "Turning the native card on now sticks instead of being undone a second later"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.36/Vibe2X-0.1.36-android-36.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.37/Vibe2X-0.1.37-android-37.apk"
 }
