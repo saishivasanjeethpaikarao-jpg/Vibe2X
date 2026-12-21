@@ -41,12 +41,25 @@ class MediaSessionModule : Module() {
      * It exists so playback can be owned by this module at all. Nothing calls
      * it until the engine is switched over, and that switch defaults to off.
      */
-    Function("playerLoad") { url: String, headers: Map<String, String>, startPositionMs: Double, playWhenReady: Boolean ->
+    Function("playerLoad") { url: String, headers: Map<String, String>, startPositionMs: Double, playWhenReady: Boolean, trackId: String ->
       val context = appContext.reactContext ?: return@Function false
       val player = vibePlayer ?: VibePlayer(context) { status ->
         sendEvent("playerStatus", status)
       }.also { vibePlayer = it }
-      player.load(url, headers, startPositionMs.toLong(), playWhenReady)
+      player.load(url, headers, startPositionMs.toLong(), playWhenReady, trackId)
+    }
+
+    /**
+     * The next song, resolved and handed over before it is needed. When this
+     * one ends, the player starts it itself, with no JavaScript involved.
+     */
+    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String ->
+      vibePlayer?.setNext(url, headers, trackId) ?: false
+    }
+
+    Function("playerClearNext") {
+      vibePlayer?.clearNext()
+      true
     }
 
     Function("playerPlay") {
