@@ -38,6 +38,8 @@ try {
     seek: mediaSession.nativePlayerSeek,
     stop: mediaSession.nativePlayerStop,
     setVolume: mediaSession.nativePlayerSetVolume,
+    setNext: mediaSession.nativePlayerSetNext,
+    clearNext: mediaSession.nativePlayerClearNext,
     status: mediaSession.nativePlayerStatus,
     onStatus: mediaSession.onNativePlayerStatus,
   });
