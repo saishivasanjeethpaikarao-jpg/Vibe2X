@@ -9,6 +9,16 @@ import { appError, toAppError } from '../core/errors';
 import { isNativeMediaCardEnabled } from './nativeMediaCard';
 import { recordPlaybackProblem } from './diagnostics';
 import { localArtworkUri } from './lockScreenArtwork';
+import {
+  hasNativePlayer,
+  nativePlayerLoad,
+  nativePlayerPause,
+  nativePlayerPlay,
+  nativePlayerSeek,
+  nativePlayerSetVolume,
+  nativePlayerStop,
+  nativeStatusToEngineStatus,
+} from './nativePlayer';
 import { ResolvedStream, Track } from '../core/types';
 
 export type PlaybackStatus = {
@@ -92,6 +102,51 @@ export class PlaybackEngine {
 
   private configured = false;
   /** Whether the media session/notification is currently attached. */
+  /** Whether playback should go through the module's own player. */
+  private useNativePlayer = false;
+  /** Whether the current load actually went to the native player. */
+  private nativePlaying = false;
+
+  /**
+   * Choose who owns the audio.
+   *
+   * One owner at a time. Turning the native player on stops expo-audio's player
+   * and drops its lock screen session, so two players never both claim to be
+   * the thing that is playing; turning it off lets the native player go and
+   * leaves expo-audio exactly as it was.
+   */
+  setNativePlayback(enabled: boolean): void {
+    const next = enabled && hasNativePlayer();
+    if (this.useNativePlayer === next) return;
+    this.useNativePlayer = next;
+    if (next) {
+      try {
+        this.player?.pause();
+        this.player?.replace(null);
+      } catch {
+        // A player that is already gone needs no stopping.
+      }
+      this.clearLockScreen();
+    } else {
+      nativePlayerStop();
+      this.nativePlaying = false;
+    }
+  }
+
+  isUsingNativePlayer(): boolean {
+    return this.useNativePlayer && hasNativePlayer();
+  }
+
+  /**
+   * Status from the native player, in the shape the rest of the engine already
+   * reads. The completion path is shared, so the queue behaves identically
+   * whichever player is behind it.
+   */
+  handleNativeStatus(raw: Record<string, unknown>): void {
+    if (!this.useNativePlayer) return;
+    this.handleStatus(nativeStatusToEngineStatus(raw));
+  }
+
   private lockScreenActive = false;
   /** Track the notification is currently showing. */
   private lockScreenTrack: Track | null = null;
@@ -325,8 +380,17 @@ export class PlaybackEngine {
         this.activeMilestone = { token, callback: options.onMilestone, ready: false };
         options.onMilestone('nativeLoadStart');
       }
-      player.replace({ uri: stream.url, headers: stream.headers });
-      player.volume = this.desiredVolume;
+      if (this.useNativePlayer) {
+        // The module's player takes the same URL and the same headers; the
+        // status events it emits drive the rest of the engine.
+        const started = nativePlayerLoad(stream.url, stream.headers ?? {}, Math.round(startPosition * 1000), autoPlay);
+        if (!started) throw appError('playback_failed', 'The player could not take the stream');
+        this.nativePlaying = true;
+      } else {
+        this.nativePlaying = false;
+        player.replace({ uri: stream.url, headers: stream.headers });
+        player.volume = this.desiredVolume;
+      }
 
       // If the source never loads, surface a real error instead of hanging.
       this.clearLoadTimer();
@@ -339,7 +403,7 @@ export class PlaybackEngine {
         this.listeners.onError?.(appError('playback_failed', 'Stream did not start'));
       }, 20_000);
 
-      if (startPosition > 0) {
+      if (startPosition > 0 && !this.nativePlaying) {
         try {
           await player.seekTo(startPosition);
         } catch {
@@ -352,15 +416,20 @@ export class PlaybackEngine {
       const activated = autoPlay ? new Promise<void>((resolve, reject) => {
         this.pendingActivation = { token, resolve, reject };
       }) : Promise.resolve();
-      if (autoPlay) player.play();
+      if (autoPlay && !this.nativePlaying) player.play();
       await activated;
       if (token !== this.loadToken || options.isCurrent?.() === false) return;
       this.currentTrackId = track.id;
-      // A pending selection must not replace system media metadata while the
-      // previous source is still the only confirmed active audio.
-      this.setLockScreenMetadata(track);
-      if (autoPlay) this.syncLockScreenOnce();
-      else this.clearLoadTimer();
+      // The expo-audio session must not describe a track it is not playing: the
+      // native player owns the audio in this mode, and the card is published
+      // from the status listener either way.
+      if (!this.nativePlaying) {
+        this.setLockScreenMetadata(track);
+        if (autoPlay) this.syncLockScreenOnce();
+        else this.clearLoadTimer();
+      } else {
+        this.clearLoadTimer();
+      }
     } catch (e) {
       // An older rejected load can settle after a newer one started. It must
       // never clear the newer load's timeout or pending native confirmation.
@@ -374,6 +443,10 @@ export class PlaybackEngine {
   }
 
   play(): void {
+    if (this.nativePlaying) {
+      if (!nativePlayerPlay()) this.listeners.onError?.(appError('playback_failed', 'Nothing loaded to play'));
+      return;
+    }
     const player = this.player;
     if (!player) {
       // A press with nothing loaded is not a no-op the user can see: say so,
@@ -392,6 +465,10 @@ export class PlaybackEngine {
   }
 
   pause(): void {
+    if (this.nativePlaying) {
+      nativePlayerPause();
+      return;
+    }
     try {
       this.player?.pause();
     } catch {
@@ -432,7 +509,7 @@ export class PlaybackEngine {
   }
 
   async seekTo(seconds: number): Promise<void> {
-    if (!this.player) return;
+    if (!this.player && !this.nativePlaying) return;
 
     // A non-finite target would poison the media element's currentTime and
     // put the player into a permanent error state.
@@ -444,7 +521,8 @@ export class PlaybackEngine {
     try {
       // Seeking backwards after a finish should allow completion to fire again.
       this.completionFired = false;
-      await this.player.seekTo(target);
+      if (this.nativePlaying) nativePlayerSeek(Math.round(target * 1000));
+      else await this.player?.seekTo(target);
 
       // Reflect the new position immediately so the UI does not lag a tick.
       this.status = { ...this.status, position: target };
@@ -457,6 +535,7 @@ export class PlaybackEngine {
   setVolume(volume: number): void {
     this.desiredVolume = Math.max(0, Math.min(1, volume));
     if (this.player) this.player.volume = this.desiredVolume;
+    if (this.nativePlaying) nativePlayerSetVolume(this.desiredVolume);
 
     this.status = { ...this.status, volume: this.desiredVolume };
     this.listeners.onStatus?.(this.status);
@@ -468,6 +547,10 @@ export class PlaybackEngine {
 
   /** Stop and unload, returning the engine to idle. */
   stop(): void {
+    if (this.nativePlaying) {
+      nativePlayerStop();
+      this.nativePlaying = false;
+    }
     this.clearLoadTimer();
     this.loadToken++;
     this.pendingActivation?.reject(new Error('Playback stopped'));

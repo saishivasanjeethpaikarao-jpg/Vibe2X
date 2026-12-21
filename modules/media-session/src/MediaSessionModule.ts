@@ -2,7 +2,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 
 import { MediaCardNativeState, MediaCardState } from './MediaSession.types';
 
-declare class MediaSessionNativeModule extends NativeModule<{}> {
+declare class MediaSessionNativeModule extends NativeModule<{ playerStatus: (status: Record<string, unknown>) => void }> {
   isAvailable(): boolean;
   publish(state: MediaCardState): boolean;
   clear(): boolean;
