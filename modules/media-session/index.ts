@@ -34,3 +34,36 @@ export function readMediaCardState(): MediaCardNativeState | null {
     return null;
   }
 }
+
+/** The native player, stage one. One track; the queue is still in JS. */
+export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean): boolean {
+  try {
+    return MediaSessionModule?.playerLoad(url, headers, startPositionMs, playWhenReady) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export function nativePlayerPlay(): boolean {
+  try { return MediaSessionModule?.playerPlay() ?? false; } catch { return false; }
+}
+
+export function nativePlayerPause(): boolean {
+  try { return MediaSessionModule?.playerPause() ?? false; } catch { return false; }
+}
+
+export function nativePlayerSeek(positionMs: number): boolean {
+  try { return MediaSessionModule?.playerSeek(positionMs) ?? false; } catch { return false; }
+}
+
+export function nativePlayerStop(): boolean {
+  try { return MediaSessionModule?.playerStop() ?? false; } catch { return false; }
+}
+
+export function nativePlayerSetVolume(volume: number): boolean {
+  try { return MediaSessionModule?.playerSetVolume(volume) ?? false; } catch { return false; }
+}
+
+export function nativePlayerStatus(): Record<string, unknown> | null {
+  try { return MediaSessionModule?.playerStatus() ?? null; } catch { return null; }
+}
