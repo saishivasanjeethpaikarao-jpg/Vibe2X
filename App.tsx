@@ -19,6 +19,7 @@ import { navigationRef } from './src/navigation/navigationRef';
 import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
 import * as mediaSession from './modules/media-session';
 import { registerMediaCardApi, registerNativeCardFailureHandler } from './src/playback/nativeMediaCard';
+import { registerNativePlayer } from './src/playback/nativePlayer';
 import { LibraryService } from './src/services/LibraryService';
 
 // The native card, if this binary carries it. Registering here keeps `expo`
@@ -27,6 +28,18 @@ try {
   // If the card ever fails, this is what makes the switch stay off next launch.
   registerNativeCardFailureHandler(() => {
     LibraryService.updateSettings({ nativeMediaCard: false });
+  });
+  // The module's own player, behind the native playback switch. Registering it
+  // here keeps the playback engine from importing the native module.
+  registerNativePlayer({
+    load: mediaSession.nativePlayerLoad,
+    play: mediaSession.nativePlayerPlay,
+    pause: mediaSession.nativePlayerPause,
+    seek: mediaSession.nativePlayerSeek,
+    stop: mediaSession.nativePlayerStop,
+    setVolume: mediaSession.nativePlayerSetVolume,
+    status: mediaSession.nativePlayerStatus,
+    onStatus: mediaSession.onNativePlayerStatus,
   });
   registerMediaCardApi(
     mediaSession.isMediaSessionAvailable()

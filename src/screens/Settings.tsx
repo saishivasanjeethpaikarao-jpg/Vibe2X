@@ -6,6 +6,7 @@ import { LastTintSample } from '../components/settings/LastTintSample';
 import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
 import { LastTransportPress } from '../components/settings/LastTransportPress';
 import { canUseNativeMediaCard, getNativeCardFailure } from '../playback/nativeMediaCard';
+import { hasNativePlayer } from '../playback/nativePlayer';
 import { PermissionsSection } from '../components/settings/PermissionsSection';
 import { useTheme } from '../theme/ThemeProvider';
 import { VIBE_ACCENTS } from '../constants/vibeAccent';
@@ -377,6 +378,23 @@ export default function SettingsScreen() {
               disabled={!canUseNativeMediaCard()}
               accessibilityLabel="Native media card"
               accessibilityHint="Uses Vibe2X's own media card. Turn off to return to the previous one."
+            />
+          </View>
+          <View style={[styles.infoRow, styles.smartContinueRow]}>
+            <View style={styles.smartContinueText}>
+              <Text style={styles.rowValue}>Native player</Text>
+              <Text style={styles.infoDescription}>
+                Plays through Vibe2X's own player instead of the audio library's. It exists so the next song can start while the app is in the background. Off is the previous player, exactly as it was.
+              </Text>
+              {!hasNativePlayer() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+            </View>
+            <Switch
+              {...switchLook(theme.control)}
+              value={settings.nativePlayback}
+              onValueChange={(value) => updateSettings({ nativePlayback: value })}
+              disabled={!hasNativePlayer()}
+              accessibilityLabel="Native player"
+              accessibilityHint="Plays through Vibe2X's own player. Turn off to return to the previous one."
             />
           </View>
           {recommendationQAEnabled && <View style={styles.infoRow}>
