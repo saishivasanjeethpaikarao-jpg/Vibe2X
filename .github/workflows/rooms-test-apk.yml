@@ -258,16 +258,15 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 40 rooms test build'
-            echo '- This is still a test build of Rooms, where one phone hosts a room and others join it on the same network. It is not finished, and it is not the build you get automatically'
-            echo '- A guest that hears nothing now says why: whether it is on the room wifi, on mobile data, or has no connection at all'
-            echo '- A guest tries every address the host offers instead of giving up on the first one'
-            echo '- The host screen says plainly when no guest has asked this phone for audio yet'
-            echo '- Everything else is the app you already have, including the work from build 38'
+            echo '### What changed in Build 41'
+            echo '- This is the rooms build you have been testing, with two fixes on top of it. Nothing was taken away'
+            echo '- The media card on the lock screen now shows the cover of the song that is playing instead of the app icon'
+            echo '- The app opens on black with the Vibe2X mark and goes straight into the app. The white grid screen that flashed first is gone'
+            echo '- Rooms is still unfinished, so this is a test build and it is not the build you get automatically'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION rooms test build with the lock screen cover fix" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
