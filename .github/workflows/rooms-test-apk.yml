@@ -49,7 +49,7 @@ jobs:
         run: npm ci
 
       - name: Test playback and queue behaviour
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts
 
       # The build number lives in app.json and is never chosen here: the version
       # name carries it (0.1.27), versionCode is the same number, and this stops
@@ -258,15 +258,15 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 41'
-            echo '- This is the rooms build you have been testing, with two fixes on top of it. Nothing was taken away'
-            echo '- The media card on the lock screen now shows the cover of the song that is playing instead of the app icon'
-            echo '- The app opens on black with the Vibe2X mark and goes straight into the app. The white grid screen that flashed first is gone'
-            echo '- Rooms is still unfinished, so this is a test build and it is not the build you get automatically'
+            echo '### What changed in Build 42'
+            echo '- This build does not fix the queue carrying on while the app is in the background. That is the next stage, and this build does not claim it'
+            echo '- It does fix where a song resumes. The position is now saved as the music plays, so a song comes back where it left off instead of starting again from the beginning'
+            echo '- There is a new player inside the app, behind a switch in Settings called Native player. It is off by default, and with it off playback is exactly what you already have'
+            echo '- Rooms is still here and unchanged from build 41'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build with the lock screen cover fix" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION rooms test build with the resume fix and the native player switch" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
