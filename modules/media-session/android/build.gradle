@@ -20,4 +20,8 @@ android {
 dependencies {
   // Same version expo-audio brings, so there is one media3 on the classpath.
   implementation "androidx.media3:media3-session:1.9.0"
+  // The player itself. media3-session does not put the player or its data
+  // sources on this module's compile classpath, and datasource comes in with
+  // exoplayer, so this one line is what VibePlayer needs.
+  implementation "androidx.media3:media3-exoplayer:1.9.0"
 }
