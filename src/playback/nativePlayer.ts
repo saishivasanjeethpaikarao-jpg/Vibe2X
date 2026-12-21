@@ -12,7 +12,9 @@
  */
 type NativePlayerApi = {
   onStatus: (handler: (status: Record<string, unknown>) => void) => () => void;
-  load: (url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean) => boolean;
+  load: (url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string) => boolean;
+  setNext: (url: string, headers: Record<string, string>, trackId: string) => boolean;
+  clearNext: () => boolean;
   play: () => boolean;
   pause: () => boolean;
   seek: (positionMs: number) => boolean;
@@ -31,9 +33,31 @@ export function hasNativePlayer(): boolean {
   return api !== null;
 }
 
-export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean): boolean {
+export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string): boolean {
   try {
-    return api?.load(url, headers, startPositionMs, playWhenReady) ?? false;
+    return api?.load(url, headers, startPositionMs, playWhenReady, trackId) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hand the player the next song before it is needed.
+ *
+ * This is what makes the transition native: when the current song ends the
+ * player starts this one itself, whether or not Android has run JavaScript.
+ */
+export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
+  try {
+    return api?.setNext(url, headers, trackId) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export function nativePlayerClearNext(): boolean {
+  try {
+    return api?.clearNext() ?? false;
   } catch {
     return false;
   }
