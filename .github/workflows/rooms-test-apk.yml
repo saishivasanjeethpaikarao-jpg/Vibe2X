@@ -48,8 +48,14 @@ jobs:
       - name: Install dependencies and verify the native patch
         run: npm ci
 
+      # Types are stripped, not checked, by the test runner: a wiring mistake
+      # like a registered function that does not exist passes every test and
+      # only shows up on a phone. This stops that here instead.
+      - name: Typecheck the tree
+        run: npx tsc --noEmit
+
       - name: Test playback and queue behaviour
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts
 
       # The build number lives in app.json and is never chosen here: the version
       # name carries it (0.1.27), versionCode is the same number, and this stops
@@ -258,15 +264,16 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 42'
-            echo '- This build does not fix the queue carrying on while the app is in the background. That is the next stage, and this build does not claim it'
-            echo '- It does fix where a song resumes. The position is now saved as the music plays, so a song comes back where it left off instead of starting again from the beginning'
-            echo '- There is a new player inside the app, behind a switch in Settings called Native player. It is off by default, and with it off playback is exactly what you already have'
-            echo '- Rooms is still here and unchanged from build 41'
+            echo '### What changed in Build 43'
+            echo '- This build can carry the queue past the end of a song while the app is in the background, and only when the Native player switch in Settings is on. That switch is off by default, so unless you turn it on this build does nothing to your playback'
+            echo '- With the switch on, the phone starts the next song itself, so a song ending no longer waits for the app to come back to the front'
+            echo '- With the switch on, the lock screen card can disappear until the next build moves it across. The music keeps playing'
+            echo '- None of this is proven on a phone yet. It is proven to build, and the switch is there for you to try'
+            echo '- Rooms is still here and unchanged from build 42'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build with the resume fix and the native player switch" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION rooms test build, with the queue advance behind the Native player switch" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
