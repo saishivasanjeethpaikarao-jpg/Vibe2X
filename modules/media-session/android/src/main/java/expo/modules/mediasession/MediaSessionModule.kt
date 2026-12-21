@@ -13,10 +13,13 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * makes the card's state authoritative instead of inferred.
  */
 class MediaSessionModule : Module() {
+  /** Stage one of the native player. One instance, owned by this module. */
+  private var vibePlayer: VibePlayer? = null
+
   override fun definition() = ModuleDefinition {
     Name("VibeMediaSession")
 
-    Events("transport")
+    Events("transport", "playerStatus")
 
     OnCreate {
       MediaSessionBridge.onCommand = { command ->
@@ -26,6 +29,60 @@ class MediaSessionModule : Module() {
 
     OnDestroy {
       MediaSessionBridge.onCommand = null
+      // Stage one of the native player: nothing else owns it yet, so the module
+      // is what releases it.
+      vibePlayer?.release()
+      vibePlayer = null
+    }
+
+    /**
+     * The native player, stage one: one track, driven by JS.
+     *
+     * It exists so playback can be owned by this module at all. Nothing calls
+     * it until the engine is switched over, and that switch defaults to off.
+     */
+    Function("playerLoad") { url: String, headers: Map<String, String>, startPositionMs: Double, playWhenReady: Boolean ->
+      val context = appContext.reactContext ?: return@Function false
+      val player = vibePlayer ?: VibePlayer(context) { status ->
+        sendEvent("playerStatus", status)
+      }.also { vibePlayer = it }
+      player.load(url, headers, startPositionMs.toLong(), playWhenReady)
+    }
+
+    Function("playerPlay") {
+      vibePlayer?.play()
+      true
+    }
+
+    Function("playerPause") {
+      vibePlayer?.pause()
+      true
+    }
+
+    Function("playerSeek") { positionMs: Double ->
+      vibePlayer?.seekTo(positionMs.toLong())
+      true
+    }
+
+    Function("playerStop") {
+      vibePlayer?.stop()
+      true
+    }
+
+    Function("playerSetVolume") { volume: Double ->
+      vibePlayer?.setVolume(volume.toFloat())
+      true
+    }
+
+    Function("playerStatus") {
+      vibePlayer?.status() ?: mapOf(
+        "playing" to false,
+        "loaded" to false,
+        "buffering" to false,
+        "ended" to false,
+        "positionMs" to 0,
+        "durationMs" to 0
+      )
     }
 
     /** Whether this binary actually contains the card, so JS can fall back. */
