@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { setItem } = vi.hoisted(() => ({ setItem: vi.fn(async () => undefined) }));
+const { setItem } = vi.hoisted(() => ({ setItem: vi.fn(async (_key: string, _value: string) => undefined) }));
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: { setItem, getItem: vi.fn(async () => null), removeItem: vi.fn(async () => undefined) },
 }));
@@ -34,7 +34,7 @@ describe('a write that must not wait for playback to stop', () => {
     vi.advanceTimersByTime(500);
     expect(setItem).toHaveBeenCalledTimes(2);
     // The newest value is the one that lands.
-    expect(JSON.parse(setItem.mock.calls[1][1] as string)).toEqual({ position: 3 });
+    expect(JSON.parse(String(setItem.mock.calls[1][1]))).toEqual({ position: 3 });
   });
 
   it('keeps writing as the music plays, so a kill loses at most one interval', async () => {
