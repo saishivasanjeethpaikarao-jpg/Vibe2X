@@ -2,6 +2,7 @@
   readJson,
   writeJson,
   writeJsonDebounced,
+  writeJsonThrottled,
   removeKey,
   STORAGE_KEYS,
 } from '../core/storage';
@@ -453,7 +454,7 @@ class LibraryServiceImpl {
   }
 
   savePlayback(trackId: string | null, position: number): void {
-    writeJsonDebounced(
+    writeJsonThrottled(
       STORAGE_KEYS.playbackState,
       { trackId, position: Math.floor(position) },
       2000
