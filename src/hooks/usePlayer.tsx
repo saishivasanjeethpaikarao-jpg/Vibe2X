@@ -43,6 +43,7 @@ import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
 import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { cardArtworkUri } from '../playback/cardArtwork';
+import { hasNativePlayer, onNativePlayerStatus } from '../playback/nativePlayer';
 import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
@@ -1123,6 +1124,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [currentTrack, positionSecond, status.duration]);
 
   // ---- the native media card -------------------------------------------
+
+  // The module's player reports its own status, and the engine turns it into
+  // the shape it already handles, so the queue, the card and the resume
+  // position do not care which player is behind them.
+  useEffect(() => onNativePlayerStatus((status) => playbackEngine.handleNativeStatus(status)), []);
+
+  // Which player owns the audio. Changing it mid-song reloads the song on the
+  // new owner at the position it had reached, so flipping the switch never
+  // leaves him in silence.
+  useEffect(() => {
+    const apply = () => {
+      const wanted = LibraryService.getSettings().nativePlayback === true && hasNativePlayer();
+      const wasNative = playbackEngine.isUsingNativePlayer();
+      playbackEngine.setNativePlayback(wanted);
+      if (wasNative === wanted) return;
+      const track = confirmedTrack.current;
+      if (!track) return;
+      void loadCurrent({ autoPlay: statusRef.current.isPlaying, startPosition: statusRef.current.position });
+    };
+    apply();
+    return LibraryService.subscribe(apply);
+  }, [loadCurrent]);
 
   // The switch decides which card is in charge. Reading it here means the
   // engine can gate itself without importing the library service.

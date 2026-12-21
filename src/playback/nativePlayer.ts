@@ -11,13 +11,14 @@
  * over in the next stage.
  */
 type NativePlayerApi = {
+  onStatus: (handler: (status: Record<string, unknown>) => void) => () => void;
   load: (url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean) => boolean;
   play: () => boolean;
   pause: () => boolean;
   seek: (positionMs: number) => boolean;
   stop: () => boolean;
   setVolume: (volume: number) => boolean;
-  status: () => Record<string, unknown>;
+  status: () => Record<string, unknown> | null;
 };
 
 let api: NativePlayerApi | null = null;
@@ -75,6 +76,38 @@ export function nativePlayerSetVolume(volume: number): boolean {
     return api?.setVolume(volume) ?? false;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The native player's status, mapped into the shape the engine already reads.
+ *
+ * One place, so the rest of the engine cannot tell which player is behind it.
+ */
+export function nativeStatusToEngineStatus(raw: Record<string, unknown> | null): {
+  isLoaded: boolean;
+  playing: boolean;
+  isBuffering: boolean;
+  didJustFinish: boolean;
+  currentTime: number;
+  duration: number;
+} {
+  const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  return {
+    isLoaded: raw?.loaded === true,
+    playing: raw?.playing === true,
+    isBuffering: raw?.buffering === true,
+    didJustFinish: raw?.ended === true,
+    currentTime: number(raw?.positionMs) / 1000,
+    duration: number(raw?.durationMs) / 1000,
+  };
+}
+
+export function onNativePlayerStatus(handler: (status: Record<string, unknown>) => void): () => void {
+  try {
+    return api?.onStatus(handler) ?? (() => undefined);
+  } catch {
+    return () => undefined;
   }
 }
 
