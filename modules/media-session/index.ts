@@ -35,6 +35,25 @@ export function readMediaCardState(): MediaCardNativeState | null {
   }
 }
 
+/**
+ * Status from the native player, in the shape the engine already understands.
+ * Returns a no-op unsubscribe when the module is absent.
+ */
+export function onNativePlayerStatus(handler: (status: Record<string, unknown>) => void): () => void {
+  try {
+    const subscription = MediaSessionModule?.addListener('playerStatus', handler);
+    return () => {
+      try {
+        subscription?.remove();
+      } catch {
+        // A subscription that is already gone needs no cleanup.
+      }
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
 /** The native player, stage one. One track; the queue is still in JS. */
 export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean): boolean {
   try {
