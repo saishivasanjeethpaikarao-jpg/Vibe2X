@@ -57,6 +57,46 @@ export function writeJsonDebounced(k: string, value: unknown, delayMs = 800): vo
   );
 }
 
+const lastLanded = new Map<string, number>();
+
+/**
+ * A write that lands at least every `maxLagMs`, however often it is called.
+ *
+ * The playback position is saved once a second. A trailing debounce resets on
+ * every call, so with a one second tick and a two second delay the write never
+ * fires while the music plays: it only lands when playback stops or the app
+ * says it is going to the background. An app killed from recents, or killed by
+ * the system, therefore lost the position entirely and the song restarted from
+ * zero. This writes on the leading edge and then at the interval boundary, so a
+ * kill loses at most one interval and later calls cannot push the write back.
+ */
+export function writeJsonThrottled(k: string, value: unknown, maxLagMs = 2000): void {
+  const now = Date.now();
+  const last = lastLanded.get(k) ?? 0;
+  const elapsed = now - last;
+
+  if (elapsed >= maxLagMs) {
+    lastLanded.set(k, now);
+    pending.delete(k);
+    void writeJson(k, value);
+    return;
+  }
+
+  // The newest value is what will be written; the timer is set once and is not
+  // pushed back by later calls.
+  pending.set(k, value);
+  if (timers.has(k)) return;
+
+  const timer = setTimeout(() => {
+    timers.delete(k);
+    if (!pending.has(k)) return;
+    const latest = pending.get(k);
+    lastLanded.set(k, Date.now());
+    void writeJson(k, latest);
+  }, maxLagMs - elapsed);
+  timers.set(k, timer);
+}
+
 /** Force every debounced write to land now (used on backgrounding). */
 export async function flushWrites(): Promise<boolean> {
   const entries = [...pending.entries()];
