@@ -43,7 +43,7 @@ import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
 import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { cardArtworkUri } from '../playback/cardArtwork';
-import { hasNativePlayer, onNativePlayerStatus } from '../playback/nativePlayer';
+import { hasNativePlayer, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
 import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
@@ -335,8 +335,21 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       // The queue can move while the network state is being read, so warm
       // whatever is next NOW; schedule() cancels anything that is no longer it.
       const current = queueRef.current.peekNext();
-      if (current) preloader.schedule(current);
-      else preloader.cancel();
+      if (current) {
+        preloader.schedule(current);
+        // With the native player, the next song is handed over resolved: when
+        // this one ends the player starts it itself, whether or not Android
+        // runs JavaScript at that moment.
+        if (playbackEngine.isUsingNativePlayer()) {
+          void streamResolver.resolve(current)
+            .then((stream) => {
+              if (playbackEngine.isUsingNativePlayer()) {
+                nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id);
+              }
+            })
+            .catch(() => undefined);
+        }
+      } else preloader.cancel();
     });
   }, []);
 
@@ -954,6 +967,32 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           setTransitionFeedback('hidden');
         }
       }
+    });
+
+    // The native player moved to the next song by itself. Nothing here starts
+    // audio: it is already playing. This is the queue catching up.
+    playbackEngine.on('onNativeAdvance', (trackId: string) => {
+      const queue = queueRef.current;
+      const known = queue.items.find((item) => item.id === trackId)
+        ?? queue.upcoming.find((item) => item.id === trackId)
+        ?? null;
+      if (!known) return;
+      queue.jumpTo(known.id);
+      bumpQueue();
+      persistQueue();
+      transitioning.current = false;
+      loadingTrackId.current = null;
+      setPendingTrack(null);
+      setIsLoading(false);
+      setTransitionState('playing');
+      setTransitionFeedback('hidden');
+      setCurrentTrack(known);
+      confirmedTrack.current = known;
+      historyWrittenFor.current = null;
+      LibraryService.recordPlay(known);
+      autoManager.current.advance(known);
+      scheduleNext();
+      void fillAuto();
     });
 
     playbackEngine.on('onComplete', () => {

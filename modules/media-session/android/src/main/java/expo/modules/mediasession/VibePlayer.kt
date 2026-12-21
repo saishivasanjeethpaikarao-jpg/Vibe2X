@@ -37,6 +37,19 @@ class VibePlayer(
   private var userAgent: String? = null
   private var headers: Map<String, String>? = null
 
+  /** The song this player is on, so JS can tell what actually happened. */
+  private var currentTrackId: String? = null
+  /**
+   * The next song, already resolved, waiting for this one to end.
+   *
+   * This is the whole point of the native player: when the track ends, Android
+   * may not run JavaScript for minutes, so the transition cannot wait for a JS
+   * callback. The module starts this itself and tells JS afterwards.
+   */
+  private var next: NextSource? = null
+
+  data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String)
+
   val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
     .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory()))
     .setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -54,7 +67,16 @@ class VibePlayer(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
       report()
-      if (playbackState == Player.STATE_ENDED) stopTicking()
+      if (playbackState == Player.STATE_ENDED) {
+        stopTicking()
+        // The next song starts here, with no JavaScript involved.
+        val upcoming = next
+        if (upcoming != null) {
+          next = null
+          Log.i("Vibe2XPlayer", "advancing to the next song natively")
+          load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+        }
+      }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -85,10 +107,17 @@ class VibePlayer(
    * Load one stream. Headers and agent are applied before the source is built,
    * because the data source factory is what carries them.
    */
-  fun load(url: String, headers: Map<String, String>?, startPositionMs: Long, playWhenReady: Boolean): Boolean {
+  fun load(
+    url: String,
+    headers: Map<String, String>?,
+    startPositionMs: Long,
+    playWhenReady: Boolean,
+    trackId: String? = currentTrackId
+  ): Boolean {
     return try {
       this.headers = headers
       this.userAgent = headers?.get("User-Agent")
+      this.currentTrackId = trackId
       player.setMediaSource(
         DefaultMediaSourceFactory(httpFactory())
           .createMediaSource(MediaItem.fromUri(url))
@@ -141,7 +170,23 @@ class VibePlayer(
     }
   }
 
+  /** Give the player the next song, so it can start it without JS. */
+  fun setNext(url: String, headers: Map<String, String>?, trackId: String): Boolean {
+    return try {
+      next = NextSource(url, headers, trackId)
+      true
+    } catch (error: Throwable) {
+      Log.w("Vibe2XPlayer", "could not queue the next song", error)
+      false
+    }
+  }
+
+  fun clearNext() {
+    next = null
+  }
+
   fun status(): Map<String, Any?> = mapOf(
+    "trackId" to currentTrackId,
     "playing" to player.isPlaying,
     "loaded" to (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING),
     "buffering" to (player.playbackState == Player.STATE_BUFFERING),
