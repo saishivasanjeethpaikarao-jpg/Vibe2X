@@ -56,6 +56,12 @@ export type AppSettings = {
    * misbehaves on his phone.
    */
   nativeMediaCard: boolean;
+  /**
+   * The native player. Off means expo-audio owns playback, exactly as it does
+   * today. The switch exists because the audio path can only be proven on his
+   * phone, and he needs one tap back to what already works.
+   */
+  nativePlayback: boolean;
   offlineMode: boolean;
   /** Where the app looks for a newer build. Empty falls back to the built-in address. */
   updateManifestUrl: string;
@@ -85,6 +91,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dynamicColour: false,
   wifiOnlyDownloads: true,
   nativeMediaCard: false,
+  nativePlayback: false,
   offlineMode: false,
   updateManifestUrl: '',
   updateLastCheckedAt: 0,
@@ -207,6 +214,7 @@ class LibraryServiceImpl {
       // effort, so this cannot bill anyone or break a fill.
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
       nativeMediaCard: stored.nativeMediaCard === true,
+      nativePlayback: stored.nativePlayback === true,
       accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
         ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
         : 'acid',
