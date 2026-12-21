@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Track } from '../../core/types';
+
+const native = vi.hoisted(() => {
+  const listeners = new Set<(status: unknown) => void>();
+  const player = {
+    volume: 1,
+    replace: vi.fn(), play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(async () => undefined),
+    addListener: vi.fn((_name: string, listener: (status: unknown) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    }),
+    setActiveForLockScreen: vi.fn(), updateLockScreenMetadata: vi.fn(), clearLockScreenControls: vi.fn(), remove: vi.fn(),
+  };
+  return { listeners, player };
+});
+
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
+vi.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  getInfoAsync: vi.fn(async () => ({ exists: true, size: 1024 })),
+  makeDirectoryAsync: vi.fn(async () => undefined),
+  downloadAsync: vi.fn(async () => ({ status: 200, uri: 'file:///cache/vibe2x-art/x.jpg' })),
+}));
+vi.mock('expo-audio', () => ({
+  createAudioPlayer: () => native.player,
+  setAudioModeAsync: vi.fn(async () => undefined),
+  setIsAudioActiveAsync: vi.fn(async () => undefined),
+}));
+
+import { PlaybackEngine } from '../PlaybackEngine';
+import { registerNativePlayer } from '../nativePlayer';
+
+const track = (id: string): Track => ({
+  id, sourceId: id, provider: 'youtube', title: id, artist: { id, name: id },
+  albumImageUrl: '', duration: 180,
+});
+const stream = { url: 'https://example.test/audio', expiresAt: Date.now() + 60_000, resolvedBy: 'test' };
+
+const load = vi.fn((_url: string, _headers: Record<string, string>, _start: number, _play: boolean, _trackId: string) => true);
+const setNext = vi.fn(() => true);
+
+beforeEach(() => {
+  load.mockClear();
+  setNext.mockClear();
+  registerNativePlayer({
+    load,
+    setNext,
+    clearNext: () => true,
+    play: () => true,
+    pause: () => true,
+    seek: () => true,
+    stop: () => true,
+    setVolume: () => true,
+    status: () => null,
+    onStatus: () => () => undefined,
+  });
+});
+
+describe('the advance that does not need JavaScript', () => {
+  it('follows the player to the next song without the engine loading anything', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const advanced: string[] = [];
+    engine.on('onNativeAdvance', (id) => advanced.push(id));
+
+    // autoPlay off so the load does not wait for a status the fake never sends;
+    // the advance under test does not depend on it.
+    await engine.load(track('A'), stream, { autoPlay: false });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls[0][4]).toBe('A');
+
+    // The player reports the next song by itself. Nothing in this test drives a
+    // JavaScript tick, no completion handler runs, and the engine must not load
+    // anything: the audio is already playing.
+    engine.handleNativeStatus({ trackId: 'B', playing: true, loaded: true, positionMs: 1200, durationMs: 180000 });
+
+    expect(advanced).toEqual(['B']);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(engine.getStatus().isPlaying).toBe(true);
+  });
+
+  it('does not call it an advance when the same song reports again', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const advanced: string[] = [];
+    engine.on('onNativeAdvance', (id) => advanced.push(id));
+
+    await engine.load(track('A'), stream, { autoPlay: false });
+    engine.handleNativeStatus({ trackId: 'A', playing: true, positionMs: 5000, durationMs: 180000 });
+    expect(advanced).toEqual([]);
+  });
+});
