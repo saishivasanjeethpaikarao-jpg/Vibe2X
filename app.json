@@ -14,6 +14,10 @@
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "backgroundColor": "#000000"
+    },
     "ios": {
       "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
       "buildNumber": "40",
@@ -82,7 +86,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/withSplashScreen"
     ],
     "backgroundColor": "#000000"
   }
