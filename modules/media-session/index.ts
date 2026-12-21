@@ -55,12 +55,20 @@ export function onNativePlayerStatus(handler: (status: Record<string, unknown>) 
 }
 
 /** The native player, stage one. One track; the queue is still in JS. */
-export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean): boolean {
+export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string): boolean {
   try {
-    return MediaSessionModule?.playerLoad(url, headers, startPositionMs, playWhenReady) ?? false;
+    return MediaSessionModule?.playerLoad(url, headers, startPositionMs, playWhenReady, trackId) ?? false;
   } catch {
     return false;
   }
+}
+
+export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
+  try { return MediaSessionModule?.playerSetNext(url, headers, trackId) ?? false; } catch { return false; }
+}
+
+export function nativePlayerClearNext(): boolean {
+  try { return MediaSessionModule?.playerClearNext() ?? false; } catch { return false; }
 }
 
 export function nativePlayerPlay(): boolean {

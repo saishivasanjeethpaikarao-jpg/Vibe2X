@@ -47,6 +47,11 @@ type EngineEvents = {
   onStatus: (status: PlaybackStatus) => void;
   /** The current track played through to its end. */
   onComplete: () => void;
+  /**
+   * The native player started a new song by itself, with no JavaScript tick.
+   * JS reconciles its queue to this when it next runs.
+   */
+  onNativeAdvance: (trackId: string) => void;
   /** Playback failed for the loaded track. */
   onError: (error: unknown) => void;
   /** Android media-session transport requests; ordering stays in usePlayer. */
@@ -144,6 +149,19 @@ export class PlaybackEngine {
    */
   handleNativeStatus(raw: Record<string, unknown>): void {
     if (!this.useNativePlayer) return;
+
+    // A different song id from the player means it moved on by itself, which is
+    // the whole reason the player lives in the module. JS is told afterwards,
+    // not asked first.
+    const incoming = typeof raw.trackId === 'string' ? raw.trackId : '';
+    if (incoming && incoming !== this.currentTrackId) {
+      this.currentTrackId = incoming;
+      this.completionFired = false;
+      this.tokenPlayed = true;
+      this.staleCompletionReported = false;
+      this.listeners.onNativeAdvance?.(incoming);
+    }
+
     this.handleStatus(nativeStatusToEngineStatus(raw));
   }
 
@@ -383,7 +401,7 @@ export class PlaybackEngine {
       if (this.useNativePlayer) {
         // The module's player takes the same URL and the same headers; the
         // status events it emits drive the rest of the engine.
-        const started = nativePlayerLoad(stream.url, stream.headers ?? {}, Math.round(startPosition * 1000), autoPlay);
+        const started = nativePlayerLoad(stream.url, stream.headers ?? {}, Math.round(startPosition * 1000), autoPlay, track.id);
         if (!started) throw appError('playback_failed', 'The player could not take the stream');
         this.nativePlaying = true;
       } else {
