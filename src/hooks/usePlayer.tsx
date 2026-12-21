@@ -42,6 +42,7 @@ import {
 import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
 import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+import { cardArtworkUri } from '../playback/cardArtwork';
 import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
@@ -1135,14 +1136,36 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // Push state to the card while it is the one in charge. The position is the
   // one the player reports, so the bar moves with the audio instead of with a
   // guess.
+  //
+  // Artwork is the exception: Android draws the card and fetches the cover
+  // itself, and a remote URL often never arrives there, which is how the card
+  // ended up showing the app icon. So the card gets the cached file the lock
+  // screen already uses, fetched once per cover, and a song with no art at all
+  // is the only case that falls back to the icon.
+  const cardArtwork = useRef<{ trackId: string; uri: string } | null>(null);
+  const cardTrackId = useRef<string | null>(null);
+  cardTrackId.current = currentTrack?.id ?? null;
   useEffect(() => {
     if (LibraryService.getSettings().nativeMediaCard !== true) return;
-    publishNativeCard(
-      trackCardSource(currentTrack, { isPlaying: status.isPlaying, position: status.position, duration: status.duration }, {
-        hasNext: queueRef.current.hasNext,
-        hasPrevious: queueRef.current.hasPrevious,
-      })
-    );
+    const source = trackCardSource(currentTrack, { isPlaying: status.isPlaying, position: status.position, duration: status.duration }, {
+      hasNext: queueRef.current.hasNext,
+      hasPrevious: queueRef.current.hasPrevious,
+    });
+    if (!source) {
+      publishNativeCard(null);
+      return;
+    }
+    const trackId = source.mediaId ?? '';
+    const known = cardArtwork.current?.trackId === trackId ? cardArtwork.current.uri : null;
+    publishNativeCard(known ? { ...source, artworkUri: known } : source);
+    if (known || !source.artworkUri) return;
+    const remote = source.artworkUri;
+    void cardArtworkUri(remote).then((uri) => {
+      // A newer song may have taken over while the cover was downloading.
+      if (!uri || uri === remote || cardTrackId.current !== trackId) return;
+      cardArtwork.current = { trackId, uri };
+      publishNativeCard({ ...source, artworkUri: uri });
+    });
   }, [currentTrack, status.isPlaying, positionSecond, queueVersion]);
 
   // Flush pending writes when the app goes to the background or the tab closes.
