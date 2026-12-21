@@ -7,6 +7,13 @@ declare class MediaSessionNativeModule extends NativeModule<{}> {
   publish(state: MediaCardState): boolean;
   clear(): boolean;
   state(): MediaCardNativeState | null;
+  playerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean): boolean;
+  playerPlay(): boolean;
+  playerPause(): boolean;
+  playerSeek(positionMs: number): boolean;
+  playerStop(): boolean;
+  playerSetVolume(volume: number): boolean;
+  playerStatus(): Record<string, unknown>;
 }
 
 /**
