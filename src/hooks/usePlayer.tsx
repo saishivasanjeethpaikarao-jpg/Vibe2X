@@ -44,6 +44,7 @@ import { recordTransportPress } from '../playback/diagnostics';
 import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { cardArtworkUri } from '../playback/cardArtwork';
 import { hasNativePlayer, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
+import { getNativeCardFailure } from '../playback/nativeMediaCard';
 import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 import { streamResolver } from '../providers/stream/StreamResolver';
 import { recordPlaybackProblem } from '../playback/diagnostics';
@@ -1189,10 +1190,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // The switch decides which card is in charge. Reading it here means the
   // engine can gate itself without importing the library service.
   useEffect(() => {
-    setNativeMediaCardEnabled(LibraryService.getSettings().nativeMediaCard === true);
-    return LibraryService.subscribe(() => {
-      setNativeMediaCardEnabled(LibraryService.getSettings().nativeMediaCard === true);
-    });
+    // The card is also the lock screen for the native player, so while the
+    // native player owns the audio the card is on even if he turned the card
+    // off: without it there would be no lock screen at all. A card that has
+    // already failed itself is left alone rather than retried on every tick.
+    const apply = () => {
+      const settings = LibraryService.getSettings();
+      const wanted = settings.nativeMediaCard === true
+        || (settings.nativePlayback === true && getNativeCardFailure() === null);
+      setNativeMediaCardEnabled(wanted);
+    };
+    apply();
+    return LibraryService.subscribe(apply);
   }, []);
 
   // Push state to the card while it is the one in charge. The position is the
