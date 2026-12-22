@@ -7,7 +7,7 @@ import {
 } from 'expo-audio';
 import { appError, toAppError } from '../core/errors';
 import { isNativeMediaCardEnabled } from './nativeMediaCard';
-import { recordPlaybackProblem } from './diagnostics';
+import { beginEndOfSong, recordPlaybackProblem } from './diagnostics';
 import { localArtworkUri } from './lockScreenArtwork';
 import {
   hasNativePlayer,
@@ -108,6 +108,18 @@ export class PlaybackEngine {
 
   private configured = false;
   /** Whether the media session/notification is currently attached. */
+  /**
+   * Whether the app is out of sight.
+   *
+   * Set by the app's own AppState listener rather than read here, so this
+   * engine keeps working in tests and on web where there is no AppState.
+   */
+  private appBackgrounded = false;
+
+  setAppBackgrounded(value: boolean): void {
+    this.appBackgrounded = value;
+  }
+
   /** Whether playback should go through the module's own player. */
   private useNativePlayer = false;
   /** Whether the current load actually went to the native player. */
@@ -361,6 +373,21 @@ export class PlaybackEngine {
           kind: 'early_completion',
           detail: `position ${Math.round(position)} of ${Math.round(duration)}, started ${started}`,
           at: Date.now(),
+        });
+        // An end that was thrown away is the loudest possible answer to "why
+        // did nothing follow the song", so it gets its own end-of-song record
+        // instead of leaving the previous one standing.
+        beginEndOfSong({
+          at: Date.now(),
+          appState: this.appBackgrounded ? 'background' : 'active',
+          fired: false,
+          trackId: this.currentTrackId,
+          nextTrackId: null,
+          nextReason: 'the end arrived before the position reached it, so it was ignored',
+          resolved: false,
+          resolveError: null,
+          started: null,
+          problemAt: Date.now(),
         });
       }
     }
