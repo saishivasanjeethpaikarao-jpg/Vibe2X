@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -65,8 +66,10 @@ class VibePlayer(
 
   data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String)
 
+  private val appContext = context.applicationContext
+
   val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory()))
+    .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context.applicationContext, httpFactory())))
     .setAudioAttributes(AudioAttributes.DEFAULT, true)
     // Same reason the patched expo-audio player sets it: a phone with the
     // screen off otherwise drops the next track's load.
@@ -112,6 +115,18 @@ class VibePlayer(
     player.addListener(listener)
   }
 
+  /**
+   * The factory that can open what the app actually hands us.
+   *
+   * A downloaded song is a file:// URI, and an HTTP data source cannot open
+   * one: it rejects the scheme. That is why a downloaded song sat at
+   * "Preparing" and never played through this player. DefaultDataSource
+   * resolves file, content and asset URIs itself and falls back to the HTTP
+   * source for network streams, so one factory covers both.
+   */
+  private fun mediaSourceFactory(): DefaultMediaSourceFactory =
+    DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, httpFactory()))
+
   private fun httpFactory(): DefaultHttpDataSource.Factory {
     val factory = DefaultHttpDataSource.Factory()
       .setConnectTimeoutMs(15_000)
@@ -141,9 +156,11 @@ class VibePlayer(
       this.headers = headers
       this.userAgent = headers?.get("User-Agent")
       this.currentTrackId = trackId
+      // A path with no scheme would otherwise be read as a relative URL and
+      // handed to the network source.
+      val resolvedUrl = if (url.contains("://")) url else "file://$url"
       player.setMediaSource(
-        DefaultMediaSourceFactory(httpFactory())
-          .createMediaSource(MediaItem.fromUri(url))
+        mediaSourceFactory().createMediaSource(MediaItem.fromUri(resolvedUrl))
       )
       player.prepare()
       if (startPositionMs > 0) player.seekTo(startPositionMs)
