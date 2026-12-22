@@ -33,6 +33,21 @@ class VibePlayer(
   private val handler = Handler(Looper.getMainLooper())
   private var ticking = false
 
+  /**
+   * The last status, readable from any thread.
+   *
+   * media3's player may only be touched on the thread that owns it, which is
+   * the main thread here, and the module calls in from the JavaScript thread.
+   * Every player call is posted to the main thread, and the status is a
+   * snapshot so reading it is always safe.
+   */
+  @Volatile
+  private var lastStatus: Map<String, Any?> = emptyMap()
+
+  private fun onMain(block: () -> Unit) {
+    if (Looper.myLooper() == Looper.getMainLooper()) block() else handler.post(block)
+  }
+
   /** The extractor's User-Agent: a googlevideo URL fetched with another 403s. */
   private var userAgent: String? = null
   private var headers: Map<String, String>? = null
@@ -81,8 +96,11 @@ class VibePlayer(
 
     override fun onPlayerError(error: PlaybackException) {
       stopTicking()
+      // Publish what the player was doing, then the error on top of it: the
+      // app shows this line to the user, so it has to carry both.
+      report()
       onStatus(
-        status() + mapOf(
+        lastStatus + mapOf(
           "error" to (error.errorCodeName ?: "error"),
           "errorMessage" to (error.message ?: ""),
         )
@@ -114,6 +132,11 @@ class VibePlayer(
     playWhenReady: Boolean,
     trackId: String? = currentTrackId
   ): Boolean {
+    // The player lives on the main thread; this call comes from JavaScript.
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      handler.post { load(url, headers, startPositionMs, playWhenReady, trackId) }
+      return true
+    }
     return try {
       this.headers = headers
       this.userAgent = headers?.get("User-Agent")
@@ -135,7 +158,7 @@ class VibePlayer(
   }
 
   fun togglePlayPause() {
-    if (player.isPlaying) pause() else play()
+    onMain { if (player.isPlaying) player.pause() else player.play() }
   }
 
   /**
@@ -145,35 +168,47 @@ class VibePlayer(
    * background: the song is already resolved and waiting here.
    */
   fun skipToNext(): Boolean {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      handler.post { skipToNext() }
+      return true
+    }
     val upcoming = next ?: return false
     next = null
     return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
   }
 
   fun play() {
-    player.play()
-    startTicking()
+    onMain {
+      player.play()
+      startTicking()
+    }
   }
 
   fun pause() {
-    player.pause()
-    stopTicking()
+    onMain {
+      player.pause()
+      stopTicking()
+    }
   }
 
   fun seekTo(positionMs: Long) {
-    player.seekTo(positionMs)
-    report()
+    onMain {
+      player.seekTo(positionMs)
+      report()
+    }
   }
 
   fun setVolume(volume: Float) {
-    player.volume = volume.coerceIn(0f, 1f)
+    onMain { player.volume = volume.coerceIn(0f, 1f) }
   }
 
   fun stop() {
-    stopTicking()
-    player.stop()
-    player.clearMediaItems()
-    report()
+    onMain {
+      stopTicking()
+      player.stop()
+      player.clearMediaItems()
+      report()
+    }
   }
 
   fun release() {
@@ -188,31 +223,33 @@ class VibePlayer(
 
   /** Give the player the next song, so it can start it without JS. */
   fun setNext(url: String, headers: Map<String, String>?, trackId: String): Boolean {
-    return try {
-      next = NextSource(url, headers, trackId)
-      true
-    } catch (error: Throwable) {
-      Log.w("Vibe2XPlayer", "could not queue the next song", error)
-      false
-    }
+    onMain { next = NextSource(url, headers, trackId) }
+    return true
   }
 
   fun clearNext() {
-    next = null
+    onMain { next = null }
   }
 
-  fun status(): Map<String, Any?> = mapOf(
-    "trackId" to currentTrackId,
-    "playing" to player.isPlaying,
-    "loaded" to (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING),
-    "buffering" to (player.playbackState == Player.STATE_BUFFERING),
-    "ended" to (player.playbackState == Player.STATE_ENDED),
-    "positionMs" to player.currentPosition,
-    "durationMs" to player.duration.coerceAtLeast(0L),
-  )
+  fun status(): Map<String, Any?> = lastStatus
 
+  /** Read the player on its own thread and publish the result. */
   private fun report() {
-    onStatus(status())
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      handler.post { report() }
+      return
+    }
+    val snapshot = mapOf(
+      "trackId" to currentTrackId,
+      "playing" to player.isPlaying,
+      "loaded" to (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING),
+      "buffering" to (player.playbackState == Player.STATE_BUFFERING),
+      "ended" to (player.playbackState == Player.STATE_ENDED),
+      "positionMs" to player.currentPosition,
+      "durationMs" to player.duration.coerceAtLeast(0L),
+    )
+    lastStatus = snapshot
+    onStatus(snapshot)
   }
 
   /** Position while playing, at the same 250ms the rest of the app uses. */
