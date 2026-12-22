@@ -91,8 +91,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   amoledBlack: false,
   dynamicColour: false,
   wifiOnlyDownloads: true,
-  nativeMediaCard: false,
-  nativePlayback: false,
+  nativeMediaCard: true,
+  nativePlayback: true,
   offlineMode: false,
   updateManifestUrl: '',
   updateLastCheckedAt: 0,
@@ -214,8 +214,10 @@ class LibraryServiceImpl {
       // recommendation service is on a free tier and every call is best
       // effort, so this cannot bill anyone or break a fill.
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
-      nativeMediaCard: stored.nativeMediaCard === true,
-      nativePlayback: stored.nativePlayback === true,
+      // On unless he turned it off. Both are now the app's own player and its
+      // own card, and the fallback is one tap away in Settings.
+      nativeMediaCard: stored.nativeMediaCard !== false,
+      nativePlayback: stored.nativePlayback !== false,
       accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
         ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
         : 'acid',

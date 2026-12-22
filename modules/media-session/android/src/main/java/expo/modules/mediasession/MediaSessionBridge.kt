@@ -45,6 +45,12 @@ object MediaSessionBridge {
 
   private var pending: CardPublish? = null
 
+  /** The module's own player, when this build has one running. */
+  var nativePlayer: VibePlayer? = null
+
+  /** True while that player owns the audio, so transport goes to it, not JS. */
+  var nativeActive: Boolean = false
+
   fun attach(service: VibeMediaSessionService, session: MediaSession, player: CardStatePlayer) {
     this.service = service
     this.session = session
@@ -128,7 +134,27 @@ object MediaSessionBridge {
     return true
   }
 
+  /**
+   * A transport press from the card or the lock screen.
+   *
+   * While the native player owns the audio it is handled here, because the
+   * whole point is that a press works when Android is not running JavaScript.
+   * Anything it cannot do falls through to JS exactly as before.
+   */
   fun dispatch(command: String) {
+    val player = nativePlayer
+    if (nativeActive && player != null) {
+      when {
+        command == "play" -> { player.play(); return }
+        command == "pause" -> { player.pause(); return }
+        command == "togglePlayPause" -> { player.togglePlayPause(); return }
+        command == "next" && player.skipToNext() -> return
+        command.startsWith("seek:") -> {
+          val position = command.removePrefix("seek:").toLongOrNull()
+          if (position != null) { player.seekTo(position); return }
+        }
+      }
+    }
     onCommand?.invoke(command)
   }
 
