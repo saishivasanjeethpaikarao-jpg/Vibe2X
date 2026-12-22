@@ -91,3 +91,45 @@ describe('the advance that does not need JavaScript', () => {
     expect(advanced).toEqual([]);
   });
 });
+
+describe('a native load that would otherwise be silent', () => {
+  it('does not mistake the first status of the song it just loaded for an advance', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const advanced: string[] = [];
+    engine.on('onNativeAdvance', (id) => advanced.push(id));
+
+    // autoPlay on is the real path: the load waits for the player to confirm,
+    // so the song id is only recorded after the first status arrives. That
+    // status carries the same id, and it must not read as a jump.
+    const loading = engine.load(track('A'), stream, { autoPlay: true });
+    // Let the load reach the point where it waits for the player; a real
+    // status event cannot arrive before that, because the module posts it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    engine.handleNativeStatus({ trackId: 'A', playing: true, loaded: true, positionMs: 400, durationMs: 180000 });
+    await loading;
+
+    expect(advanced).toEqual([]);
+    expect(engine.getStatus().isPlaying).toBe(true);
+  });
+
+  it('surfaces the player error instead of staying silent about it', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const errors: string[] = [];
+    // The reason lives in the error's detail: the screen shows friendly copy,
+    // the settings card shows the detail, and that is what he can screenshot.
+    engine.on('onError', (error: any) => errors.push(String(error.detail ?? error.message)));
+
+    await engine.load(track('A'), stream, { autoPlay: false });
+    engine.handleNativeStatus({
+      trackId: 'A',
+      playing: false,
+      loaded: false,
+      error: 'ERROR_CODE_IO_BAD_HTTP_STATUS',
+      errorMessage: 'Response code: 403',
+    });
+
+    expect(errors).toEqual(['ERROR_CODE_IO_BAD_HTTP_STATUS: Response code: 403']);
+  });
+});
