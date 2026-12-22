@@ -40,7 +40,7 @@ import {
   TransitionState,
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
-import { recordTransportPress } from '../playback/diagnostics';
+import { beginEndOfSong, lastPlaybackProblemAt, noteEndOfSong, recordTransportPress } from '../playback/diagnostics';
 import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { onNativeTransport } from '../playback/nativePlayer';
 import { cardArtworkUri } from '../playback/cardArtwork';
@@ -179,6 +179,12 @@ const ProgressContext = createContext<{ position: number; duration: number }>({
   position: 0,
   duration: 0,
 });
+
+/** Where the app was, in the words the end-of-song record uses. */
+const appStateNow = (): 'active' | 'background' | 'inactive' | 'unknown' => {
+  const state = AppState.currentState;
+  return state === 'active' || state === 'background' || state === 'inactive' ? state : 'unknown';
+};
 
 export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const queueRef = useRef(new Queue());
@@ -771,6 +777,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           detail: [err.detail ?? err.message ?? null, attemptDetail].filter(Boolean).join(' | ') || null,
           at: Date.now(),
         });
+        noteEndOfSong({
+          problemAt: Date.now(),
+          resolveError: [err.detail ?? err.message ?? null, attemptDetail].filter(Boolean).join(' | ') || null,
+        });
 
         // The same URL twice: this song cannot be played from here. Skip it and
         // say so, so a skipped song is never silent, including when he is in
@@ -998,18 +1008,47 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     });
 
     playbackEngine.on('onComplete', () => {
-      if (transitioning.current) return;
-      if (sleepExpired()) return;
-      if (!stopAtEndRef.current && resumeStreamingQueue()) return;
+      // Every branch below writes to the same record, so a song that ends with
+      // nothing following it says which branch stopped it. This is the only way
+      // to tell "the end never arrived" from "the app decided not to advance".
+      beginEndOfSong({
+        at: Date.now(),
+        appState: appStateNow(),
+        fired: true,
+        trackId: confirmedTrack.current?.id ?? null,
+        nextTrackId: null,
+        nextReason: null,
+        resolved: false,
+        resolveError: null,
+        started: null,
+        problemAt: lastPlaybackProblemAt(),
+      });
+      if (transitioning.current) {
+        noteEndOfSong({ nextReason: 'a load was already in flight' });
+        return;
+      }
+      if (sleepExpired()) {
+        noteEndOfSong({ nextReason: 'the sleep timer had run out' });
+        return;
+      }
+      if (!stopAtEndRef.current && resumeStreamingQueue()) {
+        noteEndOfSong({ nextReason: 'refilled the queue from the provider' });
+        return;
+      }
       if (LibraryService.getSettings().offlineMode) {
         if (queueRef.current.repeat === 'one') {
+          noteEndOfSong({ nextTrackId: queueRef.current.current?.id ?? null, nextReason: 'repeat one' });
           void loadCurrent({ autoPlay: true });
           return;
         }
         const snapshot = queueRef.current.snapshot();
         const nextLocal = queueRef.current.upcoming.find((track) => offlineMediaService.isAvailable(track))
           ?? (queueRef.current.repeat === 'all' ? snapshot.order?.map((index) => snapshot.tracks[index]).find((track) => offlineMediaService.isAvailable(track)) : undefined);
-        if (!nextLocal) return;
+        if (!nextLocal) {
+          noteEndOfSong({ nextReason: 'offline mode and no downloaded song was next' });
+          return;
+        }
+        noteEndOfSong({ nextTrackId: nextLocal.id, nextReason: 'offline mode, next downloaded song' });
         queueRef.current.jumpTo(nextLocal.id);
         bumpQueue();
         persistQueue();
@@ -1022,19 +1061,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       persistQueue();
 
       if (!nextTrack) {
+        noteEndOfSong({ nextReason: 'the queue had nothing next, asked the provider to fill it' });
         const completedId = queueRef.current.current?.id;
         const session = autoSession.current;
         void fillAuto().then(() => {
           if (session !== autoSession.current || queueRef.current.current?.id !== completedId) return;
-          if (stopAtEndRef.current || sleepExpired()) return;
-          if (queueRef.current.next(true)) {
+          if (stopAtEndRef.current || sleepExpired()) {
+            noteEndOfSong({ nextReason: 'stopped after the refill' });
+            return;
+          }
+          const filled = queueRef.current.next(true);
+          if (filled) {
+            noteEndOfSong({ nextTrackId: filled.id, nextReason: 'the refill found a next song' });
             bumpQueue();
             persistQueue();
             void loadCurrent({ autoPlay: true });
+          } else {
+            noteEndOfSong({ nextReason: 'the queue was still empty after a refill' });
           }
         });
         return;
       }
+      noteEndOfSong({ nextTrackId: nextTrack.id });
       void loadCurrent({ autoPlay: true });
     });
 
@@ -1044,6 +1092,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       // a load is still the reason the track did not play, and it must not
       // disappear just because the load is in flight.
       recordPlaybackProblem({ phase: 'native', kind: native.kind, detail: native.detail ?? native.message ?? null, at: Date.now() });
+      noteEndOfSong({ problemAt: Date.now(), resolveError: native.detail ?? native.message ?? null });
       if (transitioning.current) {
         console.info('[playback] native error during load', native.kind);
         return;
@@ -1171,6 +1220,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // position do not care which player is behind them.
   useEffect(() => onNativePlayerStatus((status) => playbackEngine.handleNativeStatus(status)), []);
 
+  // A song that actually starts finishes the end-of-song record: that is the
+  // fact that separates "it chose the next song" from "it played the next song".
+  useEffect(() => {
+    if (!status.isPlaying) return;
+    noteEndOfSong({ started: true, resolved: true });
+  }, [status.isPlaying]);
+
   // Which player owns the audio. Changing it mid-song reloads the song on the
   // new owner at the position it had reached, so flipping the switch never
   // leaves him in silence.
@@ -1244,8 +1300,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // Flush pending writes when the app goes to the background or the tab closes.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      // The engine records where the app was when a song ended; it cannot ask
+      // react-native itself without dragging it into tests and web.
+      playbackEngine.setAppBackgrounded(state === 'background' || state === 'inactive');
       if (state === 'background' || state === 'inactive') void flushWrites();
     });
+    const initialAppState = appStateNow();
+    playbackEngine.setAppBackgrounded(initialAppState === 'background' || initialAppState === 'inactive');
 
     let onHide: (() => void) | undefined;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {

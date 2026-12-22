@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
+import { LastEndOfSong } from '../components/settings/LastEndOfSong';
 import { LastQueueFill } from '../components/settings/LastQueueFill';
 import { LastSaveError } from '../components/settings/LastSaveError';
 import { LastTintSample } from '../components/settings/LastTintSample';
@@ -468,6 +469,7 @@ export default function SettingsScreen() {
         <MediaCardDiagnostics />
         <LastTransportPress />
         <LastPlaybackProblem />
+        <LastEndOfSong />
         <LastQueueFill />
         <LastSaveError />
         <LastTintSample />
