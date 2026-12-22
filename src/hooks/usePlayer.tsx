@@ -60,6 +60,24 @@ async function connectionIsOffline(): Promise<boolean> {
 }
 
 /**
+ * A name for the connection this phone is on right now.
+ *
+ * A stream URL is bound to the address that asked for it, so a link resolved on
+ * one connection cannot be played on another. The type alone would not notice
+ * moving between two Wi-Fi networks, so the address is part of the name.
+ */
+async function currentNetworkIdentity(): Promise<string | null> {
+  try {
+    const [state, address] = await Promise.all([
+      Network.getNetworkStateAsync(),
+      Network.getIpAddressAsync().catch(() => null),
+    ]);
+    const kind = state?.type ?? 'unknown';
+    return `${kind}:${address ?? 'unknown'}`;
+  } catch { return null; }
+}
+
+/**
  * Whether warming the next track is allowed right now.
  *
  * Prefetching spends data on a song he may never reach, so it follows the same
@@ -448,7 +466,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           // eligible again; otherwise a refresh can only find what is left.
           const exclude = new Set([...retained.map((track) => track.id), ...discovered.map((track) => track.id)]);
           local = current && discovered.length < requested
-            ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2)
+            ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2, {
+              // His own picks -- languages and favourite artists -- weigh in
+              // alongside what the listen log says he actually plays.
+              preferences: LibraryService.getSettings().musicPreferences,
+            })
             : [];
         } catch {
           local = [];
@@ -462,11 +484,16 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         // One filter for both routes: a track he removed from the queue must
         // not come back through the catalogue side while being blocked on the
         // local side. That is exactly how Smart Continue re-added it.
+        //
+        // Then cut to what was asked for. The local side is asked for a couple
+        // extra so a duplicate cannot leave the queue short, but those two are
+        // a buffer, not picks: a fifteen-deep fill used to add seventeen and
+        // say so on the Settings row.
         const candidates = filterCandidates(
           [...discovered, ...local.filter((track) => !seen.has(track.id))],
           removedThisSession.current,
           excluded
-        );
+        ).slice(0, Math.max(0, requested));
         let added = 0;
         if (refresh && candidates.length) {
           const replaced = candidates.slice(0, AUTO_QUEUE_TARGET);
@@ -937,6 +964,12 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [bumpQueue, loadCurrent, persistQueue]);
 
   useEffect(() => {
+    // Keeping a warm URL young is the same request as warming it, so it asks
+    // the same question about metered data.
+    preloader.setGate(prefetchAllowed);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     let seenEvent = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -945,6 +978,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       if (!alive || !next || networkRef.current === next) return;
       const before = networkRef.current;
       networkRef.current = next;
+      // A changed connection invalidates every stream URL resolved on the old
+      // one: they are bound to the address that requested them.
+      void currentNetworkIdentity().then((identity) => streamResolver.setNetworkIdentity(identity));
       setNetworkStatus(next);
       if (timer) clearTimeout(timer);
       const back = before === 'offline' && next === 'online';

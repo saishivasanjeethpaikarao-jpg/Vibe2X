@@ -2,6 +2,7 @@ import { fetchJson } from '../../core/http';
 import { appError, appErrorWithMessage, AppError, toAppError } from '../../core/errors';
 import { ResolvedStream, Track } from '../../core/types';
 import { NativeStreamSource } from './NativeStreamSource';
+import { StreamStamp, streamFreshness } from './freshness';
 
 /**
  * Stream resolution is deliberately separate from discovery.
@@ -25,6 +26,12 @@ export interface StreamSource {
 
 /** How long a resolved URL is trusted before we re-resolve it. */
 const STREAM_TTL = 4 * 60 * 60 * 1000; // 4h
+
+/**
+ * A cached URL, with what it takes to decide whether it may still be played:
+ * when it was resolved and on which network. See ./freshness for the rule.
+ */
+type CachedStream = StreamStamp & { stream: ResolvedStream };
 
 /** A track that already carries a playable URL (e.g. a restored queue item). */
 export class DirectStreamSource implements StreamSource {
@@ -198,9 +205,11 @@ export class EndpointStreamSource implements StreamSource {
 export class StreamResolverChain {
   private sources: StreamSource[] = [];
   /** In-memory only: stream URLs are short-lived and never persisted. */
-  private cache = new Map<string, ResolvedStream>();
+  private cache = new Map<string, CachedStream>();
   /** De-duplicates concurrent resolves of the same track (e.g. prefetch + play). */
   private inflight = new Map<string, Promise<ResolvedStream>>();
+  /** The network the cached URLs were resolved on, when the app can name it. */
+  private network: string | null = null;
 
   use(source: StreamSource): this {
     this.sources.push(source);
@@ -216,16 +225,62 @@ export class StreamResolverChain {
     return this.sources.some((s) => s.canHandle(track));
   }
 
+  /**
+   * Tell the resolver which network it is on.
+   *
+   * A changed network drops every cached URL: each one was bound to the
+   * address that requested it, so none of them can be played from here.
+   * An unknown identity on either side is not a change, because the app cannot
+   * read the network on every platform and dropping the cache on every unknown
+   * report would re-resolve on every song for no reason.
+   */
+  setNetworkIdentity(identity: string | null): void {
+    if (this.network === identity) return;
+    const known = this.network !== null && identity !== null;
+    this.network = identity;
+    if (known) this.cache.clear();
+  }
+
+  /** The identity cached URLs are stamped with, for diagnostics. */
+  get networkIdentity(): string | null {
+    return this.network;
+  }
+
+  /**
+   * A cached URL, but only while it may still be played: not expired, young
+   * enough, and resolved on the network we are on now.
+   */
   peek(track: Track): ResolvedStream | undefined {
     const hit = this.cache.get(track.id);
-    if (hit && hit.expiresAt > Date.now()) return hit;
-    if (hit) this.cache.delete(track.id);
-    return undefined;
+    if (!hit) return undefined;
+    const usable = hit.stream.expiresAt > Date.now() && streamFreshness(hit, Date.now(), this.network) === 'fresh';
+    if (!usable) {
+      this.cache.delete(track.id);
+      return undefined;
+    }
+    return hit.stream;
   }
 
   invalidate(track: Track): void {
     this.cache.delete(track.id);
     this.inflight.delete(track.id);
+  }
+
+  /**
+   * Drop the cached URL but leave an in-flight resolve alone.
+   *
+   * Used to replace a warm URL before it ages out: if the player has already
+   * started resolving the same track, that request is the fresh one and must
+   * not be thrown away and started again.
+   */
+  forget(track: Track): void {
+    this.cache.delete(track.id);
+  }
+
+  /** How long ago the cached URL for this track was resolved, or null if none. */
+  ageMs(track: Track): number | null {
+    const hit = this.cache.get(track.id);
+    return hit ? Math.max(0, Date.now() - hit.fetchedAt) : null;
   }
 
   async resolve(track: Track, signal?: AbortSignal): Promise<ResolvedStream> {
@@ -258,7 +313,7 @@ export class StreamResolverChain {
     for (const source of usable) {
       try {
         const stream = await source.resolve(track, signal);
-        this.cache.set(track.id, stream);
+        this.cache.set(track.id, { stream, fetchedAt: Date.now(), network: this.network });
         return stream;
       } catch (e) {
         const err = toAppError(e, 'source_unavailable');

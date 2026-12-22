@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseSmartContinue, mayStartSmartContinue, withLocalContinuation } from '../smartContinue';
+import { chooseSmartContinue, learnTaste, mayStartSmartContinue, withLocalContinuation } from '../smartContinue';
 import { Track } from '../../core/types';
 
 function mockTrack(id: string, opts?: Partial<Track>): Track {
@@ -165,5 +165,98 @@ describe('withLocalContinuation', () => {
       listens: [{ track: mockTrack('B'), playedAt: 100 }], liked: [], excludedIds: new Set(['A']),
     });
     expect(result).toEqual(picks);
+  });
+});
+
+describe('Smart Continue learning from plays', () => {
+  const now = new Date('2026-12-22T21:00:00').getTime();
+  const minutesAgo = (n: number) => now - n * 60_000;
+
+  it('counts what he actually plays per artist inside the window', () => {
+    const listens = [
+      { track: mockTrack('A', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(10) },
+      { track: mockTrack('B', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(20) },
+      { track: mockTrack('C', { artist: { id: 'a2', name: 'Devi Sri Prasad' } }), playedAt: minutesAgo(30) },
+    ];
+    const taste = learnTaste(listens, now);
+    expect(taste.plays).toBe(3);
+    expect(taste.artistPlays.get('ilaiyaraaja')).toBe(2);
+    expect(taste.artistPlays.get('devi sri prasad')).toBe(1);
+  });
+
+  it('ignores plays older than the learning window', () => {
+    const stale = now - 60 * 24 * 60 * 60 * 1000;
+    const taste = learnTaste([{ track: mockTrack('A'), playedAt: stale }], now);
+    expect(taste.plays).toBe(0);
+    expect(taste.artistPlays.size).toBe(0);
+  });
+
+  it('puts an artist he plays repeatedly ahead of one he played once', () => {
+    const current = mockTrack('NOW', { artist: { id: 'other', name: 'Someone Else' } });
+    const listens = [
+      { track: mockTrack('X', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(60) },
+      { track: mockTrack('Y', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(120) },
+      { track: mockTrack('Z', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(180) },
+      { track: mockTrack('W', { artist: { id: 'a2', name: 'One Off' } }), playedAt: minutesAgo(5) },
+    ];
+    const result = chooseSmartContinue(current, listens, [], new Set(), 4, { now });
+
+    // W is the most recent play, but the artist he keeps returning to wins.
+    expect(result[0].artist.name).toBe('Ilaiyaraaja');
+    expect(result.map((t) => t.id)).toEqual(['X', 'Y', 'Z', 'W']);
+  });
+
+  it('still puts the artist playing right now first, however much he plays others', () => {
+    const current = mockTrack('NOW', { artist: { id: 'a1', name: 'Ilaiyaraaja' } });
+    const listens = [
+      { track: mockTrack('X', { artist: { id: 'a1', name: 'Ilaiyaraaja' } }), playedAt: minutesAgo(60) },
+      { track: mockTrack('P', { artist: { id: 'a3', name: 'Much Played' } }), playedAt: minutesAgo(30) },
+      { track: mockTrack('Q', { artist: { id: 'a3', name: 'Much Played' } }), playedAt: minutesAgo(40) },
+      { track: mockTrack('R', { artist: { id: 'a3', name: 'Much Played' } }), playedAt: minutesAgo(50) },
+      { track: mockTrack('S', { artist: { id: 'a3', name: 'Much Played' } }), playedAt: minutesAgo(70) },
+      { track: mockTrack('T', { artist: { id: 'a3', name: 'Much Played' } }), playedAt: minutesAgo(80) },
+    ];
+    const result = chooseSmartContinue(current, listens, [], new Set(), 6, { now });
+    expect(result[0].id).toBe('X');
+  });
+
+  it('uses the languages he chose when the plays are otherwise equal', () => {
+    const current = mockTrack('NOW', { artist: { id: 'other', name: 'Someone Else' } });
+    const listens = [
+      { track: mockTrack('T1', { artist: { id: 't', name: 'Telugu Act' }, language: 'Telugu' }), playedAt: minutesAgo(10) },
+      { track: mockTrack('E1', { artist: { id: 'e', name: 'English Act' }, language: 'English' }), playedAt: minutesAgo(10) },
+    ];
+    const preferences = { languages: ['Telugu'], favoriteArtists: [], onboardingCompleted: true, updatedAt: 0 };
+    const result = chooseSmartContinue(current, listens, [], new Set(), 2, { now, preferences });
+    expect(result[0].id).toBe('T1');
+  });
+});
+
+describe('withLocalContinuation never overfills', () => {
+  const now = new Date('2026-12-22T21:00:00').getTime();
+
+  it('returns exactly what was asked for, not the local buffer as well', () => {
+    const current = mockTrack('NOW');
+    const listens = Array.from({ length: 12 }, (_, i) => ({
+      track: mockTrack(`H${i}`, { artist: { id: `a${i}`, name: `Artist ${i}` } }),
+      playedAt: now - (i + 1) * 60_000,
+    }));
+    const result = withLocalContinuation({
+      picks: [], requested: 5, current, listens, liked: [], excludedIds: new Set(['NOW']), now,
+    });
+    expect(result.length).toBe(5);
+  });
+
+  it('tops discovery up to the target without passing it', () => {
+    const current = mockTrack('NOW');
+    const listens = Array.from({ length: 12 }, (_, i) => ({
+      track: mockTrack(`H${i}`, { artist: { id: `a${i}`, name: `Artist ${i}` } }),
+      playedAt: now - (i + 1) * 60_000,
+    }));
+    const result = withLocalContinuation({
+      picks: [mockTrack('P1'), mockTrack('P2')], requested: 4, current, listens, liked: [], excludedIds: new Set(['NOW']), now,
+    });
+    expect(result.length).toBe(4);
+    expect(result[0].id).toBe('P1');
   });
 });

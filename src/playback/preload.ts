@@ -1,5 +1,23 @@
 import { Track } from '../core/types';
+import { PRELOAD_FRESH_MS } from '../providers/stream/freshness';
 import { streamResolver } from '../providers/stream/StreamResolver';
+
+/**
+ * Keeping the warm target young.
+ *
+ * A URL is only trusted for PRELOAD_FRESH_MS, and the next song starts minutes
+ * after it was warmed, so one warm would be stale by the time it plays and every
+ * song change would pay for a fresh resolve -- which is the wait preloading
+ * exists to remove. Re-warming just before the window closes means the hand-off
+ * is both instant and fresh.
+ */
+/** How much of the window to leave for the resolve itself. */
+const REARM_MARGIN_MS = 5_000;
+/** Never re-warm more often than this, however old the stamp looks. */
+const MIN_REARM_MS = 5_000;
+
+/** The same rule the player uses before preloading: metered data needs permission. */
+export type PrefetchGate = () => Promise<boolean>;
 
 /**
  * Rolling next-track preloader.
@@ -17,6 +35,16 @@ class PreloadManager {
   /** The track we are currently warming, if any. */
   private targetId: string | null = null;
   private controller: AbortController | null = null;
+  /** The track whose warm URL is being kept young, if any. */
+  private target: Track | null = null;
+  /** Fires to re-warm the target before its URL ages out of the trusted window. */
+  private rearm: ReturnType<typeof setTimeout> | null = null;
+  private gate: PrefetchGate = async () => true;
+
+  /** The player supplies the rule it already applies before preloading. */
+  setGate(gate: PrefetchGate): void {
+    this.gate = gate;
+  }
 
   /**
    * Warm `track` unless it is already warm or already being warmed.
@@ -35,10 +63,14 @@ class PreloadManager {
 
     // A different track is wanted now, so the previous one is obsolete.
     this.cancel();
+    this.target = track;
 
     if (!streamResolver.canResolve(track)) return;
-    // Already cached and unexpired: nothing to do.
-    if (streamResolver.peek(track)) return;
+    // Already cached and still trusted: nothing to do but keep it trusted.
+    if (streamResolver.peek(track)) {
+      this.arm(track);
+      return;
+    }
 
     const controller = new AbortController();
     this.targetId = track.id;
@@ -58,7 +90,44 @@ class PreloadManager {
           this.controller = null;
           this.targetId = null;
         }
+        if (this.target?.id === track.id) this.arm(track);
       });
+  }
+
+  /**
+   * Keep the warm URL inside the trusted window.
+   *
+   * The re-warm is scheduled from how old the cached URL already is, so it
+   * lands just before the window closes rather than on a fixed tick that could
+   * drift past it. It runs only while this track is still the one being kept
+   * warm, and it asks the same permission preloading asks, so a metered
+   * connection does not spend data re-warming without his say-so.
+   */
+  private arm(track: Track): void {
+    this.clearRearm();
+    const age = streamResolver.ageMs(track);
+    if (age === null) return; // nothing warm to keep
+    const wait = Math.max(MIN_REARM_MS, PRELOAD_FRESH_MS - age - REARM_MARGIN_MS);
+    this.rearm = setTimeout(() => {
+      this.rearm = null;
+      if (this.target?.id !== track.id || this.targetId) return;
+      void this.gate()
+        .then((allowed) => {
+          if (!allowed || this.target?.id !== track.id || this.targetId) return;
+          // Replace the URL while it is still inside the window, so whatever
+          // plays next was resolved seconds ago rather than a song ago.
+          streamResolver.forget(track);
+          this.schedule(track);
+        })
+        .catch(() => undefined);
+    }, wait);
+    // A pending re-warm must never hold a process open (tests, Node).
+    (this.rearm as unknown as { unref?: () => void }).unref?.();
+  }
+
+  private clearRearm(): void {
+    if (this.rearm) clearTimeout(this.rearm);
+    this.rearm = null;
   }
 
   /**
@@ -78,6 +147,9 @@ class PreloadManager {
       // Let it finish; loadCurrent is about to await this exact promise.
       this.controller = null;
       this.targetId = null;
+      // It is about to play, so stop keeping it warm and stop re-warming it.
+      this.clearRearm();
+      this.target = null;
       return;
     }
     this.cancel();
@@ -89,6 +161,8 @@ class PreloadManager {
     this.controller?.abort();
     this.controller = null;
     this.targetId = null;
+    this.clearRearm();
+    this.target = null;
   }
 
   /** The track currently being warmed, for diagnostics. */
