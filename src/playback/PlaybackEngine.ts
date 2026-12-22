@@ -8,6 +8,7 @@ import {
 import { appError, toAppError } from '../core/errors';
 import { isNativeMediaCardEnabled } from './nativeMediaCard';
 import { beginEndOfSong, recordPlaybackProblem } from './diagnostics';
+import { setAppInBackground } from '../core/appVisibility';
 import { localArtworkUri } from './lockScreenArtwork';
 import {
   hasNativePlayer,
@@ -118,6 +119,9 @@ export class PlaybackEngine {
 
   setAppBackgrounded(value: boolean): void {
     this.appBackgrounded = value;
+    // One place records it, so the http client and the retry path do not each
+    // need their own AppState listener.
+    setAppInBackground(value);
   }
 
   /** Whether playback should go through the module's own player. */

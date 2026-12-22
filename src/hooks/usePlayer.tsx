@@ -41,6 +41,7 @@ import {
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
 import { beginEndOfSong, lastPlaybackProblemAt, noteEndOfSong, recordTransportPress } from '../playback/diagnostics';
+import { isAppInBackground } from '../core/appVisibility';
 import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
 import { onNativeTransport } from '../playback/nativePlayer';
 import { cardArtworkUri } from '../playback/cardArtwork';
@@ -848,13 +849,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           transition.current.advance(id, 'paused');
           setTransitionState('paused');
           setTransitionFeedback('hidden');
-          retryTimer.current = setTimeout(() => {
+          const retry = () => {
             retryTimer.current = null;
             // A newer load or a different track means this retry is stale.
             if (loadId.current !== id) return;
             if (queueRef.current.current?.id !== track.id) return;
             void loadCurrent({ autoPlay: true, intentAt: options.intentAt });
-          }, retryDelay);
+          };
+          if (isAppInBackground()) {
+            // A JavaScript timer does not run while the app is in the
+            // background, so a scheduled retry waits until he opens the app:
+            // that is why the next song only ever started when he looked at his
+            // phone. Retry at once instead. retryDelayFor still caps this at two
+            // attempts, so a dead source falls through to the skip-or-stop path
+            // below instead of spinning.
+            Promise.resolve().then(retry);
+          } else {
+            retryTimer.current = setTimeout(retry, retryDelay);
+          }
           return;
         }
 

@@ -1,4 +1,5 @@
 import { AppError, toAppError } from './errors';
+import { isAppInBackground } from './appVisibility';
 
 type JsonInit = {
   method?: 'GET' | 'POST';
@@ -13,6 +14,17 @@ type JsonInit = {
 const DEFAULT_TIMEOUT = 12_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * How many retries may run back to back while the app is in the background.
+ *
+ * A background retry cannot wait: the wait is a JavaScript timer, and timers do
+ * not run while the app is not in front of him, so a sleeping retry would park
+ * until he opens the app. Retrying at once is the fix for that, and this cap is
+ * what stops a genuinely dead source from spinning: past it the failure is
+ * thrown, exactly as a foreground retry that ran out would be.
+ */
+const BACKGROUND_RETRY_LIMIT = 2;
 
 /**
  * Links an external AbortSignal to our own timeout controller so a caller
@@ -52,6 +64,7 @@ export async function fetchJson<T>(url: string, init: JsonInit = {}): Promise<T>
   } = init;
 
   let lastError: unknown;
+  let backgroundRetries = 0;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     const { signal: linked, dispose } = linkedController(signal, timeoutMs);
@@ -96,6 +109,13 @@ export async function fetchJson<T>(url: string, init: JsonInit = {}): Promise<T>
 
       const err = toAppError(e);
       if (!err.retryable || attempt === retries) throw err;
+
+      if (isAppInBackground()) {
+        // No sleep: see BACKGROUND_RETRY_LIMIT.
+        if (backgroundRetries >= BACKGROUND_RETRY_LIMIT) throw err;
+        backgroundRetries += 1;
+        continue;
+      }
 
       // Exponential backoff with a little jitter.
       await sleep(400 * 2 ** attempt + Math.random() * 200);
