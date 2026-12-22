@@ -41,7 +41,8 @@ import {
 } from '../playback/transition';
 import { PlaybackTiming } from '../playback/timing';
 import { recordTransportPress } from '../playback/diagnostics';
-import { publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+import { onNativeTransport } from '../playback/nativePlayer';
 import { cardArtworkUri } from '../playback/cardArtwork';
 import { hasNativePlayer, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
 import { getNativeCardFailure } from '../playback/nativeMediaCard';
@@ -1196,9 +1197,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     // already failed itself is left alone rather than retried on every tick.
     const apply = () => {
       const settings = LibraryService.getSettings();
-      const wanted = settings.nativeMediaCard === true
-        || (settings.nativePlayback === true && getNativeCardFailure() === null);
-      setNativeMediaCardEnabled(wanted);
+      setNativeMediaCardEnabled(nativeCardWanted(settings, getNativeCardFailure()));
     };
     apply();
     return LibraryService.subscribe(apply);
@@ -1217,7 +1216,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const cardTrackId = useRef<string | null>(null);
   cardTrackId.current = currentTrack?.id ?? null;
   useEffect(() => {
-    if (LibraryService.getSettings().nativeMediaCard !== true) return;
+    // The same switch the publish itself checks. Reading the saved setting
+    // here instead meant a phone with the card switch saved off published
+    // nothing at all, even though the native player had switched the card on.
+    if (!isNativeMediaCardEnabled()) return;
     const source = trackCardSource(currentTrack, { isPlaying: status.isPlaying, position: status.position, duration: status.duration }, {
       hasNext: queueRef.current.hasNext,
       hasPrevious: queueRef.current.hasPrevious,
@@ -1437,6 +1439,21 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     playbackEngine.on('onTransportPlay', () => playbackEngine.play());
     playbackEngine.on('onTransportPause', () => playbackEngine.pause());
     playbackEngine.on('onTransportToggle', () => togglePlayPause());
+    // Presses the card could not answer itself, previous above all. The module
+    // forwarded them to nobody: the old listener only ever watched expo-audio's
+    // player, so a previous press on the card did nothing at all.
+    const stopNativeTransport = onNativeTransport((command) => {
+      if (command === 'next') void next();
+      else if (command === 'previous') previous();
+      else if (command === 'togglePlayPause') togglePlayPause();
+      else if (command === 'play') playbackEngine.play();
+      else if (command === 'pause') playbackEngine.pause();
+      else if (command.startsWith('seek:')) {
+        const ms = Number(command.slice('seek:'.length));
+        if (Number.isFinite(ms)) void playbackEngine.seekTo(ms / 1000);
+      }
+    });
+    return () => stopNativeTransport();
   }, [next, previous, togglePlayPause]);
 
   const seekTo = useCallback((seconds: number) => {
