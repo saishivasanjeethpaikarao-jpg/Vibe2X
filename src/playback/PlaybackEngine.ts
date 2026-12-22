@@ -16,6 +16,7 @@ import {
   nativePlayerPlay,
   nativePlayerSeek,
   nativePlayerSetVolume,
+  nativePlayerStatus,
   nativePlayerStop,
   nativeStatusToEngineStatus,
 } from './nativePlayer';
@@ -149,6 +150,15 @@ export class PlaybackEngine {
    */
   handleNativeStatus(raw: Record<string, unknown>): void {
     if (!this.useNativePlayer) return;
+
+    // A player error is the reason a song can be silent, so it must never be
+    // swallowed: it goes down the same path as every other playback failure.
+    const playerError = typeof raw.error === 'string' ? raw.error : '';
+    if (playerError) {
+      const detail = typeof raw.errorMessage === 'string' && raw.errorMessage ? `${playerError}: ${raw.errorMessage}` : playerError;
+      this.listeners.onError?.(appError('playback_failed', detail));
+      return;
+    }
 
     // A different song id from the player means it moved on by itself, which is
     // the whole reason the player lives in the module. JS is told afterwards,
@@ -399,11 +409,19 @@ export class PlaybackEngine {
         options.onMilestone('nativeLoadStart');
       }
       if (this.useNativePlayer) {
+        // Remember the song before the player can report anything. Its first
+        // status carries this id, and an id the engine does not know reads as
+        // "the player moved on by itself", which fired a false advance at the
+        // start of every native load.
+        this.currentTrackId = track.id;
         // The module's player takes the same URL and the same headers; the
         // status events it emits drive the rest of the engine.
         const started = nativePlayerLoad(stream.url, stream.headers ?? {}, Math.round(startPosition * 1000), autoPlay, track.id);
         if (!started) throw appError('playback_failed', 'The player could not take the stream');
         this.nativePlaying = true;
+        // The module's player starts at its own default volume; the app's
+        // volume has to be applied to it explicitly or the slider does nothing.
+        nativePlayerSetVolume(this.desiredVolume);
       } else {
         this.nativePlaying = false;
         player.replace({ uri: stream.url, headers: stream.headers });
@@ -416,9 +434,17 @@ export class PlaybackEngine {
         if (token !== this.loadToken) return;
         if (this.status.isLoaded && this.status.isPlaying) return;
         this.activeMilestone = null;
-        this.pendingActivation?.reject(new Error('Stream did not start'));
+        // A load that never starts is the case where the screen says nothing
+        // and the reason is invisible. Record what the player itself reported
+        // so the settings card shows a fact instead of a guess.
+        const snapshot = this.useNativePlayer ? nativePlayerStatus() : null;
+        const detail = snapshot
+          ? `The player never started playing. It reported: ${JSON.stringify(snapshot)}`
+          : 'The stream did not start playing.';
+        recordPlaybackProblem({ phase: 'load', kind: 'load_timeout', detail, at: Date.now() });
+        this.pendingActivation?.reject(new Error(detail));
         this.pendingActivation = null;
-        this.listeners.onError?.(appError('playback_failed', 'Stream did not start'));
+        this.listeners.onError?.(appError('playback_failed', detail));
       }, 20_000);
 
       if (startPosition > 0 && !this.nativePlaying) {

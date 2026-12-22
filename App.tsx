@@ -40,6 +40,8 @@ try {
     setVolume: mediaSession.nativePlayerSetVolume,
     status: mediaSession.nativePlayerStatus,
     onStatus: mediaSession.onNativePlayerStatus,
+    setNext: mediaSession.nativePlayerSetNext,
+    clearNext: mediaSession.nativePlayerClearNext,
   });
   registerMediaCardApi(
     mediaSession.isMediaSessionAvailable()
