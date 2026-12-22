@@ -48,8 +48,14 @@ jobs:
       - name: Install dependencies and verify the native patch
         run: npm ci
 
+      # Types are stripped, not checked, by the test runner: a wiring mistake
+      # like a registered function that does not exist passes every test and
+      # only shows up on a phone. This stops that here instead.
+      - name: Typecheck the tree
+        run: npx tsc --noEmit
+
       - name: Test playback and queue behaviour
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/settingsMigration.test.ts
 
       # The build number lives in app.json and is never chosen here: the version
       # name carries it (0.1.27), versionCode is the same number, and this stops
@@ -258,15 +264,17 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 41'
-            echo '- This is the rooms build you have been testing, with two fixes on top of it. Nothing was taken away'
-            echo '- The media card on the lock screen now shows the cover of the song that is playing instead of the app icon'
-            echo '- The app opens on black with the Vibe2X mark and goes straight into the app. The white grid screen that flashed first is gone'
-            echo '- Rooms is still unfinished, so this is a test build and it is not the build you get automatically'
+            echo '### What changed in Build 45'
+            echo '- The build before this one could play nothing through the new player. On your phone a song with the switch on was silent, and this build is the fix for that'
+            echo '- Four causes were found and fixed: the player was created on one thread and then driven from another, a failure reported by the player was dropped instead of passed on, a load that never started left no record, and the app volume was never applied to the player'
+            echo '- If a song is still silent, open Settings and read Last playback problem. It now shows the reason the player itself gave, and a screenshot of that line is the most useful thing you can send back'
+            echo '- The app own player and its own lock screen card are the default in this build. Both switches are in Settings, and turning either off puts playback back exactly as it was'
+            echo '- None of this is proven on your phone yet. It is proven to compile and to typecheck, and the switches are one tap away if anything is wrong'
+            echo '- Rooms is still here and unchanged'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build with the lock screen cover fix" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION rooms test build, with the silent native player fixed" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
