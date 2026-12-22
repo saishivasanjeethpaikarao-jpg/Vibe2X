@@ -17,10 +17,12 @@ vi.mock('expo-sqlite', () => ({
 
 const { LibraryService } = await import('../LibraryService');
 
-describe('the app plays through its own player and its own card by default', () => {
-  it('is on when nothing has been chosen', () => {
+describe('the path that already works is the default', () => {
+  it('keeps the app\'s own player and card behind their switches', () => {
+    // They are proven on a network stream and not yet on a downloaded song, so
+    // a fresh install plays through expo-audio and its card until he chooses.
     const settings = LibraryService.getSettings();
-    expect(settings.nativePlayback).toBe(true);
-    expect(settings.nativeMediaCard).toBe(true);
+    expect(settings.nativePlayback).toBe(false);
+    expect(settings.nativeMediaCard).toBe(false);
   });
 });
