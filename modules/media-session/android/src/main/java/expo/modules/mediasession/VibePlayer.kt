@@ -134,6 +134,22 @@ class VibePlayer(
     }
   }
 
+  fun togglePlayPause() {
+    if (player.isPlaying) pause() else play()
+  }
+
+  /**
+   * Skip to the queued next song. True when there was one.
+   *
+   * This is what makes Next on the lock screen work with the app in the
+   * background: the song is already resolved and waiting here.
+   */
+  fun skipToNext(): Boolean {
+    val upcoming = next ?: return false
+    next = null
+    return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+  }
+
   fun play() {
     player.play()
     startTicking()

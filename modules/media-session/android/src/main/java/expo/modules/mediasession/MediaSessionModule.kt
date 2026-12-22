@@ -33,6 +33,8 @@ class MediaSessionModule : Module() {
       // is what releases it.
       vibePlayer?.release()
       vibePlayer = null
+      MediaSessionBridge.nativePlayer = null
+      MediaSessionBridge.nativeActive = false
     }
 
     /**
@@ -45,8 +47,13 @@ class MediaSessionModule : Module() {
       val context = appContext.reactContext ?: return@Function false
       val player = vibePlayer ?: VibePlayer(context) { status ->
         sendEvent("playerStatus", status)
-      }.also { vibePlayer = it }
-      player.load(url, headers, startPositionMs.toLong(), playWhenReady, trackId)
+      }.also {
+        vibePlayer = it
+        MediaSessionBridge.nativePlayer = it
+      }
+      val started = player.load(url, headers, startPositionMs.toLong(), playWhenReady, trackId)
+      if (started) MediaSessionBridge.nativeActive = true
+      started
     }
 
     /**
@@ -79,6 +86,7 @@ class MediaSessionModule : Module() {
 
     Function("playerStop") {
       vibePlayer?.stop()
+      MediaSessionBridge.nativeActive = false
       true
     }
 
