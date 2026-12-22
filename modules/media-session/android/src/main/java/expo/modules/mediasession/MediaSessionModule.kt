@@ -1,5 +1,7 @@
 package expo.modules.mediasession
 
+import android.os.Handler
+import android.os.Looper
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -13,8 +15,10 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * makes the card's state authoritative instead of inferred.
  */
 class MediaSessionModule : Module() {
-  /** Stage one of the native player. One instance, owned by this module. */
+  /** The module's own player. One instance, owned by this module. */
   private var vibePlayer: VibePlayer? = null
+  /** Everything that touches the player runs here: it lives on the main thread. */
+  private val main = Handler(Looper.getMainLooper())
 
   override fun definition() = ModuleDefinition {
     Name("VibeMediaSession")
@@ -45,15 +49,20 @@ class MediaSessionModule : Module() {
      */
     Function("playerLoad") { url: String, headers: Map<String, String>, startPositionMs: Double, playWhenReady: Boolean, trackId: String ->
       val context = appContext.reactContext ?: return@Function false
-      val player = vibePlayer ?: VibePlayer(context) { status ->
-        sendEvent("playerStatus", status)
-      }.also {
-        vibePlayer = it
-        MediaSessionBridge.nativePlayer = it
+      // media3 builds and drives its player on one thread only, and this call
+      // arrives on the JavaScript thread. Everything below runs on the main
+      // thread, which is where the player is created and where it stays.
+      main.post {
+        val player = vibePlayer ?: VibePlayer(context) { status ->
+          sendEvent("playerStatus", status)
+        }.also {
+          vibePlayer = it
+          MediaSessionBridge.nativePlayer = it
+        }
+        val started = player.load(url, headers, startPositionMs.toLong(), playWhenReady, trackId)
+        if (started) MediaSessionBridge.nativeActive = true
       }
-      val started = player.load(url, headers, startPositionMs.toLong(), playWhenReady, trackId)
-      if (started) MediaSessionBridge.nativeActive = true
-      started
+      true
     }
 
     /**
