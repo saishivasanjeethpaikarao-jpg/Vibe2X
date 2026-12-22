@@ -365,6 +365,11 @@ export default function SettingsScreen() {
                 The lock screen and notification card built by Vibe2X itself, instead of the one the audio library draws. Off is the previous card. If anything about the new one looks wrong, turn this back off.
               </Text>
               {!canUseNativeMediaCard() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+              {settings.nativePlayback && (
+                <Text style={styles.infoDescription}>
+                  On while the app's own player is on: it is the lock screen for that player. Turn the player off to go back to the old card.
+                </Text>
+              )}
               {!!getNativeCardFailure() && (
                 <Text style={styles.infoDescription}>
                   Turned off automatically: {getNativeCardFailure()}
@@ -373,9 +378,9 @@ export default function SettingsScreen() {
             </View>
             <Switch
               {...switchLook(theme.control)}
-              value={settings.nativeMediaCard}
+              value={settings.nativeMediaCard || settings.nativePlayback}
               onValueChange={(value) => updateSettings({ nativeMediaCard: value })}
-              disabled={!canUseNativeMediaCard()}
+              disabled={!canUseNativeMediaCard() || settings.nativePlayback}
               accessibilityLabel="Native media card"
               accessibilityHint="Uses Vibe2X's own media card. Turn off to return to the previous one."
             />

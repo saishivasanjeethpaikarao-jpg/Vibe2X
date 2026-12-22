@@ -68,6 +68,11 @@ class CardStatePlayer(
   fun clearState() {
     hasItem = false
     playing = false
+    // An empty playlist must not carry the last song's position: media3
+    // rejects a content position on a timeline with no items, and that
+    // exception would land in the service.
+    positionMs = 0L
+    durationMs = 0L
     invalidateState()
   }
 
@@ -105,13 +110,18 @@ class CardStatePlayer(
       .setAvailableCommands(commands)
       .setPlaylist(playlist)
       .setCurrentMediaItemIndex(0)
-      .setContentPositionMs(positionMs)
+      .setContentPositionMs(if (hasItem) positionMs else 0L)
       .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
       .setPlaybackState(Player.STATE_READY)
       .build()
   }
 
   override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+    // Flip the card's own state before forwarding the press. The button must
+    // answer the thumb; waiting for JavaScript to report the same thing back
+    // left the icon unchanged for a moment and looked like a dead button.
+    playing = playWhenReady
+    invalidateState()
     onCommand(if (playWhenReady) "play" else "pause")
     return Futures.immediateVoidFuture()
   }
