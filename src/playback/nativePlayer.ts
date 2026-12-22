@@ -21,6 +21,7 @@ type NativePlayerApi = {
   stop: () => boolean;
   setVolume: (volume: number) => boolean;
   status: () => Record<string, unknown> | null;
+  onTransport?: (handler: (command: string) => void) => () => void;
 };
 
 let api: NativePlayerApi | null = null;
@@ -130,6 +131,21 @@ export function nativeStatusToEngineStatus(raw: Record<string, unknown> | null):
 export function onNativePlayerStatus(handler: (status: Record<string, unknown>) => void): () => void {
   try {
     return api?.onStatus(handler) ?? (() => undefined);
+  } catch {
+    return () => undefined;
+  }
+}
+
+/**
+ * A card press the native side passed back to us.
+ *
+ * Play, pause, toggle, next and seek are answered inside the module while it
+ * owns the audio, so what arrives here is a press it could not carry out,
+ * previous above all.
+ */
+export function onNativeTransport(handler: (command: string) => void): () => void {
+  try {
+    return api?.onTransport?.(handler) ?? (() => undefined);
   } catch {
     return () => undefined;
   }

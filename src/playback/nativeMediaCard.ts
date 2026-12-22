@@ -105,6 +105,22 @@ export function isNativeMediaCardEnabled(): boolean {
   return enabled;
 }
 
+/**
+ * The one decision about whether the card is in charge.
+ *
+ * It lived in two places before: the hook switched the card on when the native
+ * player was playing, and then published only when the saved card switch said
+ * on. On a phone where that switch had been saved off, the card was switched
+ * on and never given a song, so the notification sat empty with "Not playing"
+ * while the audio played. Both callers ask this now, so they cannot disagree.
+ */
+export function nativeCardWanted(
+  settings: { nativeMediaCard?: boolean; nativePlayback?: boolean },
+  cardFailure: string | null
+): boolean {
+  return settings.nativeMediaCard === true || (settings.nativePlayback === true && cardFailure === null);
+}
+
 /** The switch is only real when the binary carries the module. */
 export function canUseNativeMediaCard(): boolean {
   return Boolean(api?.isAvailable());

@@ -2,6 +2,8 @@ package expo.modules.mediasession
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.session.MediaSession
 
 /**
@@ -44,6 +46,17 @@ object MediaSessionBridge {
   )
 
   private var pending: CardPublish? = null
+
+  /**
+   * The card player lives on the main thread, and this bridge is called from
+   * the JavaScript thread. Touching the player from the wrong thread throws,
+   * which the app read as "the card rejected this song" and switched the card
+   * off for good. Every touch is posted to the main thread, and the last
+   * published state is kept here so a read from JavaScript is always safe.
+   */
+  private val main = Handler(Looper.getMainLooper())
+  @Volatile
+  private var lastState: CardPublish? = null
 
   /** The module's own player, when this build has one running. */
   var nativePlayer: VibePlayer? = null
@@ -116,21 +129,33 @@ object MediaSessionBridge {
     hasPrevious: Boolean
   ): Boolean {
     val state = CardPublish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    lastState = state
     val target = player
     if (target == null) {
       // Accepted, not rejected: the service is still starting and will apply it.
       pending = state
       return true
     }
-    target.publish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      target.publish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+    } else {
+      main.post {
+        target.publish(mediaId, title, artist, album, artworkUri, playing, positionMs, durationMs, hasNext, hasPrevious)
+      }
+    }
     pending = null
     return true
   }
 
   fun clear(): Boolean {
     pending = null
+    lastState = null
     val target = player ?: return true
-    target.clearState()
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      target.clearState()
+    } else {
+      main.post { target.clearState() }
+    }
     return true
   }
 
@@ -158,13 +183,19 @@ object MediaSessionBridge {
     onCommand?.invoke(command)
   }
 
-  /** What the card is showing right now, so JS can stop guessing. */
+  /**
+   * What the card is showing right now, so JS can stop guessing.
+   *
+   * Answered from the last published state rather than from the player: this is
+   * called from the JavaScript thread, and the player may only be read on the
+   * main thread.
+   */
   fun state(): Map<String, Any?>? {
-    val target = player ?: return null
+    val last = lastState ?: return null
     return mapOf(
       "running" to isRunning(),
-      "playing" to target.playWhenReady,
-      "positionMs" to target.currentPosition,
+      "playing" to last.playing,
+      "positionMs" to last.positionMs,
       "hasSession" to (session != null)
     )
   }
