@@ -54,6 +54,30 @@ export function onNativePlayerStatus(handler: (status: Record<string, unknown>) 
   }
 }
 
+/**
+ * Transport presses the card could not carry out itself.
+ *
+ * The native side answers play, pause, toggle, next and seek while it owns the
+ * audio. Anything else, previous included, comes here so the app's own queue
+ * handles it instead of the press disappearing.
+ */
+export function onNativeTransportCommand(handler: (command: string) => void): () => void {
+  try {
+    const subscription = MediaSessionModule?.addListener('transport', (event: { command?: string }) => {
+      if (event?.command) handler(event.command);
+    });
+    return () => {
+      try {
+        subscription?.remove();
+      } catch {
+        // A subscription that is already gone needs no cleanup.
+      }
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
 /** The native player, stage one. One track; the queue is still in JS. */
 export function nativePlayerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string): boolean {
   try {

@@ -40,6 +40,7 @@ try {
     setVolume: mediaSession.nativePlayerSetVolume,
     status: mediaSession.nativePlayerStatus,
     onStatus: mediaSession.onNativePlayerStatus,
+    onTransport: mediaSession.onNativeTransportCommand,
     setNext: mediaSession.nativePlayerSetNext,
     clearNext: mediaSession.nativePlayerClearNext,
   });
