@@ -63,6 +63,14 @@ export type AppSettings = {
    * phone, and he needs one tap back to what already works.
    */
   nativePlayback: boolean;
+  /**
+   * Which shape of saved settings this is.
+   *
+   * Version 2 is the one that put the app's own player and card back behind
+   * their switches. A phone that saved version 1 has them saved on, so the
+   * defaults alone would never reach it.
+   */
+  settingsSchemaVersion: number;
   offlineMode: boolean;
   /** Where the app looks for a newer build. Empty falls back to the built-in address. */
   updateManifestUrl: string;
@@ -91,8 +99,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   amoledBlack: false,
   dynamicColour: false,
   wifiOnlyDownloads: true,
-  nativeMediaCard: true,
-  nativePlayback: true,
+  nativeMediaCard: false,
+  nativePlayback: false,
+  settingsSchemaVersion: 2,
   offlineMode: false,
   updateManifestUrl: '',
   updateLastCheckedAt: 0,
@@ -205,25 +214,34 @@ class LibraryServiceImpl {
       : [];
     this.recents = Array.isArray(recents) ? recents : [];
     const stored = settings ?? {};
+    // Version 1 saved the app's own player and card as on. Those switches are
+    // experimental and are proven on a network stream only, so one launch after
+    // this build flips them back to the path that already works, once.
+    const needsSwitchReset = (stored.settingsSchemaVersion ?? 1) < 2;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...stored,
+      settingsSchemaVersion: 2,
       profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
       musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
       // On unless it was explicitly turned off. The provider behind the
       // recommendation service is on a free tier and every call is best
       // effort, so this cannot bill anyone or break a fill.
       aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
-      // On unless he turned it off. Both are now the app's own player and its
-      // own card, and the fallback is one tap away in Settings.
-      nativeMediaCard: stored.nativeMediaCard !== false,
-      nativePlayback: stored.nativePlayback !== false,
+      // Off unless he turned it on. The app's own player and card are proven
+      // on a network stream and not yet on a downloaded one, so the path that
+      // already works is the default and the new one is one tap away.
+      nativeMediaCard: needsSwitchReset ? false : stored.nativeMediaCard === true,
+      nativePlayback: needsSwitchReset ? false : stored.nativePlayback === true,
       accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
         ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
         : 'acid',
       amoledBlack: stored.amoledBlack === true,
       dynamicColour: stored.dynamicColour === true,
     };
+    // Written once, so the next launch does not have to reset anything again
+    // and a switch he turns on afterwards stays on.
+    if (needsSwitchReset) void writeJson(STORAGE_KEYS.settings, this.settings);
     this.searchHistory = normalizeSearchHistory(Array.isArray(searchHistoryRaw) ? searchHistoryRaw : []);
     this.importedTracks = Array.isArray(importedTracks) ? importedTracks : [];
     
