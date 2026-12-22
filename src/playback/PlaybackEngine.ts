@@ -130,6 +130,26 @@ export class PlaybackEngine {
   private nativePlaying = false;
 
   /**
+   * True while the native player holds a resolved next song and will start it
+   * itself at the end of this one.
+   *
+   * Exactly one path may advance the queue. When the player is armed it owns
+   * the transition, and the JavaScript completion must stay out of it: both
+   * running meant the same song was loaded twice, once by the player and once
+   * from here, and the queue was reset while the player was mid-transition.
+   */
+  private nativeNextArmed = false;
+
+  /** Told by the app whenever the native player is or is not holding a next song. */
+  setNativeNextArmed(value: boolean): void {
+    this.nativeNextArmed = value;
+  }
+
+  isNativeNextArmed(): boolean {
+    return this.nativeNextArmed;
+  }
+
+  /**
    * Choose who owns the audio.
    *
    * One owner at a time. Turning the native player on stops expo-audio's player
@@ -152,6 +172,7 @@ export class PlaybackEngine {
     } else {
       nativePlayerStop();
       this.nativePlaying = false;
+      this.nativeNextArmed = false;
     }
   }
 
@@ -182,6 +203,8 @@ export class PlaybackEngine {
     const incoming = typeof raw.trackId === 'string' ? raw.trackId : '';
     if (incoming && incoming !== this.currentTrackId) {
       this.currentTrackId = incoming;
+      // The song it was holding has just been used up by the player.
+      this.nativeNextArmed = false;
       this.completionFired = false;
       this.tokenPlayed = true;
       this.staleCompletionReported = false;
@@ -356,6 +379,13 @@ export class PlaybackEngine {
     // which killed playback a few seconds in. A completion only counts when
     // this load has actually played and the position is at the end.
     if (s?.didJustFinish && !this.completionFired) {
+      if (this.useNativePlayer && this.nativeNextArmed) {
+        // The player already has the next song and starts it itself. Letting
+        // this path advance as well is how a track ends up loaded twice, or
+        // skipped: the player moves on, and this loads a second one over it.
+        this.completionFired = true;
+        return;
+      }
       // position and duration are SECONDS. The tolerance is three seconds.
       const nearEnd = duration === 0 || position >= Math.max(0, duration - 3);
       const started = this.tokenPlayed || wasPlaying;

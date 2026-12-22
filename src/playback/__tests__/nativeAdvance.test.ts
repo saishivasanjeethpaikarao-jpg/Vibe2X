@@ -133,3 +133,47 @@ describe('a native load that would otherwise be silent', () => {
     expect(errors).toEqual(['ERROR_CODE_IO_BAD_HTTP_STATUS: Response code: 403']);
   });
 });
+
+describe('only one path may advance the queue', () => {
+  const ended = { trackId: 'A', playing: false, loaded: false, ended: true, positionMs: 180000, durationMs: 180000 };
+
+  it('stays out of the way when the player is holding the next song', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const completed: string[] = [];
+    engine.on('onComplete', () => completed.push('complete'));
+
+    await engine.load(track('A'), stream, { autoPlay: false });
+    engine.handleNativeStatus({ trackId: 'A', playing: true, loaded: true, positionMs: 1000, durationMs: 180000 });
+    engine.setNativeNextArmed(true);
+    engine.handleNativeStatus(ended);
+
+    // The player starts the next song itself. If this path advanced too, the
+    // same song would be loaded twice and the queue reset mid-transition.
+    expect(completed).toEqual([]);
+  });
+
+  it('advances itself when the player is holding nothing', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    const completed: string[] = [];
+    engine.on('onComplete', () => completed.push('complete'));
+
+    await engine.load(track('A'), stream, { autoPlay: false });
+    engine.handleNativeStatus({ trackId: 'A', playing: true, loaded: true, positionMs: 1000, durationMs: 180000 });
+    engine.setNativeNextArmed(false);
+    engine.handleNativeStatus(ended);
+
+    expect(completed).toEqual(['complete']);
+  });
+
+  it('hands the advance back to itself once the player has used the next song', async () => {
+    const engine = new PlaybackEngine();
+    engine.setNativePlayback(true);
+    engine.setNativeNextArmed(true);
+    expect(engine.isNativeNextArmed()).toBe(true);
+
+    engine.handleNativeStatus({ trackId: 'B', playing: true, loaded: true, positionMs: 200, durationMs: 180000 });
+    expect(engine.isNativeNextArmed()).toBe(false);
+  });
+});

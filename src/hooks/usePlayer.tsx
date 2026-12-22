@@ -370,13 +370,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         if (playbackEngine.isUsingNativePlayer()) {
           void streamResolver.resolve(current)
             .then((stream) => {
-              if (playbackEngine.isUsingNativePlayer()) {
-                nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id);
-              }
+              if (!playbackEngine.isUsingNativePlayer()) return;
+              // The queue can move while this resolve is in flight. Arming a
+              // song that is no longer next would make the player replay the
+              // song it is playing now.
+              if (queueRef.current.peekNext()?.id !== current.id) return;
+              // The engine has to know, or its own completion would advance the
+              // queue a second time over the song the player starts.
+              playbackEngine.setNativeNextArmed(nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id));
             })
             .catch(() => undefined);
+        } else {
+          playbackEngine.setNativeNextArmed(false);
         }
-      } else preloader.cancel();
+      } else {
+        // Nothing is next, so the end of this song belongs to JavaScript.
+        playbackEngine.setNativeNextArmed(false);
+        preloader.cancel();
+      }
     });
   }, []);
 
