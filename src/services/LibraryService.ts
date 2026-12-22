@@ -77,7 +77,25 @@ export type AppSettings = {
    * excluded, the exclusion would not mean anything.
    */
   excludedFromTaste: string[];
+  /**
+   * Which set of defaults this file of settings has already been through.
+   *
+   * Stored settings are a snapshot of the build that last wrote them, so a
+   * default that changes later would never reach anyone who already has a
+   * file: their old value is on disk and wins. This number is how a default
+   * change reaches them once, and only once, without touching an explicit
+   * choice made after it.
+   */
+  settingsDefaultsVersion: number;
 };
+
+/**
+ * Bumped when a stored default has to change for people who already have
+ * settings on disk. Version 1 moves the app onto its own player and its own
+ * card; a later default change bumps this again and adds its own step in
+ * mergeStoredSettings.
+ */
+export const SETTINGS_DEFAULTS_VERSION = 1;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   profile: DEFAULT_PROFILE,
@@ -99,6 +117,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateChecksEnabled: true,
   updateSkippedVersion: '',
   excludedFromTaste: [],
+  settingsDefaultsVersion: SETTINGS_DEFAULTS_VERSION,
 };
 
 export type SavedPlaybackState = {
@@ -129,6 +148,42 @@ function withArtist(track: Track): Track {
   const artist = track.artist;
   if (artist && typeof artist === 'object' && typeof artist.name === 'string') return track;
   return { ...track, artist: { id: 'unknown-artist', name: 'Unknown artist', imageUrl: '' } };
+}
+
+/**
+ * The stored file plus this build's defaults.
+ *
+ * Stored values win, so a choice he made is never overwritten. The exception
+ * is a defaults version the file has not been through yet: then the defaults
+ * for that version are adopted once, and the stamp is raised so the adoption
+ * cannot happen again.
+ */
+export function mergeStoredSettings(stored: Partial<AppSettings>): { settings: AppSettings; adoptedNewDefaults: boolean } {
+  const storedVersion = typeof stored.settingsDefaultsVersion === 'number' ? stored.settingsDefaultsVersion : 0;
+  const adoptedNewDefaults = storedVersion < SETTINGS_DEFAULTS_VERSION;
+  const settings: AppSettings = {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
+    musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
+    // On unless it was explicitly turned off. The provider behind the
+    // recommendation service is on a free tier and every call is best
+    // effort, so this cannot bill anyone or break a fill.
+    aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
+    // On unless he turned it off. Both are now the app's own player and its
+    // own card, and the fallback is one tap away in Settings. A file that
+    // predates this version has the old defaults written into it by an update
+    // check, not by a choice, so it is moved over once.
+    nativeMediaCard: adoptedNewDefaults ? true : stored.nativeMediaCard !== false,
+    nativePlayback: adoptedNewDefaults ? true : stored.nativePlayback !== false,
+    accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
+      ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
+      : 'acid',
+    amoledBlack: stored.amoledBlack === true,
+    dynamicColour: stored.dynamicColour === true,
+    settingsDefaultsVersion: SETTINGS_DEFAULTS_VERSION,
+  };
+  return { settings, adoptedNewDefaults };
 }
 
 class LibraryServiceImpl {
@@ -205,25 +260,14 @@ class LibraryServiceImpl {
       : [];
     this.recents = Array.isArray(recents) ? recents : [];
     const stored = settings ?? {};
-    this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...stored,
-      profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
-      musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
-      // On unless it was explicitly turned off. The provider behind the
-      // recommendation service is on a free tier and every call is best
-      // effort, so this cannot bill anyone or break a fill.
-      aiRecommendationsEnabled: stored.aiRecommendationsEnabled !== false,
-      // On unless he turned it off. Both are now the app's own player and its
-      // own card, and the fallback is one tap away in Settings.
-      nativeMediaCard: stored.nativeMediaCard !== false,
-      nativePlayback: stored.nativePlayback !== false,
-      accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
-        ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
-        : 'acid',
-      amoledBlack: stored.amoledBlack === true,
-      dynamicColour: stored.dynamicColour === true,
-    };
+    const merged = mergeStoredSettings(stored);
+    this.settings = merged.settings;
+    if (merged.adoptedNewDefaults) {
+      // Write the stamp now. Without this, a switch he turns off after this
+      // launch would be flipped back on by the same migration next launch,
+      // because the file would still say it had never been through it.
+      await writeJson(STORAGE_KEYS.settings, this.settings);
+    }
     this.searchHistory = normalizeSearchHistory(Array.isArray(searchHistoryRaw) ? searchHistoryRaw : []);
     this.importedTracks = Array.isArray(importedTracks) ? importedTracks : [];
     
