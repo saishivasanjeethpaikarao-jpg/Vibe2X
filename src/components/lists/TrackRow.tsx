@@ -15,7 +15,7 @@ import { DownloadedCheck } from '../common/DownloadedCheck';
 import { TrackMenuSheet } from './TrackMenuSheet';
 import { MusicArtwork } from '../common/MusicArtwork';
 import { QueueIcon } from '../brand/VibeGlyph';
-import { TrackMark } from '../brand/TrackMark';
+import { PlayingBars } from './PlayingBars';
 import { useSnackbar } from '../common/SnackbarContext';
 import { addFromQueueSwipe } from './queueSwipe';
 
@@ -67,31 +67,36 @@ const TrackRowComponent: React.FC<TrackRowProps> = ({
       style={styles.container}
       activeOpacity={0.7}
       onPress={handlePress}
+      onLongPress={handleMorePress}
+      delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel={`${track.title} by ${track.artist.name}`}
+      accessibilityHint="Long press for song options"
       accessibilityState={{ selected: Boolean(isPlaying), busy: Boolean(isLoading) }}
     >
-      <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={18} label={track.title} />
-      {isPlaying && (
-        <View style={styles.equaliser} accessible accessibilityLabel="Now playing">
-          {[9, 15, 7].map((height, index) => (
-            <View key={index} style={[styles.equaliserBar, { height, backgroundColor: theme.accent }]} />
-          ))}
-        </View>
-      )}
+      <MusicArtwork uri={track.albumImageUrl} style={styles.image} iconSize={16} label={track.title} />
+      {isPlaying && <View style={styles.equaliser}><PlayingBars color={theme.accent} /></View>}
 
       <View style={styles.infoContainer}>
-        <Text style={[styles.title, isPlaying && { color: theme.accent }]} numberOfLines={1}>
-          {track.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text
+            style={[styles.title, isPlaying && { color: theme.accent }]}
+            numberOfLines={1}
+          >
+            {track.title}
+          </Text>
+          {/* Saved offline reads as a mark on the song, not as a second button
+              in the row. Spotify keeps one trailing control per row; so do we. */}
+          <DownloadedCheck trackId={track.id} size={13} compact />
+        </View>
         {/* Information, not a control: the whole row plays, and the artist
             page lives in the menu. A second tap target here meant people
             tapped the artist name expecting the song and nothing played. */}
-        <Text style={styles.artist} numberOfLines={1}>{track.artist.name}</Text>
+        <Text style={[styles.artist, isPlaying && styles.artistPlaying]} numberOfLines={1}>
+          {track.artist.name}
+        </Text>
       </View>
 
-      <DownloadedCheck trackId={track.id} />
-      <TrackMark trackId={track.id} />
       {isLoading ? (
         <View style={styles.moreButton}>
           <ActivityIndicator size="small" color={COLORS.text.secondary} />
@@ -158,39 +163,35 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: SIZES.sm,
+    minHeight: 56,
+    paddingVertical: SIZES.xs + 2,
     paddingHorizontal: SIZES.md,
   },
   image: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     borderRadius: SIZES.radius.sm,
     backgroundColor: COLORS.surfaceLight,
   },
-  equaliser: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 16,
-    marginLeft: SIZES.xs,
-  },
-  equaliserBar: { width: 2.5, borderRadius: 1.5 },
+  equaliser: { marginLeft: SIZES.xs },
   infoContainer: {
     flex: 1,
     marginLeft: SIZES.md,
     justifyContent: 'center',
   },
+  titleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
   title: {
+    flexShrink: 1,
     fontFamily: FONTS.medium,
-    fontSize: 16,
+    fontSize: 15,
     color: COLORS.text.primary,
-    marginBottom: 2,
   },
   artist: {
     fontFamily: FONTS.regular,
-    fontSize: 14,
+    fontSize: 13,
     color: COLORS.text.secondary,
   },
+  artistPlaying: { color: THEME.accent.action },
   moreButton: {
     width: 48,
     height: 48,

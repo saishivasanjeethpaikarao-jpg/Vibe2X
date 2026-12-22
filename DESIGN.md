@@ -1,25 +1,28 @@
 ---
 name: Vibe2X Liquid Vibe
 description: A dark, musical interface built from smoked layers, artwork atmosphere, and restrained motion.
+# The shipping palette is the "acid-cobalt" variant in src/constants/vibeTheme.ts.
+# Chosen by the owner 2026-12-17: Acid Lime on near-black, flat surfaces, album
+# art carries the colour, cobalt only on the selected chip.
 colors:
-  background-primary: "#070708"
-  background-elevated: "#0D0D11"
+  background-primary: "#030407"
+  background-elevated: "#0C0D13"
   background-amoled: "#000000"
-  surface-glass: "rgba(24, 22, 30, 0.62)"
-  surface-glass-strong: "rgba(24, 22, 30, 0.84)"
-  surface-raised: "#15131A"
-  surface-interactive: "#1B1822"
-  surface-selected: "rgba(112, 0, 255, 0.18)"
+  surface-glass: "#0C0D13"
+  surface-glass-strong: "#0C0D13"
+  surface-raised: "#14151C"
+  surface-interactive: "#1E2029"
+  surface-selected: "#1E2029"
   border-glass: "rgba(255, 255, 255, 0.09)"
   border-subtle: "rgba(255, 255, 255, 0.06)"
-  border-focus: "rgba(208, 0, 255, 0.64)"
-  text-primary: "#F8F7FA"
-  text-secondary: "#A7A3AD"
-  text-disabled: "#69666F"
-  text-inverse: "#09070C"
-  accent-violet: "#7000FF"
-  accent-magenta: "#D000FF"
-  accent-danger: "#FF5B6E"
+  border-focus: "#A4A4A4"
+  text-primary: "#F4F4F5"
+  text-secondary: "#8E8E96"
+  text-disabled: "#8E8E96"
+  text-inverse: "#0B0B0C"
+  accent-lime: "#DAFF24"
+  accent-cobalt: "#1558CB"
+  accent-danger: "#F4F4F5"
 typography:
   display:
     fontFamily: "System"
@@ -70,7 +73,7 @@ components:
     rounded: "{rounded.lg}"
   selected-indicator:
     backgroundColor: "{colors.surface-selected}"
-    textColor: "{colors.accent-magenta}"
+    textColor: "{colors.text-primary}"
     rounded: "{rounded.pill}"
     height: "28px"
 ---
@@ -81,13 +84,13 @@ components:
 
 **Creative North Star: "The Liquid Optical Instrument"**
 
-Liquid Vibe is a dark-first music interface in which the content supplies the light. Smoked surfaces establish hierarchy, the existing violet-to-magenta identity marks selection and energy, and album artwork creates restrained atmosphere behind dependable controls. The result should feel premium, youthful, and musical without resembling another streaming product.
+Liquid Vibe is a dark-first music interface in which the content supplies the light. Flat near-black layers establish hierarchy, Acid Lime marks state and energy, and album artwork creates restrained atmosphere behind dependable controls. Spotify is the behavioural benchmark for structure, density and speed; the visual identity stays Vibe2X.
 
 Expression is concentrated in navigation, the mini-player, modal sheets, and the Now Playing hero. Content lists stay calm and direct. Motion clarifies state changes; it never becomes ambient decoration or a prerequisite for playback.
 
 **Key Characteristics:**
 
-- Near-black tonal depth with sparse violet and magenta emphasis.
+- Near-black tonal depth with a single Acid Lime accent and cobalt on the selected chip.
 - Glass reserved for floating controls and temporary layers.
 - Existing album artwork used as a dim, enlarged atmosphere.
 - One fast, restrained motion language with reduced-motion equivalents.
@@ -95,7 +98,7 @@ Expression is concentrated in navigation, the mini-player, modal sheets, and the
 
 ## Colors
 
-The palette pairs neutral smoked layers with a compact brand spectrum. Primary text is used for essential content, secondary text for supporting information, and disabled text only for genuinely unavailable states.
+The palette pairs flat neutral layers with one lime accent and one cobalt fill. Primary text is used for essential content, secondary text for supporting information, and disabled text only for genuinely unavailable states.
 
 ### Primary
 
@@ -112,7 +115,7 @@ The palette pairs neutral smoked layers with a compact brand spectrum. Primary t
 - **Soft White / Cool Gray:** Primary and secondary text roles chosen to remain readable above artwork and material layers.
 - **Ghost Border:** A low-opacity edge that separates glass without making every surface look outlined.
 
-**The Accent Rarity Rule.** Violet and magenta identify state and energy; they are not general-purpose decoration or full-screen glow.
+**The Accent Rarity Rule.** Lime identifies state and energy and cobalt fills the one selected chip; neither is general-purpose decoration or a full-screen glow.
 
 **The Contrast Rule.** Never use the disabled text role for readable instructions, metadata, placeholders, or empty-state guidance.
 
@@ -198,9 +201,19 @@ The launch overlay uses two clipped copies of the real production logo asset, tr
 
 ### Don't:
 
-- **Don't** copy Spotify, Apple Music, YouTube Music, or another app's screen composition.
+- **Don't** copy another app's colours, type or iconography. Spotify is the benchmark for *behaviour* (what is on a screen, how many things, how fast it responds), not for Vibe2X's palette or marks, which are fixed by the decision above.
 - **Don't** add particles, looping gradients, excessive bloom, fake 3D, or glass to every card.
 - **Don't** make controls depend on remote artwork, blur support, animation completion, or color extraction.
 - **Don't** mutate the production logo geometry for launch animation or any other visual treatment.
 - **Don't** move business logic into UI components or alter playback/provider architecture for presentation.
 - **Don't** claim device-level appearance, performance, or accessibility verification without an emulator or physical-device run.
+
+## Spotify parity: decisions taken 2026-12-22
+
+The owner's bar is Spotify, and he has given the team freedom to make these calls.
+Each is one line so it can be revisited, and none of them changes the palette.
+
+- **Tab bar: three tabs** (Home, Search, Library). History becomes an entry inside Library and Home's history links point there; Spotify's three-tab shape is the first thing that reads as Spotify, and history is a view of the library rather than a peer of it.
+- **Home starts at the content.** The 32pt name block and the fake search field go; a small greeting line sits above the pinned avatar-and-filter row, because Spotify opens on content and a second search field duplicates the Search tab.
+- **Mini player is a full-width bar** with a 2pt progress line along its top edge, keeping a low-opacity artwork tint; Spotify's bar is part of the chrome, while a floating rounded card reads as a widget.
+- **Search field is a light pill.** It is the one light element on that screen, it is a neutral input rather than a new accent, and it is the strongest single Spotify signal in Search.

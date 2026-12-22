@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, StyleProp, ViewStyle } from 'react-native';
-import { COLORS, SIZES, FONTS } from '../../constants/theme';
+import { COLORS, SIZES, FONTS, THEME } from '../../constants/theme';
 
 interface PillProps {
   label: string;
@@ -17,6 +17,9 @@ export const Pill: React.FC<PillProps> = ({ label, isActive, onPress, style }) =
       accessibilityRole="button"
       accessibilityState={{ selected: Boolean(isActive) }}
       accessibilityLabel={label}
+      // 36pt tall like the Home filter row, with the touch area brought back to
+      // 48pt so the target rule still holds.
+      hitSlop={{ top: 6, bottom: 6 }}
       style={[
         styles.container,
         isActive ? styles.activeContainer : styles.inactiveContainer,
@@ -35,16 +38,19 @@ export const Pill: React.FC<PillProps> = ({ label, isActive, onPress, style }) =
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 48,
-    paddingHorizontal: SIZES.md,
-    paddingVertical: SIZES.sm,
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: SIZES.xs,
     borderRadius: SIZES.radius.pill,
     marginRight: SIZES.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  // One selected treatment app-wide: cobalt fill, light label. The Home chips
+  // already use it; the filters here used to fill white and read as a second
+  // design.
   activeContainer: {
-    backgroundColor: COLORS.text.primary,
+    backgroundColor: THEME.accent.chipFill,
   },
   inactiveContainer: {
     backgroundColor: COLORS.glass,
@@ -53,10 +59,10 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONTS.medium,
-    fontSize: 14,
+    fontSize: 13,
   },
   activeLabel: {
-    color: COLORS.background,
+    color: THEME.accent.chipText,
   },
   inactiveLabel: {
     color: COLORS.text.primary,

@@ -10,12 +10,12 @@ import { useTheme } from '../../theme/ThemeProvider';
  * It subscribes on its own so a download finishing repaints the mark, not the
  * row -- rows stay memoized and a whole search result does not re-render.
  */
-export function DownloadedCheck({ trackId, size = 15 }: { trackId: string; size?: number }) {
+export function DownloadedCheck({ trackId, size = 15, compact = false }: { trackId: string; size?: number; compact?: boolean }) {
   const theme = useTheme();
   const { completed } = useOfflineDownloads();
   if (!completed.some((record) => record.trackId === trackId)) return null;
   return (
-    <View style={styles.frame} accessible accessibilityLabel="Downloaded">
+    <View style={[styles.frame, compact && styles.compact]} accessible accessibilityLabel="Downloaded">
       <Check color={theme.accent} size={size} strokeWidth={2.6} />
     </View>
   );
@@ -23,4 +23,6 @@ export function DownloadedCheck({ trackId, size = 15 }: { trackId: string; size?
 
 const styles = StyleSheet.create({
   frame: { width: 24, alignItems: 'center', justifyContent: 'center' },
+  // Inline next to a title the check should not take a column of its own.
+  compact: { width: 16, marginLeft: 4 },
 });

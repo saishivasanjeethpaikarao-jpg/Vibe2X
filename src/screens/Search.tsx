@@ -19,9 +19,10 @@ import { ChillIcon, EnergyIcon, FocusIcon, MoodIcon, VibeIcon } from '../compone
 import { MusicArtwork } from '../components/common/MusicArtwork';
 import { useLibrary } from '../hooks/useLibrary';
 import { LANGUAGE_CHOICES } from '../core/musicPreferences';
-import { Search as SearchIcon, X, Clock3, ChevronRight, Radio, Sparkles, Music2, AudioLines, Zap, Guitar, Headphones } from 'lucide-react-native';
+import { Search as SearchIcon, X, Clock3, Radio, Sparkles, Music2, AudioLines, Zap, Guitar, Headphones } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
 import { Pill } from '../components/common/Pill';
+import { PressableScale } from '../components/liquid/PressableScale';
 import { GlassCard } from '../components/common/GlassCard';
 import { TrackRow } from '../components/lists/TrackRow';
 import { AddToPlaylistSheet } from '../components/lists/AddToPlaylistSheet';
@@ -305,6 +306,33 @@ export default function SearchScreen() {
 
             {isBrowsing ? (
               <>
+                {/* Spotify's Search landing is a two-up colour grid, not a set of
+                    rails; it is the screen people recognise as Spotify. Each
+                    tile runs that category's own query. Its art is the app's mark
+                    until a real cover for that genre is known, then the cover. */}
+                <Text style={styles.sectionTitle} accessibilityRole="header">Start browsing</Text>
+                <View style={styles.browseGrid}>
+                  {BROWSE_CATEGORIES.map((category) => {
+                    const Icon = BROWSE_ICONS[category.id];
+                    return (
+                      <PressableScale
+                        key={category.id}
+                        onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Browse ${category.name}`}
+                        contentStyle={[styles.browseTile, { backgroundColor: category.color }]}
+                      >
+                        <Text style={styles.browseTitle} numberOfLines={2}>{category.name}</Text>
+                        <View style={styles.browseArt} pointerEvents="none">
+                          {categoryArtwork[category.id]
+                            ? <MusicArtwork uri={categoryArtwork[category.id]} style={styles.browseArtImage} iconSize={18} label={category.name} />
+                            : Icon ? <Icon color="rgba(0,0,0,0.30)" size={44} /> : null}
+                        </View>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+
                 {recentQueries.length > 0 && (
                   <View>
                     <View style={styles.recentHeading}>
@@ -426,7 +454,6 @@ export default function SearchScreen() {
             <MusicArtwork uri={row.albumImageUrl} style={[styles.entityArtwork, kind === 'artist' && styles.artistArtwork]} iconSize={18} />
             <View style={styles.entityCopy}><Text style={styles.entityTitle} numberOfLines={2}>{row.title}</Text>
               <Text style={styles.entityMeta} numberOfLines={1}>{kind}{row.artist.name ? ` · ${row.artist.name}` : ''}</Text></View>
-            <ChevronRight size={19} color={THEME.text.secondary} />
           </TouchableOpacity>;
         }}
       />
@@ -516,13 +543,17 @@ const styles = StyleSheet.create({
     marginTop: SIZES.sm,
     marginBottom: SIZES.md,
   },
-  categoriesGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm },
-  categoryCard: { width: '49%', minHeight: 68, padding: SIZES.sm, borderRadius: 14,
-    flexDirection: 'row', alignItems: 'center', gap: SIZES.xs, backgroundColor: THEME.background.elevated,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.border.glass },
-  categoryIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  categoryArt: { width: 34, height: 34, borderRadius: 7 },
-  categoryName: { ...TYPE.caption, color: THEME.text.primary, flex: 1 },
+  // Two-up tiles at half width: 328pt of content, ~9pt between them.
+  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm, marginBottom: SIZES.lg },
+  browseTile: { width: '48.5%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
+  browseTitle: { fontFamily: FONTS.bold, fontSize: 15, color: '#FFFFFF', maxWidth: '66%' },
+  // The mark sits half off the tile and tilted, the way Spotify's genre art does.
+  browseArt: {
+    position: 'absolute', right: -10, bottom: -12, width: 54, height: 54, borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.16)', alignItems: 'center', justifyContent: 'center',
+    transform: [{ rotate: '25deg' }],
+  },
+  browseArtImage: { width: 54, height: 54, borderRadius: 6 },
   entity: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: SIZES.md, paddingVertical: SIZES.xs },
   entityArtwork: { width: 48, height: 48, borderRadius: 9 }, artistArtwork: { borderRadius: 24 }, entityCopy: { flex: 1 },
   entityTitle: { ...TYPE.body, color: THEME.text.primary }, entityMeta: { ...TYPE.caption, color: THEME.text.secondary, textTransform: 'capitalize' },
