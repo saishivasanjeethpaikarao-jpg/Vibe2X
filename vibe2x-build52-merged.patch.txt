@@ -99,7 +99,7 @@ index 4ccab16..dc6c5e6 100644
  
      Function("playerClearNext") {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
-index ac7e348..c4bf6ce 100644
+index ac7e348..98dfd00 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 @@ -1,7 +1,9 @@
@@ -121,7 +121,23 @@ index ac7e348..c4bf6ce 100644
  
  /**
   * The player the app owns.
-@@ -64,7 +68,81 @@ class VibePlayer(
+@@ -55,6 +59,15 @@ class VibePlayer(
+ 
+   /** The song this player is on, so JS can tell what actually happened. */
+   private var currentTrackId: String? = null
++  /**
++   * What is loaded right now, so a stream that dies mid-song can be retried
++   * from where it stopped. A dead link is the failure the user actually sees,
++   * and the fix is the same one Retry does by hand: ask for it again.
++   */
++  private var currentUrl: String? = null
++  private var currentHeaders: Map<String, String>? = null
++  private var lastPositionMs: Long = 0
++  private var retriedUrl: String? = null
+   /**
+    * The next song, already resolved, waiting for this one to end.
+    *
+@@ -64,7 +77,81 @@ class VibePlayer(
     */
    private var next: NextSource? = null
  
@@ -204,7 +220,7 @@ index ac7e348..c4bf6ce 100644
  
    private val appContext = context.applicationContext
  
-@@ -88,12 +166,7 @@ class VibePlayer(
+@@ -88,12 +175,7 @@ class VibePlayer(
        if (playbackState == Player.STATE_ENDED) {
          stopTicking()
          // The next song starts here, with no JavaScript involved.
@@ -218,7 +234,48 @@ index ac7e348..c4bf6ce 100644
        }
      }
  
-@@ -189,9 +262,7 @@ class VibePlayer(
+@@ -102,6 +184,26 @@ class VibePlayer(
+       // Publish what the player was doing, then the error on top of it: the
+       // app shows this line to the user, so it has to carry both.
+       report()
++      val url = currentUrl
++      val position = maxOf(player.currentPosition, lastPositionMs)
++      if (url != null && retriedUrl != url && !isLocal(url) && position > 0) {
++        // One retry, from where it stopped. A network stream that dies is
++        // usually the copy of the link, not the track, and this is the case a
++        // listener actually hits: the song stops halfway and nothing else
++        // happens until they touch the phone. Doing it here means it also
++        // works while JavaScript is suspended.
++        retriedUrl = url
++        lastPositionMs = position
++        onStatus(
++          lastStatus + mapOf(
++            "error" to (error.errorCodeName ?: "error"),
++            "errorMessage" to (error.message ?: ""),
++            "recovering" to true,
++          )
++        )
++        load(url, currentHeaders, position, true, currentTrackId)
++        return
++      }
+       onStatus(
+         lastStatus + mapOf(
+           "error" to (error.errorCodeName ?: "error"),
+@@ -159,6 +261,13 @@ class VibePlayer(
+       // A path with no scheme would otherwise be read as a relative URL and
+       // handed to the network source.
+       val resolvedUrl = if (url.contains("://")) url else "file://$url"
++      // A new track resets the retry, so every song gets one of its own.
++      if (resolvedUrl != currentUrl) {
++        retriedUrl = null
++        lastPositionMs = startPositionMs
++      }
++      currentUrl = resolvedUrl
++      currentHeaders = headers
+       player.setMediaSource(
+         mediaSourceFactory().createMediaSource(MediaItem.fromUri(resolvedUrl))
+       )
+@@ -189,9 +298,7 @@ class VibePlayer(
        handler.post { skipToNext() }
        return true
      }
@@ -229,7 +286,7 @@ index ac7e348..c4bf6ce 100644
    }
  
    fun play() {
-@@ -239,8 +310,25 @@ class VibePlayer(
+@@ -239,8 +346,25 @@ class VibePlayer(
    }
  
    /** Give the player the next song, so it can start it without JS. */
@@ -257,6 +314,16 @@ index ac7e348..c4bf6ce 100644
      return true
    }
  
+@@ -265,6 +389,9 @@ class VibePlayer(
+       "positionMs" to player.currentPosition,
+       "durationMs" to player.duration.coerceAtLeast(0L),
+     )
++    if (player.playbackState != Player.STATE_IDLE && player.currentPosition > 0) {
++      lastPositionMs = player.currentPosition
++    }
+     lastStatus = snapshot
+     onStatus(snapshot)
+   }
 diff --git a/modules/media-session/index.ts b/modules/media-session/index.ts
 index eea3ca9..7359153 100644
 --- a/modules/media-session/index.ts
@@ -795,10 +862,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..92715dc
+index 0000000..5a6caed
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,228 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -819,6 +886,11 @@ index 0000000..92715dc
 +PKG="${PKG:-io.github.saishivasanjeethpaikarao.vibe2x}"
 +SERVER_LOG="${SERVER_LOG:-/tmp/device-test-server.log}"
 +LOGCAT=/tmp/device-test-logcat.txt
++# Where the app's lines for the current launch start in the server log. The
++# server keeps everything for the whole run, so without this a launch would
++# count the events of the launches before it and report an advance that never
++# happened.
++SERVER_MARK=0
 +FAILURES=0
 +
 +say() { printf '\n== %s\n' "$*"; }
@@ -828,10 +900,11 @@ index 0000000..92715dc
 +collect() {
 +  # The app posts every VIBETEST line to the test server as well as the console.
 +  # console.log is stripped from release bundles, so the server log is the only
-+  # channel that carries the app's own view of what it is doing.
++  # channel that carries the app's own view of what it is doing. Only this
++  # launch's lines are read: see SERVER_MARK.
 +  adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true
 +  if [[ -f "$SERVER_LOG" ]]; then
-+    grep -o 'VIBETEST {.*}' "$SERVER_LOG" >> "$LOGCAT" 2>/dev/null || true
++    tail -n +$((SERVER_MARK + 1)) "$SERVER_LOG" 2>/dev/null       | grep -o 'VIBETEST {.*}' >> "$LOGCAT" 2>/dev/null || true
 +  fi
 +}
 +events() { grep -o 'VIBETEST {.*}' "$LOGCAT" 2>/dev/null || true; }
@@ -853,6 +926,7 @@ index 0000000..92715dc
 +  # No "&" in the URL: adb shell would read it as a command separator. The
 +  # harness defaults to three tracks.
 +  adb logcat -c || true
++  SERVER_MARK=$(wc -l < "$SERVER_LOG" 2>/dev/null || echo 0)
 +  adb shell am force-stop "$PKG" || true
 +  adb shell wm dismiss-keyguard || true
 +  sleep 1
@@ -924,21 +998,30 @@ index 0000000..92715dc
 +else
 +  fail 'no MediaSession for the app while backgrounded (dumpsys media_session had no entry for it)'
 +fi
-+for cmd in pause play next previous; do
-+  adb shell cmd media_session dispatch "$cmd" >/dev/null 2>&1 || true
-+  sleep 2
-+done
 +collect
++before="$(track_count)"
++adb shell cmd media_session dispatch pause >/dev/null 2>&1 || true
++sleep 2
++adb shell cmd media_session dispatch next >/dev/null 2>&1 || true
++sleep 3
++# Play last, on purpose: the check below asks the system whether the app is
++# playing, so the last thing sent has to be play or the answer means nothing.
++adb shell cmd media_session dispatch play >/dev/null 2>&1 || true
++sleep 3
++collect
++echo '-- the app session as the system sees it --'
++app_session | head -40 || true
 +if session_dump | grep -qiE 'state=(3|PLAYING)|PlaybackState\{state=3'; then
 +  pass 'the media session reported a playback state after the transport commands'
 +else
 +  fail 'the media session reported no playback state after the transport commands'
 +fi
-+seen="$(track_count)"
-+if (( seen >= 2 )); then
-+  pass "next from the system moved the queue: $seen track events"
++after="$(track_count)"
++seen=$(( after - before ))
++if (( seen >= 1 )); then
++  pass "next from the system moved the queue: $seen track event(s)"
 +else
-+  fail "next from the system did not move the queue: $seen track events"
++  fail "next from the system did not move the queue: $seen track event(s)"
 +fi
 +
 +# --------------------------------------------------------------- 3. stream death
