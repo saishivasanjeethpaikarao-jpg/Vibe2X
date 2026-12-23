@@ -778,7 +778,7 @@ index 0000000..a4b1a83
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..0141075
+index 0000000..c089da8
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
 @@ -0,0 +1,187 @@
@@ -891,7 +891,7 @@ index 0000000..0141075
 +  sleep 2
 +done
 +collect
-+if app_session | grep -qi 'state=PlaybackState'; then
++if session_dump | grep -qiE 'state=(3|PLAYING)|PlaybackState\{state=3'; then
 +  pass 'the media session reported a playback state after the transport commands'
 +else
 +  fail 'the media session reported no playback state after the transport commands'
@@ -916,7 +916,7 @@ index 0000000..0141075
 +else
 +  fail "the app never asked for the stream a second time: $requests request(s), so no recovery happened"
 +fi
-+if app_session | grep -qi 'state=3\|state=PlaybackState{state=3'; then
++if session_dump | grep -qiE 'state=(3|PLAYING)|PlaybackState\{state=3'; then
 +  pass 'playback was still running after the stream died'
 +else
 +  fail 'playback was not running after the stream died'
@@ -927,10 +927,10 @@ index 0000000..0141075
 +app_title="$(tracks_seen | tail -1)"
 +if [[ -n "$app_title" ]]; then
 +  expected="Self test ${app_title##*-}"
-+  if app_session | grep -qi "$expected"; then
++  if session_dump | grep -qi "$expected"; then
 +    pass "the system session shows the track the app is playing: $expected"
 +  else
-+    fail "the system session does not show the current track ($expected); session said: $(app_session | grep -i -m2 'description\|metadata' | tr '\n' ' ')"
++    fail "the system session does not show the current track ($expected); session said: $(session_dump | grep -i -m2 'description\|metadata' | tr '\n' ' ')"
 +  fi
 +else
 +  fail 'the app never reported a track, so the card could not be compared'
@@ -1533,7 +1533,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..54125e3 100644
+index 10890ae..925db17 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -45,9 +45,10 @@ import { isAppInBackground } from '../core/appVisibility';
@@ -1558,7 +1558,7 @@ index 10890ae..54125e3 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +347,79 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +347,85 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -1600,6 +1600,12 @@ index 10890ae..54125e3 100644
 +    // the player resolves it at the moment the song actually ends, which is
 +    // when playback would spend that data anyway. A downloaded song is armed
 +    // with its own file, which costs nothing.
++    // A track that already carries its own address (a local file, a direct
++    // source, a restored queue item) needs no resolve at all.
++    if (nextTrack.audioUrl) {
++      arm(nextTrack.audioUrl, {}, Date.now() + 24 * 60 * 60 * 1000, networkRef.current ?? '');
++      return;
++    }
 +    void offlineMediaService.localStream(nextTrack, false)
 +      .then((local) => {
 +        if (local?.url) {
@@ -1638,7 +1644,7 @@ index 10890ae..54125e3 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -367,22 +430,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +436,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
@@ -1662,7 +1668,7 @@ index 10890ae..54125e3 100644
        } else {
          // Nothing is next, so the end of this song belongs to JavaScript.
          playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +439,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -391,6 +445,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      });
    }, []);
  
@@ -1680,7 +1686,7 @@ index 10890ae..54125e3 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +563,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +569,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -1704,7 +1710,7 @@ index 10890ae..54125e3 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -730,6 +790,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +796,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -1712,7 +1718,7 @@ index 10890ae..54125e3 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +832,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +838,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -1741,7 +1747,7 @@ index 10890ae..54125e3 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -1014,6 +1097,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1103,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -1760,7 +1766,7 @@ index 10890ae..54125e3 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1256,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1262,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
