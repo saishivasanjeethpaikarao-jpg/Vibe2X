@@ -55,7 +55,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Test playback and queue behaviour
-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts
+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/playback/__tests__/preloadRefresh.test.ts src/providers/stream/__tests__/freshness.test.ts src/providers/stream/__tests__/streamCache.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts
 
       # The build number lives in app.json and is never chosen here: the version
       # name carries it (0.1.27), versionCode is the same number, and this stops
@@ -264,12 +264,17 @@ jobs:
               echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
             fi
             echo
-            echo '### What changed in Build 49'
-            echo '- The next song should now start on its own with the phone locked. Nothing else changed'
+            echo '### What changed in Build 51'
+            echo '- The next song starting on its own in the background is in this build, from build 49'
+            echo '- The queue keeps the number of songs it says it has, Smart Continue learns from what he actually plays, and a stale stream link is refreshed instead of played'
+            echo '- Search has a browse grid, the song rows are quieter, the chips are one treatment, and the design doc matches what shipped'
+            echo '- A double advance at the end of a song is fixed. Only one path moves the queue on now, so the app and the native player no longer both do it'
+            echo '- The app own player is still off by default, as it was in 49'
+            echo '- Not in this build: the Home restructure, the typography pass, Library search and sort, the playlist action row, and the shared element transition'
             echo '### Commit history'
             git log --no-merges --pretty='- %s (%h)' -n 25
           } > release-notes.md
           release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build, with the next song starting in the background" --notes-file release-notes.md)"
+            --title "Vibe2X $APP_VERSION rooms test build, with the queue, search and advance fixes" --notes-file release-notes.md)"
           printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
