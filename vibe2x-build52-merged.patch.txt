@@ -1,12 +1,12 @@
 diff --git a/App.tsx b/App.tsx
-index 3e11691..441b48b 100644
+index 3e11691..f9d243e 100644
 --- a/App.tsx
 +++ b/App.tsx
 @@ -15,6 +15,7 @@ import { ThemeProvider } from './src/theme/ThemeProvider';
  import { UpdateGate } from './src/components/update/UpdateGate';
  import { PermissionGate } from './src/components/permissions/PermissionGate';
  import { RoomsRoot } from './src/screens/rooms/RoomsRoot';
-+import { SelfTest } from './src/devtools/SelfTest';
++import { SelfTestMount } from './src/devtools/SelfTestMount';
  import { navigationRef } from './src/navigation/navigationRef';
  import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
  import * as mediaSession from './modules/media-session';
@@ -14,9 +14,9 @@ index 3e11691..441b48b 100644
          <LibraryProvider>
            <ThemeProvider>
            <PlayerProvider>
-+            {/* Device self-test: a no-op unless the app was opened with
-+                vibe2x://selftest, which is how CI drives the shipped APK. */}
-+            <SelfTest />
++            {/* A no-op in every shipping build; the CI device job swaps in
++                the real runner before it builds its own APK. */}
++            <SelfTestMount />
              <SnackbarProvider>
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
@@ -99,7 +99,7 @@ index 4ccab16..dc6c5e6 100644
  
      Function("playerClearNext") {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
-index ac7e348..80aafa3 100644
+index ac7e348..c4bf6ce 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 @@ -1,7 +1,9 @@
@@ -121,7 +121,7 @@ index ac7e348..80aafa3 100644
  
  /**
   * The player the app owns.
-@@ -64,7 +68,78 @@ class VibePlayer(
+@@ -64,7 +68,81 @@ class VibePlayer(
     */
    private var next: NextSource? = null
  
@@ -172,6 +172,9 @@ index ac7e348..80aafa3 100644
 +      }
 +      Log.w("Vibe2XPlayer", "native re-resolve failed: ${result["reason"]}")
 +    }
++    // A blank URL means JS armed only the identity: there is nothing to fall
++    // back to if the resolve did not produce one.
++    if (upcoming.url.isBlank()) return null
 +    return if (sameNetwork) upcoming.url to upcoming.headers else null
 +  }
 +
@@ -182,7 +185,7 @@ index ac7e348..80aafa3 100644
 +    if (isLocal(upcoming.url)) {
 +      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
 +    }
-+    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed
++    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed && upcoming.url.isNotBlank()
 +    val sameNetwork = upcoming.networkKey == currentNetworkKey()
 +    if (fresh && sameNetwork) {
 +      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
@@ -201,7 +204,7 @@ index ac7e348..80aafa3 100644
  
    private val appContext = context.applicationContext
  
-@@ -88,12 +163,7 @@ class VibePlayer(
+@@ -88,12 +166,7 @@ class VibePlayer(
        if (playbackState == Player.STATE_ENDED) {
          stopTicking()
          // The next song starts here, with no JavaScript involved.
@@ -215,7 +218,7 @@ index ac7e348..80aafa3 100644
        }
      }
  
-@@ -189,9 +259,7 @@ class VibePlayer(
+@@ -189,9 +262,7 @@ class VibePlayer(
        handler.post { skipToNext() }
        return true
      }
@@ -226,7 +229,7 @@ index ac7e348..80aafa3 100644
    }
  
    fun play() {
-@@ -239,8 +307,25 @@ class VibePlayer(
+@@ -239,8 +310,25 @@ class VibePlayer(
    }
  
    /** Give the player the next song, so it can start it without JS. */
@@ -1223,10 +1226,10 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..3de0f74
+index 0000000..7ee701f
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,105 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
@@ -1240,8 +1243,10 @@ index 0000000..3de0f74
 + * and drives the phone with adb. Every line it logs starts with VIBETEST so the
 + * job can grep for what it saw instead of guessing.
 + *
-+ * Nothing here runs on a normal launch: without the deep link it renders null
-+ * and never touches the player.
++ * This file is NOT what the app imports. App.tsx imports ./SelfTestMount, which
++ * in the repository is a no-op stub; the device-test job copies this file over
++ * that stub before it builds, so the shipping bundle never contains this code
++ * at all and the apk job asserts the string VIBETEST is absent from it.
 + */
 +
 +/** The CI host, as the emulator sees it. */
@@ -1274,7 +1279,7 @@ index 0000000..3de0f74
 +  return { scenario, tracks: Number.isFinite(tracks) && tracks > 0 ? tracks : 3 };
 +}
 +
-+export const SelfTest: React.FC = () => {
++export const SelfTestMount: React.FC = () => {
 +  const player = usePlayer();
 +  const started = useRef(false);
 +  const lastTrack = useRef<string | null>(null);
@@ -1329,7 +1334,27 @@ index 0000000..3de0f74
 +  return null;
 +};
 +
-+export default SelfTest;
++export default SelfTestMount;
+diff --git a/src/devtools/SelfTestMount.tsx b/src/devtools/SelfTestMount.tsx
+new file mode 100644
+index 0000000..2b5083b
+--- /dev/null
++++ b/src/devtools/SelfTestMount.tsx
+@@ -0,0 +1,14 @@
++import React from 'react';
++
++/**
++ * The device self-test is not part of a shipping build.
++ *
++ * This stub is what App.tsx imports. The CI device job copies SelfTest.tsx over
++ * this file before it builds its own APK, so the scenario runner exists only in
++ * the build that is driven by adb, never in the one a person installs. The apk
++ * job checks the shipping bundle for the VIBETEST marker and fails if it is
++ * there.
++ */
++export const SelfTestMount: React.FC = () => null;
++
++export default SelfTestMount;
 diff --git a/src/features/appUpdate/__tests__/apkValidation.test.ts b/src/features/appUpdate/__tests__/apkValidation.test.ts
 new file mode 100644
 index 0000000..3656c21
@@ -1508,7 +1533,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..74908a3 100644
+index 10890ae..54125e3 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -45,9 +45,10 @@ import { isAppInBackground } from '../core/appVisibility';
@@ -1533,7 +1558,7 @@ index 10890ae..74908a3 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +347,74 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +347,79 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -1570,6 +1595,11 @@ index 10890ae..74908a3 100644
 +        nativePlayerSetNext(url, headers, nextTrack.id, freshUntil, networkKey, nextTrack.sourceId ?? '', nextTrack.provider)
 +      );
 +    };
++    // No resolve here: arming must not spend data. If a stream for this song is
++    // already warm it is handed over; otherwise only the identity is armed and
++    // the player resolves it at the moment the song actually ends, which is
++    // when playback would spend that data anyway. A downloaded song is armed
++    // with its own file, which costs nothing.
 +    void offlineMediaService.localStream(nextTrack, false)
 +      .then((local) => {
 +        if (local?.url) {
@@ -1577,11 +1607,11 @@ index 10890ae..74908a3 100644
 +          return;
 +        }
 +        const warm = streamResolver.peek(nextTrack);
-+        if (warm?.freshUntil && warm.freshUntil - Date.now() < 20_000) streamResolver.invalidate(nextTrack);
-+        return streamResolver.resolve(nextTrack).then((stream) => {
-+          if (streamResolver.peek(nextTrack) !== stream || !stream.freshUntil) return;
-+          arm(stream.url, stream.headers ?? {}, stream.freshUntil, stream.networkKey ?? networkRef.current ?? '');
-+        });
++        if (warm?.url && warm.freshUntil) {
++          arm(warm.url, warm.headers ?? {}, warm.freshUntil, warm.networkKey ?? networkRef.current ?? '');
++          return;
++        }
++        arm('', {}, 0, networkRef.current ?? '');
 +      })
 +      .catch(() => undefined);
 +  }, []);
@@ -1608,7 +1638,7 @@ index 10890ae..74908a3 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -367,22 +425,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +430,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
@@ -1632,7 +1662,7 @@ index 10890ae..74908a3 100644
        } else {
          // Nothing is next, so the end of this song belongs to JavaScript.
          playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +434,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -391,6 +439,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      });
    }, []);
  
@@ -1650,7 +1680,7 @@ index 10890ae..74908a3 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +558,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +563,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -1674,7 +1704,7 @@ index 10890ae..74908a3 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -730,6 +785,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +790,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -1682,7 +1712,7 @@ index 10890ae..74908a3 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +827,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +832,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -1711,7 +1741,7 @@ index 10890ae..74908a3 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -1014,6 +1092,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1097,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -1730,7 +1760,7 @@ index 10890ae..74908a3 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1251,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1256,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
