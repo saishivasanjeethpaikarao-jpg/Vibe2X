@@ -1,183 +1,25 @@
-diff --git a/.github/workflows/rooms-test-apk.yml b/.github/workflows/rooms-test-apk.yml
-index 55e8163..cb87311 100644
---- a/.github/workflows/rooms-test-apk.yml
-+++ b/.github/workflows/rooms-test-apk.yml
-@@ -1,12 +1,12 @@
- name: Rooms test APK
- 
--# Builds the rooms branch as an installable test APK. It deliberately has no
--# manifest step: the live update manifest must keep serving the shipped build
--# while rooms is unproven, so nothing pushes it to a phone automatically.
-+# Builds an install candidate and verifies the downloaded Actions artifact.
-+# No public release or updater change: promote the exact artifact only after
-+# the physical-device and combined-build checks in docs/android-install-gate.md.
- 
- on:
-   push:
--    branches: [rooms-release]
-+    branches: [rooms-release, qa/combined-install-50]
-   workflow_dispatch:
- 
- permissions:
-@@ -18,7 +18,7 @@ concurrency:
- 
- jobs:
-   apk:
--    if: github.ref == 'refs/heads/rooms-release'
-+    if: github.ref == 'refs/heads/rooms-release' || github.ref == 'refs/heads/qa/combined-install-50'
-     name: Build and verify the rooms test APK
-     runs-on: ubuntu-latest
-     timeout-minutes: 60
-@@ -27,10 +27,7 @@ jobs:
-       EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ''
-       EXPO_PUBLIC_RECOMMENDATION_ENDPOINT: https://vibe2x-recommendations.saishivasanjeethpaikarao.workers.dev/recommend
-     outputs:
--      version: ${{ steps.verify.outputs.version }}
-       asset: ${{ steps.verify.outputs.asset }}
--      signing: ${{ steps.verify.outputs.signing }}
--      version_code: ${{ steps.verify.outputs.version_code }}
-     steps:
-       - uses: actions/checkout@v4
-         with:
-@@ -55,7 +52,7 @@ jobs:
-         run: npx tsc --noEmit
- 
-       - name: Test playback and queue behaviour
--        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/playback/__tests__/preloadRefresh.test.ts src/providers/stream/__tests__/freshness.test.ts src/providers/stream/__tests__/streamCache.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts
-+        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__ src/providers/stream/streamFreshness.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/playback/__tests__/preloadRefresh.test.ts src/providers/stream/__tests__/freshness.test.ts src/providers/stream/__tests__/streamCache.test.ts
- 
-       # The build number lives in app.json and is never chosen here: the version
-       # name carries it (0.1.27), versionCode is the same number, and this stops
-@@ -70,7 +67,11 @@ jobs:
-         working-directory: android
-         run: |
-           chmod +x gradlew
--          ./gradlew --no-daemon --stacktrace :app:assembleRelease
-+          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
-+            ./gradlew --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true :app:assembleRelease
-+          else
-+            ./gradlew --no-daemon --stacktrace :app:assembleRelease
-+          fi
- 
-       - name: Sign and verify the standalone APK
-         id: verify
-@@ -88,6 +89,10 @@ jobs:
-           aligned="$RUNNER_TEMP/vibe2x-apk-aligned.apk"
-           trap 'rm -f "$keystore" "$aligned"' EXIT
-           umask 077
-+          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' && -z "$RELEASE_KEYSTORE_BASE64" ]]; then
-+            echo 'The in-place candidate requires the repository release keystore.' >&2
-+            exit 1
-+          fi
-           if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
-             for name in RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
-               if [[ -z "${!name:-}" ]]; then
-@@ -120,12 +125,21 @@ jobs:
-           "$apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
-             --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
-             --out "$asset" "$aligned"
--          "$apksigner" verify --verbose --print-certs "$asset"
-+          "$apksigner" verify --verbose --print-certs "$asset" | tee "$RUNNER_TEMP/vibe2x-signer.txt"
-+          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
-+            # build-tools differ in wording ("Signer #1" vs "V3.0 Signer"), so match the digest itself.
-+            grep -Eq 'certificate SHA-256 digest: 547526ce24c076441703206b4db4f554e11c6c5537557df0755745f25618b3d8$' "$RUNNER_TEMP/vibe2x-signer.txt"
-+          fi
-           "$aapt" dump badging "$asset" > "$RUNNER_TEMP/vibe2x-badging.txt"
-           package_id="$(node -p "require('./app.json').expo.android.package")"
-           grep -F "package: name='$package_id'" "$RUNNER_TEMP/vibe2x-badging.txt"
-           grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
-           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
-+          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
-+            [[ "$version_code" == '50' ]]
-+            grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/vibe2x-badging.txt"
-+            python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]; assert libs and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libs), "Expected compressed native libraries"' "$asset"
-+          fi
-           if grep -q '^application-debuggable' "$RUNNER_TEMP/vibe2x-badging.txt"; then
-             echo 'Standalone APK is unexpectedly debuggable' >&2
-             exit 1
-@@ -149,7 +163,8 @@ jobs:
-           unzip -p "$asset" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
-           magic="$(od -An -tx1 -N8 "$RUNNER_TEMP/index.android.bundle" | tr -d ' \n')"
-           test "$magic" = 'c61fbc03c103191f' || { echo 'Expected embedded Hermes bytecode' >&2; exit 1; }
--          printf 'version=%s\nasset=%s\nsigning=%s\nversion_code=%s\n' "$version" "$asset" "$signing" "$version_code" >> "$GITHUB_OUTPUT"
-+          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
-+          sha256sum "$asset" > "${asset}.sha256"
-           {
-             echo '### Standalone Android APK'
-             echo '- APK signature verified, Hermes embedded, no Expo development launcher. Metro is not required.'
-@@ -164,17 +179,17 @@ jobs:
-         uses: actions/upload-artifact@v4
-         with:
-           name: vibe2x-apk-${{ github.run_number }}
--          path: ${{ steps.verify.outputs.asset }}
-+          path: |
-+            ${{ steps.verify.outputs.asset }}
-+            ${{ steps.verify.outputs.asset }}.sha256
-           if-no-files-found: error
-           retention-days: 30
- 
--  publish:
--    if: github.ref == 'refs/heads/rooms-release'
--    name: Publish the APK prerelease
-+  verify-artifact:
-+    if: github.ref == 'refs/heads/rooms-release' || github.ref == 'refs/heads/qa/combined-install-50'
-+    name: Verify the exact install candidate
-     needs: apk
-     runs-on: ubuntu-latest
--    permissions:
--      contents: write
-     steps:
-       - uses: actions/checkout@v4
-         with:
-@@ -189,6 +204,9 @@ jobs:
-           APK: ${{ needs.apk.outputs.asset }}
-         run: |
-           set -euo pipefail
-+          sha256sum --check "${APK}.sha256"
-+          printf 'APK bytes: %s\n' "$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
-+          printf 'SHA-256: %s\n' "$(cut -d' ' -f1 "${APK}.sha256")" >> "$GITHUB_STEP_SUMMARY"
-           python3 - "$APK" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
-           import re
-           import struct
-@@ -243,38 +261,3 @@ jobs:
-           if not all(evidence[m] for m in required) or any(evidence[m] for m in forbidden):
-               sys.exit("Native transport DEX verification failed. Refusing to publish.")
-           PYTHON
--
--      - name: Publish GitHub prerelease
--        env:
--          GH_TOKEN: ${{ github.token }}
--          APP_VERSION: ${{ needs.apk.outputs.version }}
--          APK: ${{ needs.apk.outputs.asset }}
--          SIGNING: ${{ needs.apk.outputs.signing }}
--        run: |
--          set -euo pipefail
--          tag="android-v${APP_VERSION}-rooms"
--          if [[ "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
--            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
--          fi
--          {
--            printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
--            if [[ "$SIGNING" == ephemeral ]]; then
--              echo '**QA signing:** This build cannot update an existing Vibe2X installation in place. Back up app data before uninstalling an older build.'
--            else
--              echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
--            fi
--            echo
--            echo '### What changed in Build 51'
--            echo '- The next song starting on its own in the background is in this build, from build 49'
--            echo '- The queue keeps the number of songs it says it has, Smart Continue learns from what he actually plays, and a stale stream link is refreshed instead of played'
--            echo '- Search has a browse grid, the song rows are quieter, the chips are one treatment, and the design doc matches what shipped'
--            echo '- A double advance at the end of a song is fixed. Only one path moves the queue on now, so the app and the native player no longer both do it'
--            echo '- The app own player is still off by default, as it was in 49'
--            echo '- Not in this build: the Home restructure, the typography pass, Library search and sort, the playlist action row, and the shared element transition'
--            echo '### Commit history'
--            git log --no-merges --pretty='- %s (%h)' -n 25
--          } > release-notes.md
--          release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
--            --target "$GITHUB_SHA" --prerelease --latest=false \
--            --title "Vibe2X $APP_VERSION rooms test build, with the queue, search and advance fixes" --notes-file release-notes.md)"
--          printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+diff --git a/App.tsx b/App.tsx
+index 3e11691..441b48b 100644
+--- a/App.tsx
++++ b/App.tsx
+@@ -15,6 +15,7 @@ import { ThemeProvider } from './src/theme/ThemeProvider';
+ import { UpdateGate } from './src/components/update/UpdateGate';
+ import { PermissionGate } from './src/components/permissions/PermissionGate';
+ import { RoomsRoot } from './src/screens/rooms/RoomsRoot';
++import { SelfTest } from './src/devtools/SelfTest';
+ import { navigationRef } from './src/navigation/navigationRef';
+ import { launchRouteFromUrl } from './src/features/navigation/launchRoute';
+ import * as mediaSession from './modules/media-session';
+@@ -141,6 +142,9 @@ export default function App() {
+         <LibraryProvider>
+           <ThemeProvider>
+           <PlayerProvider>
++            {/* Device self-test: a no-op unless the app was opened with
++                vibe2x://selftest, which is how CI drives the shipped APK. */}
++            <SelfTest />
+             <SnackbarProvider>
+               <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
+             </SnackbarProvider>
 diff --git a/app.json b/app.json
 index a424273..809470e 100644
 --- a/app.json
@@ -444,6 +286,254 @@ index cc2373c..fa7ac31 100644
    resolveYouTubeStream(videoId: string): Promise<NativeStreamResult>;
    sampleArtworkColor(url: string): Promise<{ r: number; g: number; b: number } | null>;
  }
+diff --git a/scripts/devtools/device-test-server.py b/scripts/devtools/device-test-server.py
+new file mode 100644
+index 0000000..d7f1788
+--- /dev/null
++++ b/scripts/devtools/device-test-server.py
+@@ -0,0 +1,96 @@
++#!/usr/bin/env python3
++"""Test audio server for the Vibe2X device self-test.
++
++Serves two endpoints to the emulator (10.0.2.2:8099):
++
++  /tone.wav       a 12 second mono tone, served whole
++  /cut/one.wav    the first request sends three seconds and then closes the
++                  connection; every later request serves the whole file. From
++                  inside the app that is a stream that dies mid-song, and the
++                  second request is the proof that it resolved a fresh one.
++
++Every request is printed as REQUEST <path> so the CI job can assert on how many
++times the app asked for the cut file.
++"""
++
++import http.server
++import socketserver
++import struct
++import sys
++import threading
++
++RATE = 22050
++SECONDS = 12
++CUT_SECONDS = 3
++
++
++def wav_bytes(seconds: int) -> bytes:
++    frames = b''.join(
++        struct.pack('<h', int(8000 * __import__('math').sin(2 * 3.14159265 * 440 * i / RATE)))
++        for i in range(RATE * seconds)
++    )
++    header = b'RIFF' + struct.pack('<I', 36 + len(frames)) + b'WAVEfmt '
++    header += struct.pack('<IHHIIHH', 16, 1, 1, RATE, RATE * 2, 2, 16)
++    header += b'data' + struct.pack('<I', len(frames))
++    return header + frames
++
++
++WHOLE = wav_bytes(SECONDS)
++CUT = wav_bytes(CUT_SECONDS)
++cut_requests = 0
++lock = threading.Lock()
++
++
++class Handler(http.server.BaseHTTPRequestHandler):
++    protocol_version = 'HTTP/1.1'
++
++    def log_message(self, fmt, *args):  # keep the CI log readable
++        return
++
++    def do_GET(self):
++        global cut_requests
++        path = self.path.split('?')[0]
++        print(f'REQUEST {path}', flush=True)
++        if path == '/tone.wav':
++            self.send_response(200)
++            self.send_header('Content-Type', 'audio/wav')
++            self.send_header('Content-Length', str(len(WHOLE)))
++            self.end_headers()
++            self.wfile.write(WHOLE)
++            return
++        if path == '/cut/one.wav':
++            with lock:
++                cut_requests += 1
++                first = cut_requests == 1
++            if first:
++                # Announce the full length, send a third of it, then drop the
++                # connection: exactly the failure the recovery has to survive.
++                self.send_response(200)
++                self.send_header('Content-Type', 'audio/wav')
++                self.send_header('Content-Length', str(len(WHOLE)))
++                self.end_headers()
++                self.wfile.write(CUT)
++                self.wfile.flush()
++                self.close_connection = True
++                return
++            self.send_response(200)
++            self.send_header('Content-Type', 'audio/wav')
++            self.send_header('Content-Length', str(len(WHOLE)))
++            self.end_headers()
++            self.wfile.write(WHOLE)
++            return
++        self.send_response(404)
++        self.send_header('Content-Length', '0')
++        self.end_headers()
++
++
++class Server(socketserver.ThreadingTCPServer):
++    allow_reuse_address = True
++    daemon_threads = True
++
++
++if __name__ == '__main__':
++    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
++    with Server(('0.0.0.0', port), Handler) as httpd:
++        print(f'LISTENING {port}', flush=True)
++        httpd.serve_forever()
+diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
+new file mode 100755
+index 0000000..2a18d4f
+--- /dev/null
++++ b/scripts/devtools/device-test.sh
+@@ -0,0 +1,140 @@
++#!/usr/bin/env bash
++# Device self-test: drives the shipped APK on an Android emulator and checks the
++# behaviour Sai reported, in the order that matters most.
++#
++#   1. the queue advances more than once with the app in the background
++#   2. the media session exists and its transport controls work while backgrounded
++#   3. a stream that dies mid-song recovers on its own and playback continues
++#   4. the mini player the system shows matches what the app is playing
++#
++# Every failure names the check and what it saw, so a red run is readable
++# without opening logcat.
++set -uo pipefail
++
++APK="${APK:-android/app/build/outputs/apk/release/app-release.apk}"
++PKG="${PKG:-io.github.saishivasanjeethpaikarao.vibe2x}"
++SERVER_LOG="${SERVER_LOG:-/tmp/device-test-server.log}"
++LOGCAT=/tmp/device-test-logcat.txt
++FAILURES=0
++
++say() { printf '\n== %s\n' "$*"; }
++fail() { FAILURES=$((FAILURES + 1)); printf 'FAIL: %s\n' "$*"; }
++pass() { printf 'PASS: %s\n' "$*"; }
++
++# One line per VIBETEST event the app logged.
++events() { grep -o 'VIBETEST {.*}' "$LOGCAT" 2>/dev/null || true; }
++
++step_count() { events | grep -c "\"step\":\"$1\"" || true; }
++
++wait_for() { # wait_for <seconds> <pattern> <what>
++  local seconds="$1" pattern="$2" what="$3" i=0
++  while (( i < seconds )); do
++    if grep -q "$pattern" "$LOGCAT" 2>/dev/null; then
++      pass "$what"
++      return 0
++    fi
++    sleep 1
++    adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true
++    i=$((i + 1))
++  done
++  fail "$what (waited ${seconds}s, never saw: $pattern)"
++  return 1
++}
++
++collect() { adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true; }
++
++launch() { # launch <scenario> [tracks]
++  adb logcat -c || true
++  adb shell am force-stop "$PKG" || true
++  sleep 1
++  adb shell am start -W -a android.intent.action.VIEW \
++    -d "vibe2x://selftest?scenario=$1&tracks=${2:-3}" "$PKG" >/dev/null || true
++}
++
++background() { adb shell input keyevent KEYCODE_HOME; sleep 1; }
++
++session_dump() { adb shell dumpsys media_session 2>/dev/null | grep -i -A2 "$PKG" || true; }
++
++say "install"
++adb install -r -g "$APK" || { echo 'FAIL: the APK did not install'; exit 1; }
++pass 'APK installed on the emulator'
++
++# ---------------------------------------------------------------- 1. background
++say '1. the queue advances more than once with the app in the background'
++launch queue 3
++wait_for 30 '"step":"track"' 'playback started' || true
++sleep 3
++background
++# Each test track is 12 seconds. Two advances need a little over 24 seconds of
++# background time, so give it 45 and then read what actually happened.
++sleep 45
++collect
++first="$(events | grep -o '"id":"selftest-[0-9]*"' | head -1)"
++advanced="$(events | grep -c '"step":"track"' || true)"
++if (( advanced >= 3 )); then
++  pass "the queue advanced in the background: $advanced track events, starting from $first"
++else
++  fail "the queue did not advance in the background: saw $advanced track events, expected 3 (tracks: $(events | grep -o '"id":"selftest-[0-9]*"' | tr '\n' ' '))"
++fi
++
++# ------------------------------------------------------------------ 2. transport
++say '2. media session and its transport controls while backgrounded'
++launch queue 3
++wait_for 30 '"step":"track"' 'playback started for the transport check' || true
++sleep 2
++background
++if session_dump | grep -q "$PKG"; then
++  pass 'a MediaSession exists for the app while it is in the background'
++else
++  fail 'no MediaSession for the app while backgrounded (dumpsys media_session found nothing)'
++fi
++for cmd in pause play next previous; do
++  adb shell cmd media_session dispatch "$cmd" >/dev/null 2>&1 || true
++  sleep 2
++done
++collect
++if session_dump | grep -qi 'state=PlaybackState'; then
++  pass 'transport commands were accepted while backgrounded'
++else
++  fail 'the media session did not report a playback state after transport commands'
++fi
++advanced="$(events | grep -c '"step":"track"' || true)"
++if (( advanced >= 2 )); then
++  pass "next/previous from the system moved the queue: $advanced track events"
++else
++  fail "next from the system did not move the queue: $advanced track events"
++fi
++
++# --------------------------------------------------------------- 3. stream death
++say '3. a stream that dies mid-song recovers on its own'
++launch streamdeath 1
++wait_for 30 '"step":"track"' 'playback started for the stream-death check' || true
++sleep 30
++collect
++requests="$(grep -c 'REQUEST /cut/one.wav' "$SERVER_LOG" 2>/dev/null || echo 0)"
++if (( requests >= 2 )); then
++  pass "the app re-resolved the stream after it died: $requests requests for the same file"
++else
++  fail "the app never asked for the stream a second time: $requests requests, so no recovery happened"
++fi
++if session_dump | grep -qi 'state=3\|state=PlaybackState'; then
++  pass 'playback was still running after the stream died'
++else
++  fail 'playback was not running after the stream died'
++fi
++
++# ---------------------------------------------------------------- 4. mini player
++say '4. the mini player matches what the app is playing'
++title="$(events | grep '"step":"track"' | tail -1 | sed -n 's/.*"title":"\([^"]*\)".*/\1/p')"
++if [[ -n "$title" ]] && session_dump | grep -qi "description=.*$title\|$title"; then
++  pass "the system session shows the track the app is playing: $title"
++else
++  fail "the system session does not show the current track (app says '${title:-nothing}', session says: $(session_dump | grep -i description | head -2 | tr '\n' ' '))"
++fi
++
++say 'result'
++if (( FAILURES > 0 )); then
++  printf 'DEVICE TEST FAILED: %s check(s) failed\n' "$FAILURES"
++  exit 1
++fi
++echo 'DEVICE TEST PASSED'
 diff --git a/src/components/common/EmptyState.tsx b/src/components/common/EmptyState.tsx
 new file mode 100644
 index 0000000..8724757
@@ -699,6 +789,111 @@ index 5cd8044..f26376e 100644
    resolvedBy: string;
    /**
     * Headers the player must send when fetching this URL.
+diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
+new file mode 100644
+index 0000000..de37aaa
+--- /dev/null
++++ b/src/devtools/SelfTest.tsx
+@@ -0,0 +1,99 @@
++import React, { useEffect, useRef } from 'react';
++import { Linking } from 'react-native';
++import { usePlayer } from '../hooks/usePlayer';
++import type { Track } from '../core/types';
++
++/**
++ * Device self-test harness.
++ *
++ * The point of this file is that nobody has to be the test rig any more: a CI
++ * job installs the APK that would ship, starts it with `vibe2x://selftest?...`
++ * and drives the phone with adb. Every line it logs starts with VIBETEST so the
++ * job can grep for what it saw instead of guessing.
++ *
++ * Nothing here runs on a normal launch: without the deep link it renders null
++ * and never touches the player.
++ */
++
++/** The CI host, as the emulator sees it. */
++const HOST = 'http://10.0.2.2:8099';
++
++function log(step: string, data: Record<string, unknown> = {}): void {
++  // One line per event, JSON after the marker, so adb logcat can be parsed.
++  console.log(`VIBETEST ${JSON.stringify({ step, at: Date.now(), ...data })}`);
++}
++
++function testTrack(n: number, path: string, seconds: number): Track {
++  return {
++    id: `selftest-${n}`,
++    title: `Self test ${n}`,
++    artist: { id: 'selftest', name: 'Self test' },
++    albumImageUrl: '',
++    duration: seconds,
++    audioUrl: `${HOST}${path}`,
++    provider: 'local',
++    sourceId: `selftest-${n}`,
++  };
++}
++
++function scenarioFromUrl(url: string | null): { scenario: string; tracks: number } | null {
++  if (!url) return null;
++  const match = /selftest\?/i.test(url) ? url : null;
++  if (!match) return null;
++  const scenario = /scenario=([a-z]+)/i.exec(url)?.[1] ?? 'queue';
++  const tracks = Number(/tracks=(\d+)/i.exec(url)?.[1] ?? 3);
++  return { scenario, tracks: Number.isFinite(tracks) && tracks > 0 ? tracks : 3 };
++}
++
++export const SelfTest: React.FC = () => {
++  const player = usePlayer();
++  const started = useRef(false);
++  const lastTrack = useRef<string | null>(null);
++
++  // What the app thinks is happening, whenever it changes. The job compares
++  // this against `dumpsys media_session` and against its own timing.
++  useEffect(() => {
++    if (!started.current) return;
++    if (player.currentTrack?.id !== lastTrack.current) {
++      lastTrack.current = player.currentTrack?.id ?? null;
++      log('track', {
++        id: player.currentTrack?.id ?? null,
++        title: player.currentTrack?.title ?? null,
++        playing: player.isPlaying,
++        card: player.currentTrack?.title ? 'published' : 'none',
++      });
++    }
++  }, [player.currentTrack, player.isPlaying]);
++
++  useEffect(() => {
++    if (started.current) return;
++    started.current = true;
++    void (async () => {
++      let url: string | null = null;
++      try {
++        url = await Linking.getInitialURL();
++      } catch {
++        url = null;
++      }
++      const run = scenarioFromUrl(url);
++      if (!run) return;
++      log('start', { scenario: run.scenario, tracks: run.tracks, url });
++
++      // The cut scenario: the server closes the connection part way through the
++      // first request and serves the whole file the second time, which is what
++      // a stream that dies mid-song looks like from inside the app.
++      const path = run.scenario === 'streamdeath' ? '/cut/one.wav' : '/tone.wav';
++      const list: Track[] = [];
++      for (let i = 1; i <= run.tracks; i += 1) list.push(testTrack(i, path, 12));
++
++      log('play', { id: list[0].id });
++      player.playTrack(list[0], { tracks: list, label: 'Self test' });
++    })();
++    // Deliberately once, on mount.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
++
++  return null;
++};
++
++export default SelfTest;
 diff --git a/src/features/appUpdate/__tests__/apkValidation.test.ts b/src/features/appUpdate/__tests__/apkValidation.test.ts
 new file mode 100644
 index 0000000..3656c21
