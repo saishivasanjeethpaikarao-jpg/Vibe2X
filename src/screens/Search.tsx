@@ -320,6 +320,10 @@ export default function SearchScreen() {
                         onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
                         accessibilityRole="button"
                         accessibilityLabel={`Browse ${category.name}`}
+                        // The slot carries the width because it is the flex item.
+                        // On the inner content view a percentage resolves against
+                        // nothing and the tile collapses to its own text width.
+                        style={styles.browseSlot}
                         contentStyle={[styles.browseTile, { backgroundColor: category.color }]}
                       >
                         <Text style={styles.browseTitle} numberOfLines={2}>{category.name}</Text>
@@ -545,8 +549,16 @@ const styles = StyleSheet.create({
   },
   // Two-up tiles at half width: 328pt of content, ~9pt between them.
   browseGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm, marginBottom: SIZES.lg },
-  browseTile: { width: '48.5%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
-  browseTitle: { fontFamily: FONTS.bold, fontSize: 15, color: '#FFFFFF', maxWidth: '66%' },
+  // The flex item: 48.5% of the grid row, which leaves ~9pt between two tiles.
+  browseSlot: { width: '48.5%' },
+  // The fill: it takes the slot's full width, and the right padding is the
+  // room the tilted art needs so a long genre name never runs under it.
+  browseTile: {
+    width: '100%', minHeight: 60, borderRadius: 8, overflow: 'hidden',
+    justifyContent: 'center', paddingLeft: SIZES.sm + 2, paddingRight: 46,
+  },
+  // Two lines of a long name still fit inside the 60pt tile.
+  browseTitle: { fontFamily: FONTS.bold, fontSize: 15, lineHeight: 19, color: '#FFFFFF', flexShrink: 1 },
   // The mark sits half off the tile and tilted, the way Spotify's genre art does.
   browseArt: {
     position: 'absolute', right: -10, bottom: -12, width: 54, height: 54, borderRadius: 6,
