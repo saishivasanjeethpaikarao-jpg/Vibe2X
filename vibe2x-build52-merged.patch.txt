@@ -775,10 +775,10 @@ index 0000000..a4b1a83
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..ea124a3
+index 0000000..0141075
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,187 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -837,6 +837,11 @@ index 0000000..ea124a3
 +app_session() { session_dump | grep -i -A3 "$PKG"; }
 +
 +say 'install'
++echo "APK under test: ${APK:-<none>}"
++if [[ -z "${APK:-}" || ! -s "$APK" ]]; then
++  echo 'FAIL: no APK to install (the path handed to this job is empty or missing)'
++  exit 1
++fi
 +adb install -r -g "$APK" || { echo 'FAIL: the APK did not install'; exit 1; }
 +adb shell wm dismiss-keyguard || true
 +pass 'APK installed on the emulator'
