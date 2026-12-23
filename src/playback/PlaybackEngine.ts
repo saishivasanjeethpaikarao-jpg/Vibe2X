@@ -530,8 +530,13 @@ export class PlaybackEngine {
       // from the status listener either way.
       if (!this.nativePlaying) {
         this.setLockScreenMetadata(track);
-        if (autoPlay) this.syncLockScreenOnce();
-        else this.clearLoadTimer();
+        // Attach whether or not it is playing. A song that loaded paused used
+        // to reach neither attach point, which left the app with a loaded
+        // track and no player outside it at all: Android had no session
+        // because one was never created. Playing changes the card's state now,
+        // not whether the card exists.
+        this.syncLockScreenOnce();
+        this.clearLoadTimer();
       } else {
         this.clearLoadTimer();
       }

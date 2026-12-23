@@ -314,3 +314,28 @@ describe('media card publishing', () => {
     await engine.release();
   });
 });
+
+describe('the card exists from the moment a song is loaded', () => {
+  it('attaches the session for a song that loads paused', async () => {
+    Platform.OS = 'android';
+    native.player.setActiveForLockScreen.mockClear();
+    const engine = new PlaybackEngine();
+
+    // Nothing plays: this is the state his screenshot was in, and it used to
+    // leave Android with no session at all.
+    await engine.load(track('A'), stream, { autoPlay: false });
+
+    expect(native.player.setActiveForLockScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('tears the session down again when playback stops', async () => {
+    Platform.OS = 'android';
+    const engine = new PlaybackEngine();
+    await engine.load(track('A'), stream, { autoPlay: false });
+    native.player.clearLockScreenControls.mockClear();
+
+    engine.stop();
+
+    expect(native.player.clearLockScreenControls).toHaveBeenCalled();
+  });
+});
