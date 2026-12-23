@@ -196,6 +196,46 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # The shipping APK is arm64 only, and the emulator is x86_64: it cannot
+      # install it. This builds the same tree with an x86_64 slice added, signs
+      # it with the same key and hands that to the device job. The shipping
+      # artifact above is untouched, and the device test says so in its log.
+      - name: Build the same tree with an x86_64 slice for the emulator
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
+      - name: Sign the emulator APK
+        id: device
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.VIBE2X_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.VIBE2X_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.VIBE2X_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.VIBE2X_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          unsigned_apk='android/app/build/outputs/apk/release/app-release-unsigned.apk'
+          test -s "$unsigned_apk"
+          keystore="$RUNNER_TEMP/device.keystore"
+          out="$RUNNER_TEMP/Vibe2X-device-test.apk"
+          umask 077
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$build_tools/zipalign" -P 16 -f 4 "$unsigned_apk" "$RUNNER_TEMP/device-aligned.apk"
+          "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+            --out "$out" "$RUNNER_TEMP/device-aligned.apk"
+          "$build_tools/aapt" dump badging "$out" | grep -E "^package:|native-code" || true
+          echo "device_asset=$out" >> "$GITHUB_OUTPUT"
+      - name: Upload the emulator APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibe2x-device-apk-${{ github.run_number }}
+          path: ${{ steps.device.outputs.device_asset }}
+          if-no-files-found: error
+          retention-days: 7
+
   verify-artifact:
     if: github.ref == 'refs/heads/qa/integration-51-merged'
     name: Verify the exact install candidate
@@ -282,7 +322,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: vibe2x-apk-${{ github.run_number }}
+          name: vibe2x-device-apk-${{ github.run_number }}
           path: device
       - name: Apply the integration patch so the harness scripts exist here
         shell: bash
