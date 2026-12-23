@@ -422,3 +422,63 @@ jobs:
             "${api}/contents/screenshots/search-${GITHUB_RUN_NUMBER}.png" \
             --data-binary @/tmp/payload.json >/dev/null
           echo "published screenshots/search-${GITHUB_RUN_NUMBER}.png on ${branch}"
+
+  publish-apk:
+    needs: [apk, device-test]
+    if: github.ref == 'refs/heads/qa/integration-51-merged'
+    name: Publish the verified APK to qa/apk-54
+    runs-on: ubuntu-latest
+    # No release and no tag: this only puts the exact artifact the device test
+    # passed on where a phone can download it. The updater manifest is not
+    # touched by this job or by this workflow.
+    permissions:
+      contents: write
+    steps:
+      - name: Download the artifact the device test passed on
+        uses: actions/download-artifact@v4
+        with:
+          name: vibe2x-apk-${{ github.run_number }}
+          path: ${{ runner.temp }}/apk
+
+      - name: Commit the APK and its checksum to the download branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          branch=qa/apk-54
+          asset="$(ls "$RUNNER_TEMP"/apk/*.apk)"
+          name="$(basename "$asset")"
+          size="$(wc -c < "$asset")"
+          sha="$(sha256sum "$asset" | cut -d' ' -f1)"
+          echo "APK ${name}, ${size} bytes, sha256 ${sha}"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" "${api}/git/ref/heads/${branch}")
+          if [[ "${code}" != "200" ]]; then
+            curl -s -X POST -H "Authorization: Bearer ${GH_TOKEN}" "${api}/git/refs" \
+              -d "{\"ref\":\"refs/heads/${branch}\",\"sha\":\"${GITHUB_SHA}\"}" >/dev/null
+            sleep 2
+          fi
+
+          # The bytes go in a file: a base64 APK on the command line is far past
+          # the argument limit and curl exits before it sends.
+          base64 -w0 "$asset" > "$RUNNER_TEMP/apk.b64"
+          jq -n --arg m "Vibe2X ${name} from run ${GITHUB_RUN_NUMBER}" \
+                --rawfile c "$RUNNER_TEMP/apk.b64" \
+                --arg b "$branch" \
+                '{message: $m, content: $c, branch: $b}' > "$RUNNER_TEMP/apk.json"
+          curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
+            "${api}/contents/${name}" --data-binary @"$RUNNER_TEMP/apk.json" >/dev/null
+
+          if [[ -f "${asset}.sha256" ]]; then
+            base64 -w0 "${asset}.sha256" > "$RUNNER_TEMP/sha.b64"
+            jq -n --arg m "Checksum for ${name}" \
+                  --rawfile c "$RUNNER_TEMP/sha.b64" \
+                  --arg b "$branch" \
+                  '{message: $m, content: $c, branch: $b}' > "$RUNNER_TEMP/sha.json"
+            curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
+              "${api}/contents/$(basename "${asset}.sha256")" --data-binary @"$RUNNER_TEMP/sha.json" >/dev/null
+          fi
+
+          echo "published https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${branch}/${name}"
