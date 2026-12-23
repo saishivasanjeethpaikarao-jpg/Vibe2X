@@ -272,3 +272,42 @@ jobs:
           if not all(evidence[m] for m in required) or any(evidence[m] for m in forbidden):
               sys.exit("Native transport DEX verification failed. Refusing to publish.")
           PYTHON
+
+  device-test:
+    needs: apk
+    name: Device self-test on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vibe2x-apk-${{ github.run_number }}
+          path: device
+      - name: Start the test audio server
+        run: |
+          set -euo pipefail
+          nohup python3 scripts/devtools/device-test-server.py 8099 > /tmp/device-test-server.log 2>&1 &
+          for i in $(seq 1 20); do grep -q LISTENING /tmp/device-test-server.log && break; sleep 1; done
+          grep -q LISTENING /tmp/device-test-server.log
+      - name: Run the device self-test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            APK="$(find device -name '*.apk' | head -1)"
+            echo "testing $APK"
+            SERVER_LOG=/tmp/device-test-server.log bash scripts/devtools/device-test.sh
+      - name: Upload the device-test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test-logs-${{ github.run_number }}
+          path: |
+            /tmp/device-test-logcat.txt
+            /tmp/device-test-server.log
+          if-no-files-found: ignore
