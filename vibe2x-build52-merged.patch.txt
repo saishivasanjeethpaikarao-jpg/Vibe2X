@@ -920,10 +920,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..bcce8a1
+index 0000000..9bb5d69
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,258 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -1156,9 +1156,25 @@ index 0000000..bcce8a1
 +fi
 +adb shell svc wifi enable || true
 +
++# ------------------------------------------------------- 6. the Search screen
++# A clipped label is a picture, not a log line. This one is kept: the genre
++# tiles are checked by looking at them, and the screenshot is published to a
++# branch so it can be looked at without downloading an artifact.
++say '6. the Search screen, photographed'
++launch browse
++sleep 10
++adb exec-out screencap -p > /tmp/search-browse.png 2>/dev/null || true
++if [[ -s /tmp/search-browse.png ]]; then
++  pass "captured the Search screen ($(wc -c < /tmp/search-browse.png) bytes)"
++else
++  fail 'the Search screen screenshot came out empty'
++fi
++
 +say 'app log'
 +collect
 +events | tail -80 || true
++echo '-- native log, the card and the player --'
++grep -E 'Vibe2XCard|Vibe2XPlayer' "$LOGCAT" | tail -40 || true
 +
 +say 'result'
 +if (( FAILURES > 0 )); then
@@ -1423,10 +1439,10 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..dc68ff2
+index 0000000..5220cd8
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,167 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
@@ -1435,6 +1451,7 @@ index 0000000..dc68ff2
 +import { canUseNativeMediaCard, isNativeMediaCardEnabled } from '../playback/nativeMediaCard';
 +import { readMediaCardState } from '../../modules/media-session';
 +import { LibraryService } from '../services/LibraryService';
++import { navigationRef } from '../navigation/navigationRef';
 +import type { Track } from '../core/types';
 +
 +/**
@@ -1544,6 +1561,20 @@ index 0000000..dc68ff2
 +      // The queue scenarios use a 95 second track: longer than the 60 second
 +      // window a native arm is trusted for, so an advance after it proves the
 +      // arm was refreshed or re-resolved rather than trusted until it expired.
++      if (run.scenario === 'browse') {
++        // Leave the Search screen on its browse grid and stop. The harness takes
++        // a screenshot of it, because a clipped label is a picture, not a log line.
++        log('browse-open', {});
++        setTimeout(() => {
++          try {
++            navigationRef.navigate('Search' as never);
++          } catch (error) {
++            log('browse-navigate-failed', { message: String(error) });
++          }
++        }, 1500);
++        return;
++      }
++
 +      const streamDeath = run.scenario === 'streamdeath';
 +      const path = streamDeath ? '/cut/one.wav' : '/tone.wav';
 +      const seconds = streamDeath ? 30 : 95;
@@ -2482,6 +2513,33 @@ index 0000000..af2c800
 +    expect(r.chain.peek(track)).toBe(fresh);
 +  });
 +});
+diff --git a/src/screens/Search.tsx b/src/screens/Search.tsx
+index 1a56508..860d1ac 100644
+--- a/src/screens/Search.tsx
++++ b/src/screens/Search.tsx
+@@ -317,6 +317,12 @@ export default function SearchScreen() {
+                     return (
+                       <PressableScale
+                         key={category.id}
++                        // The width belongs on the Pressable, not on its content
++                        // view. On the content view the percentage resolved
++                        // against nothing, the tile collapsed to the width of
++                        // its own text, and the title's maxWidth then clipped
++                        // every genre to a letter and a half.
++                        style={styles.browseCell}
+                         onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
+                         accessibilityRole="button"
+                         accessibilityLabel={`Browse ${category.name}`}
+@@ -545,7 +551,8 @@ const styles = StyleSheet.create({
+   },
+   // Two-up tiles at half width: 328pt of content, ~9pt between them.
+   browseGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm, marginBottom: SIZES.lg },
+-  browseTile: { width: '48.5%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
++  browseCell: { width: '48.5%' },
++  browseTile: { width: '100%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
+   browseTitle: { fontFamily: FONTS.bold, fontSize: 15, color: '#FFFFFF', maxWidth: '66%' },
+   // The mark sits half off the tile and tilted, the way Spotify's genre art does.
+   browseArt: {
 diff --git a/src/services/LibraryService.ts b/src/services/LibraryService.ts
 index 093e5be..5273939 100644
 --- a/src/services/LibraryService.ts
