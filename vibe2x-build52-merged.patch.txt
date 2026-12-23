@@ -936,10 +936,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100644
-index 0000000..b427764
+index 0000000..cf5269c
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,330 @@
+@@ -0,0 +1,385 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -1011,37 +1011,72 @@ index 0000000..b427764
 +  return 1
 +}
 +
-+# Tap the first node whose text or description contains a string. Used to get
-+# past the launch screen and onto the Search tab: the app opens on its launch
-+# screen, and a screenshot of that proves nothing about the genre tiles.
-+tap_text() { # tap_text <text>
++# Is a piece of text on screen right now? Matched case-insensitively against
++# the whole uiautomator dump, so a screen can be named instead of guessed at.
++ui_has() { # ui_has <regex>
++  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
++  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || return 1
++  grep -qiE "$1" /tmp/ui.xml
++}
++
++# Tap a node by label, choosing how the label must match.
++#
++# "exact" exists because substring matching picked the wrong node twice: the
++# onboarding step-2 subtitle ends "...or skip", so tap_text 'Skip' tapped that
++# sentence instead of the Skip button, and tap_text 'Search' landed in the
++# artist search field ("Search any artist") instead of the bottom tab. A
++# clickable node always wins over a plain label, so a header and its tab can
++# share a name.
++tap_match() { # tap_match <exact|prefix|contains> <label>
 +  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
 +  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || return 1
 +  local coords
-+  coords=$(python3 - "$1" <<'PYTAP'
++  coords=$(python3 - "$1" "$2" <<'PYMATCH'
 +import re, sys
++mode, target = sys.argv[1], sys.argv[2].strip().lower()
 +xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
-+target = sys.argv[1].lower()
++fallback = None
 +for tag in re.findall(r'<node[^>]*>', xml):
 +    bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
 +    if not bounds:
 +        continue
-+    label = ''
++    labels = []
 +    for attr in ('text', 'content-desc'):
 +        found = re.search(attr + r'="([^"]*)"', tag)
-+        if found:
-+            label += ' ' + found.group(1)
-+    if target in label.lower():
-+        x = (int(bounds.group(1)) + int(bounds.group(3))) // 2
-+        y = (int(bounds.group(2)) + int(bounds.group(4))) // 2
++        if found and found.group(1).strip():
++            labels.append(found.group(1).strip().lower())
++    hit = False
++    for label in labels:
++        if mode == 'exact' and label == target:
++            hit = True
++        elif mode == 'prefix' and label.startswith(target):
++            hit = True
++        elif mode == 'contains' and target in label:
++            hit = True
++        if hit:
++            break
++    if not hit:
++        continue
++    x = (int(bounds.group(1)) + int(bounds.group(3))) // 2
++    y = (int(bounds.group(2)) + int(bounds.group(4))) // 2
++    if 'clickable="true"' in tag:
 +        print(f'{x} {y}')
-+        break
-+PYTAP
++        sys.exit()
++    if fallback is None:
++        fallback = f'{x} {y}'
++if fallback:
++    print(fallback)
++PYMATCH
 +)
 +  [[ -n "$coords" ]] || return 1
 +  # shellcheck disable=SC2086
 +  adb shell input tap $coords
 +  return 0
++}
++
++# Kept for the older call sites: a substring match, as before.
++tap_text() { # tap_text <text>
++  tap_match contains "$1"
 +}
 +
 +launch() { # launch <scenario>
@@ -1126,6 +1161,10 @@ index 0000000..b427764
 +fi
 +collect
 +before="$(track_count)"
++echo '-- the card before the transport commands --'
++session_dump | grep -E 'state=|metadata:|queueTitle|controllers:' | head -6 || true
++events | grep '"step":"beat"' | tail -1 || true
++grep -E 'Vibe2XCard|Vibe2XPlayer' "$LOGCAT" | tail -6 || true
 +adb shell cmd media_session dispatch pause >/dev/null 2>&1 || true
 +sleep 2
 +adb shell cmd media_session dispatch next >/dev/null 2>&1 || true
@@ -1137,6 +1176,10 @@ index 0000000..b427764
 +collect
 +echo '-- the app session as the system sees it --'
 +app_session | head -40 || true
++echo '-- the card after the transport commands --'
++session_dump | grep -E 'state=|metadata:|queueTitle|controllers:' | head -6 || true
++events | grep '"step":"beat"' | tail -1 || true
++grep -E 'Vibe2XCard|Vibe2XPlayer' "$LOGCAT" | tail -10 || true
 +if session_dump | grep -qiE 'state=(3|PLAYING)|PlaybackState\{state=3'; then
 +  pass 'the media session reported a playback state after the transport commands'
 +else
@@ -1221,23 +1264,20 @@ index 0000000..b427764
 +sleep 6
 +# The app opens on its launch screen; nothing renders behind it, so the first
 +# capture of this was a picture of the launch screen and proved nothing.
-+if tap_text 'Get Started'; then
++if tap_match exact 'get started'; then
 +  echo 'tapped Get Started'
 +  sleep 4
 +fi
-+# First run goes through the onboarding questions; Skip leaves them without
-+# answering, which is what a screenshot of the tiles needs. It is two steps
-+# ("YOUR MUSIC - 1 OF 2", then 2 OF 2), and the second one puts an artist
-+# search field on screen: a single Skip left that question up, and the next
-+# tap landed in the field, so the "Search" capture was a picture of a keyboard.
++# Onboarding is two taste questions, each with a Skip button in its bottom row.
++# Exact match on purpose: the step-2 subtitle ends "...or skip", so the old
++# substring tap hit that sentence, never pressed the button, and the keyboard
++# from the artist field ended up in the picture.
 +for step in 1 2 3 4; do
-+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-+  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || true
-+  if ! grep -qiE 'Pick some artists|YOUR MUSIC|OF 2' /tmp/ui.xml; then
++  if ! ui_has 'pick some artists|your music|what do you listen to'; then
 +    echo "onboarding left after $((step - 1)) Skip tap(s)"
 +    break
 +  fi
-+  if tap_text 'Skip'; then
++  if tap_match exact 'skip'; then
 +    echo "tapped Skip on the onboarding screen (step $step)"
 +    sleep 3
 +  else
@@ -1245,17 +1285,32 @@ index 0000000..b427764
 +    break
 +  fi
 +done
-+if tap_text 'Search'; then
-+  echo 'tapped Search'
++# The profile question sits between the taste questions and the tabs. A name is
++# optional, so Continue alone reaches the app.
++if ui_has "who's listening|one last thing"; then
++  if tap_match exact 'continue'; then
++    echo 'tapped Continue on the profile screen'
++    sleep 4
++  fi
++fi
++if tap_match exact 'search'; then
++  echo 'tapped the Search tab'
 +  sleep 4
 +else
 +  fail 'could not find the Search tab to open'
 +fi
 +adb exec-out screencap -p > /tmp/search-browse.png 2>/dev/null || true
-+if [[ -s /tmp/search-browse.png ]]; then
-+  pass "captured the Search screen ($(wc -c < /tmp/search-browse.png) bytes)"
-+else
++# A picture of the wrong screen is not evidence. The browse grid is the only
++# screen whose tiles describe themselves as "Browse <genre>", so that is what
++# has to be on screen for this check to pass. It has passed on file size while
++# photographing onboarding twice, which is how the tile fix went unproven.
++if [[ ! -s /tmp/search-browse.png ]]; then
 +  fail 'the Search screen screenshot came out empty'
++elif ui_has 'browse [a-z]'; then
++  pass "captured the Search screen with its genre tiles ($(wc -c < /tmp/search-browse.png) bytes)"
++else
++  fail "the capture is not the Search grid: no 'Browse <genre>' tile on screen"
++  if ui_has "pick some artists|who's listening"; then echo '  (the app is still in setup)'; fi
 +fi
 +
 +say 'app log'
@@ -1905,7 +1960,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..c466ded 100644
+index 10890ae..b9b4826 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -11,6 +11,53 @@ import React, {
@@ -1984,7 +2039,7 @@ index 10890ae..c466ded 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +394,92 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +394,100 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -2059,25 +2114,33 @@ index 10890ae..c466ded 100644
 +    // The arm is not a data spend: it is what lets the next song start at all
 +    // when the app is in the background, so it happens before any gate.
 +    armNativeNext();
++    // Every branch that takes the next song away from the player also has to
++    // say so: the flag is what tells the end of a song whether the player or
++    // JavaScript owns the transition, and it was left true while the player
++    // held nothing. Then neither side advanced, and a press of next from the
++    // system fell into a player with no next song to move to.
      if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) {
        preloader.cancel();
 +      nativePlayerClearNext();
++      playbackEngine.setNativeNextArmed(false);
        return;
      }
      const next = queueRef.current.peekNext();
      if (!next) {
        preloader.cancel();
 +      nativePlayerClearNext();
++      playbackEngine.setNativeNextArmed(false);
        return;
      }
      void prefetchAllowed().then((allowed) => {
        if (!allowed) {
          preloader.cancel();
 +        nativePlayerClearNext();
++        playbackEngine.setNativeNextArmed(false);
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -367,22 +490,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +498,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
@@ -2101,7 +2164,7 @@ index 10890ae..c466ded 100644
        } else {
          // Nothing is next, so the end of this song belongs to JavaScript.
          playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +499,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -391,6 +507,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      });
    }, []);
  
@@ -2119,7 +2182,7 @@ index 10890ae..c466ded 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +623,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +631,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -2143,7 +2206,7 @@ index 10890ae..c466ded 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -686,7 +806,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -686,7 +814,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            if (!transition.current.isCurrent(id)) return;
            if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
          }
@@ -2156,7 +2219,7 @@ index 10890ae..c466ded 100644
          if (!transition.current.isCurrent(id)) return; // superseded by a newer load
          attemptMeta.current = {
            url: stream.url,
-@@ -699,19 +823,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -699,19 +831,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          transition.current.advance(id, 'preparing');
          setTransitionState('preparing');
  
@@ -2193,7 +2256,7 @@ index 10890ae..c466ded 100644
          if (!transition.current.isCurrent(id)) return;
  
          timing.finish('playing');
-@@ -730,6 +858,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +866,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -2201,7 +2264,7 @@ index 10890ae..c466ded 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +900,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +908,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -2230,7 +2293,7 @@ index 10890ae..c466ded 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -785,7 +936,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -785,7 +944,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            reResolvedFor.current = id;
            compared = true;
            try {
@@ -2243,7 +2306,7 @@ index 10890ae..c466ded 100644
              freshUrl = fresh.url;
            } catch {
              freshUrl = null;
-@@ -1014,6 +1169,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1177,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -2262,7 +2325,7 @@ index 10890ae..c466ded 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1328,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1336,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
