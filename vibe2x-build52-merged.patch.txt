@@ -20,37 +20,6 @@ index 3e11691..f9d243e 100644
              <SnackbarProvider>
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
-diff --git a/app.json b/app.json
-index f91d7fe..c42a231 100644
---- a/app.json
-+++ b/app.json
-@@ -6,7 +6,7 @@
-       "android",
-       "ios"
-     ],
--    "version": "0.1.53",
-+    "version": "0.1.54",
-     "orientation": "portrait",
-     "scheme": [
-       "vibe2x",
-@@ -20,7 +20,7 @@
-     },
-     "ios": {
-       "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
--      "buildNumber": "53",
-+      "buildNumber": "54",
-       "supportsTablet": true,
-       "infoPlist": {
-         "UIBackgroundModes": [
-@@ -29,7 +29,7 @@
-       }
-     },
-     "android": {
--      "versionCode": 53,
-+      "versionCode": 54,
-       "adaptiveIcon": {
-         "backgroundColor": "#000000",
-         "foregroundImage": "./assets/android-icon-foreground.png",
 diff --git a/docs/android-install-gate.md b/docs/android-install-gate.md
 new file mode 100644
 index 0000000..529bc3c
@@ -919,11 +888,11 @@ index 0000000..1ac75fa
 +        print(f'LISTENING {port}', flush=True)
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
-new file mode 100755
-index 0000000..a08e136
+new file mode 100644
+index 0000000..709f491
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,316 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -973,6 +942,10 @@ index 0000000..a08e136
 +  fi
 +}
 +events() { grep -o 'VIBETEST {.*}' "$LOGCAT" 2>/dev/null || true; }
++# Why the player was or was not handed the next song. The reason is posted by
++# the app while the check is running, and this launch's lines are overwritten by
++# the next launch, so it has to be printed here rather than at the end.
++arm_reasons() { events | grep -o '"step":"arm"[^}]*' | sed -n 's/.*"reason":"\([^"]*\)".*/  arm: \1/p' | sort | uniq -c || true; }
 +tracks_seen() { events | grep '"step":"track"' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'; }
 +track_count() { tracks_seen | wc -l | tr -d ' '; }
 +
@@ -1091,6 +1064,7 @@ index 0000000..a08e136
 +else
 +  fail "the queue did not advance in the background: $seen track(s) started, expected 3 ($(tracks_seen | tr '\n' ' '))"
 +fi
++arm_reasons
 +
 +# ------------------------------------------------------------------ 2. transport
 +say '2. media session and its transport controls while backgrounded'
@@ -1128,6 +1102,7 @@ index 0000000..a08e136
 +else
 +  fail "next from the system did not move the queue: $seen track event(s)"
 +fi
++arm_reasons
 +
 +# --------------------------------------------------------------- 3. stream death
 +say '3. a stream that dies mid-song recovers on its own'
@@ -1147,6 +1122,7 @@ index 0000000..a08e136
 +else
 +  fail 'playback was not running after the stream died'
 +fi
++arm_reasons
 +
 +# ---------------------------------------------------------------- 4. mini player
 +say '4. the mini player matches what the app is playing'
@@ -1868,7 +1844,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..2d375b3 100644
+index 10890ae..c466ded 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -11,6 +11,53 @@ import React, {
@@ -1947,7 +1923,7 @@ index 10890ae..2d375b3 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +394,87 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +394,92 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -1992,23 +1968,28 @@ index 10890ae..2d375b3 100644
 +    // when playback would spend that data anyway. A downloaded song is armed
 +    // with its own file, which costs nothing.
 +    // A track that already carries its own address (a local file, a direct
-+    // source, a restored queue item) needs no resolve at all.
++    // source, a restored queue item) needs no resolve at all, and its address
++    // does not depend on the connection it was armed on. The key handed over
++    // here is compared, on the native side, against the phone's own connection
++    // handle, so it has to be a real handle or nothing at all: "online" is not
++    // a handle, and passing it made every armed song look like it came from a
++    // different network, which threw the arm away with no error anywhere.
 +    if (nextTrack.audioUrl) {
-+      arm(nextTrack.audioUrl, {}, Date.now() + 24 * 60 * 60 * 1000, networkRef.current ?? '');
++      arm(nextTrack.audioUrl, {}, Date.now() + 24 * 60 * 60 * 1000, '');
 +      return;
 +    }
 +    void offlineMediaService.localStream(nextTrack, false)
 +      .then((local) => {
 +        if (local?.url) {
-+          arm(local.url, {}, Date.now() + 24 * 60 * 60 * 1000, networkRef.current ?? '');
++          arm(local.url, {}, Date.now() + 24 * 60 * 60 * 1000, '');
 +          return;
 +        }
 +        const warm = streamResolver.peek(nextTrack);
 +        if (warm?.url && warm.freshUntil) {
-+          arm(warm.url, warm.headers ?? {}, warm.freshUntil, warm.networkKey ?? networkRef.current ?? '');
++          arm(warm.url, warm.headers ?? {}, warm.freshUntil, warm.networkKey ?? '');
 +          return;
 +        }
-+        arm('', {}, 0, networkRef.current ?? '');
++        arm('', {}, 0, '');
 +      })
 +      .catch(() => undefined);
 +  }, []);
@@ -2035,7 +2016,7 @@ index 10890ae..2d375b3 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -367,22 +485,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +490,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
@@ -2059,7 +2040,7 @@ index 10890ae..2d375b3 100644
        } else {
          // Nothing is next, so the end of this song belongs to JavaScript.
          playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +494,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -391,6 +499,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      });
    }, []);
  
@@ -2077,7 +2058,7 @@ index 10890ae..2d375b3 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +618,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +623,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -2101,7 +2082,7 @@ index 10890ae..2d375b3 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -686,7 +801,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -686,7 +806,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            if (!transition.current.isCurrent(id)) return;
            if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
          }
@@ -2114,7 +2095,7 @@ index 10890ae..2d375b3 100644
          if (!transition.current.isCurrent(id)) return; // superseded by a newer load
          attemptMeta.current = {
            url: stream.url,
-@@ -699,19 +818,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -699,19 +823,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          transition.current.advance(id, 'preparing');
          setTransitionState('preparing');
  
@@ -2151,7 +2132,7 @@ index 10890ae..2d375b3 100644
          if (!transition.current.isCurrent(id)) return;
  
          timing.finish('playing');
-@@ -730,6 +853,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +858,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -2159,7 +2140,7 @@ index 10890ae..2d375b3 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +895,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +900,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -2188,7 +2169,7 @@ index 10890ae..2d375b3 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -785,7 +931,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -785,7 +936,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            reResolvedFor.current = id;
            compared = true;
            try {
@@ -2201,7 +2182,7 @@ index 10890ae..2d375b3 100644
              freshUrl = fresh.url;
            } catch {
              freshUrl = null;
-@@ -1014,6 +1164,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1169,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -2220,7 +2201,7 @@ index 10890ae..2d375b3 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1323,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1328,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
