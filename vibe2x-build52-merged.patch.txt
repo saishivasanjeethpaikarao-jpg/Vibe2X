@@ -2513,33 +2513,6 @@ index 0000000..af2c800
 +    expect(r.chain.peek(track)).toBe(fresh);
 +  });
 +});
-diff --git a/src/screens/Search.tsx b/src/screens/Search.tsx
-index 1a56508..860d1ac 100644
---- a/src/screens/Search.tsx
-+++ b/src/screens/Search.tsx
-@@ -317,6 +317,12 @@ export default function SearchScreen() {
-                     return (
-                       <PressableScale
-                         key={category.id}
-+                        // The width belongs on the Pressable, not on its content
-+                        // view. On the content view the percentage resolved
-+                        // against nothing, the tile collapsed to the width of
-+                        // its own text, and the title's maxWidth then clipped
-+                        // every genre to a letter and a half.
-+                        style={styles.browseCell}
-                         onPress={() => { Keyboard.dismiss(); searchNow(category.query, 'All'); }}
-                         accessibilityRole="button"
-                         accessibilityLabel={`Browse ${category.name}`}
-@@ -545,7 +551,8 @@ const styles = StyleSheet.create({
-   },
-   // Two-up tiles at half width: 328pt of content, ~9pt between them.
-   browseGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SIZES.sm, marginBottom: SIZES.lg },
--  browseTile: { width: '48.5%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
-+  browseCell: { width: '48.5%' },
-+  browseTile: { width: '100%', minHeight: 60, borderRadius: 8, overflow: 'hidden', justifyContent: 'center', paddingHorizontal: SIZES.sm + 2 },
-   browseTitle: { fontFamily: FONTS.bold, fontSize: 15, color: '#FFFFFF', maxWidth: '66%' },
-   // The mark sits half off the tile and tilted, the way Spotify's genre art does.
-   browseArt: {
 diff --git a/src/services/LibraryService.ts b/src/services/LibraryService.ts
 index 093e5be..5273939 100644
 --- a/src/services/LibraryService.ts
