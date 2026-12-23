@@ -112,7 +112,12 @@ class CardStatePlayer(
       .setCurrentMediaItemIndex(0)
       .setContentPositionMs(if (hasItem) positionMs else 0L)
       .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-      .setPlaybackState(Player.STATE_READY)
+      // The state follows the item, not the intent to play. An empty playlist is
+      // only legal in STATE_IDLE or STATE_ENDED, and media3 enforces that by
+      // throwing while the session is being built. This said READY
+      // unconditionally, so a card with no song threw, the service stopped
+      // itself, and the app played with no player outside it at all.
+      .setPlaybackState(if (hasItem) Player.STATE_READY else Player.STATE_IDLE)
       .build()
   }
 
