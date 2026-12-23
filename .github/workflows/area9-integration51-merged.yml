@@ -147,7 +147,7 @@ jobs:
           grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
           if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' ]]; then
-            [[ "$version_code" == '52' ]]
+            [[ "$version_code" == '54' ]]
             grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/vibe2x-badging.txt"
             python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]; assert libs and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libs), "Expected compressed native libraries"' "$asset"
           fi
