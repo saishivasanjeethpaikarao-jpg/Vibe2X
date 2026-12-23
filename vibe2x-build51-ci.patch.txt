@@ -743,10 +743,10 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index d01241e..c930ce8 100644
+index d01241e..f7ef0ef 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
-@@ -45,9 +45,9 @@ import { isAppInBackground } from '../core/appVisibility';
+@@ -45,9 +45,10 @@ import { isAppInBackground } from '../core/appVisibility';
  import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
  import { onNativeTransport } from '../playback/nativePlayer';
  import { cardArtworkUri } from '../playback/cardArtwork';
@@ -755,10 +755,11 @@ index d01241e..c930ce8 100644
  import { getNativeCardFailure } from '../playback/nativeMediaCard';
 -import { filterCandidates, noteRemoved } from '../playback/removedTracks';
 +import { capAutoCandidates, filterCandidates, noteRemoved } from '../playback/removedTracks';
++import { shouldRecoverPlayback } from '../playback/recovery';
  import { streamResolver } from '../providers/stream/StreamResolver';
  import { recordPlaybackProblem } from '../playback/diagnostics';
  import { downloadManager, offlineMediaService } from '../offline/runtime';
-@@ -266,6 +266,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -266,6 +267,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    const attemptMeta = useRef<{ url: string; resolvedAt: number; hadExpire: boolean; network: string | null } | null>(null);
    /** The load id whose URL has already been re-resolved and compared. */
    const reResolvedFor = useRef<number | null>(null);
@@ -767,7 +768,7 @@ index d01241e..c930ce8 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -326,19 +328,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -326,19 +329,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -792,7 +793,7 @@ index d01241e..c930ce8 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -350,10 +357,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -350,10 +358,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
          if (playbackEngine.isUsingNativePlayer()) {
@@ -813,7 +814,7 @@ index d01241e..c930ce8 100644
                }
              })
              .catch(() => undefined);
-@@ -467,15 +482,15 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -467,15 +483,15 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            removedThisSession.current,
            excluded
          );
@@ -834,7 +835,7 @@ index d01241e..c930ce8 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -692,6 +707,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -692,6 +708,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -842,7 +843,7 @@ index d01241e..c930ce8 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -733,6 +749,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -733,6 +750,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -871,7 +872,7 @@ index d01241e..c930ce8 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -967,6 +1005,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -967,6 +1006,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -890,7 +891,7 @@ index d01241e..c930ce8 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1114,6 +1164,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1114,6 +1165,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
