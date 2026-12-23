@@ -390,10 +390,10 @@ index 0000000..d7f1788
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..2a18d4f
+index 0000000..6077618
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,142 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -439,12 +439,14 @@ index 0000000..2a18d4f
 +
 +collect() { adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true; }
 +
-+launch() { # launch <scenario> [tracks]
++launch() { # launch <scenario>
++  # No "&" in the URL: adb shell would read it as a command separator. The
++  # harness defaults to three test tracks, which is what the checks expect.
 +  adb logcat -c || true
 +  adb shell am force-stop "$PKG" || true
 +  sleep 1
 +  adb shell am start -W -a android.intent.action.VIEW \
-+    -d "vibe2x://selftest?scenario=$1&tracks=${2:-3}" "$PKG" >/dev/null || true
++    -d "vibe2x://selftest?scenario=$1" "$PKG" >/dev/null || true
 +}
 +
 +background() { adb shell input keyevent KEYCODE_HOME; sleep 1; }
@@ -457,7 +459,7 @@ index 0000000..2a18d4f
 +
 +# ---------------------------------------------------------------- 1. background
 +say '1. the queue advances more than once with the app in the background'
-+launch queue 3
++launch queue
 +wait_for 30 '"step":"track"' 'playback started' || true
 +sleep 3
 +background
@@ -475,7 +477,7 @@ index 0000000..2a18d4f
 +
 +# ------------------------------------------------------------------ 2. transport
 +say '2. media session and its transport controls while backgrounded'
-+launch queue 3
++launch queue
 +wait_for 30 '"step":"track"' 'playback started for the transport check' || true
 +sleep 2
 +background
@@ -503,7 +505,7 @@ index 0000000..2a18d4f
 +
 +# --------------------------------------------------------------- 3. stream death
 +say '3. a stream that dies mid-song recovers on its own'
-+launch streamdeath 1
++launch streamdeath
 +wait_for 30 '"step":"track"' 'playback started for the stream-death check' || true
 +sleep 30
 +collect
