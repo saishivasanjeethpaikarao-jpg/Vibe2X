@@ -1490,7 +1490,7 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..5d63f65
+index 0000000..e5ac20d
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
 @@ -0,0 +1,176 @@
@@ -1590,7 +1590,7 @@ index 0000000..5d63f65
 +      if (!run) return;
 +      // Why the player did or did not get a next song. Set only here, so the
 +      // shipping bundle carries no such hook at all.
-+      (globalThis as { __VIBETEST_ARM__?: (reason: string) => void }).__VIBETEST_ARM__ = (reason: string) => {
++      (globalThis as { __probeArm?: (reason: string) => void }).__probeArm = (reason: string) => {
 +        log('arm', { reason });
 +      };
 +      const settings = LibraryService.getSettings();
@@ -1868,7 +1868,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..321807c 100644
+index 10890ae..2d375b3 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -11,6 +11,53 @@ import React, {
@@ -1919,7 +1919,7 @@ index 10890ae..321807c 100644
 + * causes that look identical from the outside.
 + */
 +function reportArm(reason: string): void {
-+  const hook = (globalThis as { __VIBETEST_ARM__?: (reason: string) => void }).__VIBETEST_ARM__;
++  const hook = (globalThis as { __probeArm?: (reason: string) => void }).__probeArm;
 +  if (hook) hook(reason);
 +}
  import { RepeatMode, Track } from '../core/types';
