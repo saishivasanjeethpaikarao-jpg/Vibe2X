@@ -105,7 +105,7 @@ index 2cad27a..a0e217d 100644
        session = null
        stopSelf()
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
-index ac7e348..6782303 100644
+index ac7e348..50538f5 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 @@ -1,7 +1,9 @@
@@ -143,7 +143,7 @@ index ac7e348..6782303 100644
    /**
     * The next song, already resolved, waiting for this one to end.
     *
-@@ -64,7 +77,98 @@ class VibePlayer(
+@@ -64,7 +77,114 @@ class VibePlayer(
     */
    private var next: NextSource? = null
  
@@ -157,6 +157,22 @@ index ac7e348..6782303 100644
 +    val sourceId: String,
 +    val provider: String,
 +  )
++
++  /**
++   * Whether the armed song may be played on the connection we are on now.
++   *
++   * A song that is still fresh does not need its network checked: the URL is
++   * good wherever it was resolved. The key only decides whether a stale one may
++   * be reused on the network it came from. JavaScript cannot always supply the
++   * handle (a local file, a downloaded song and a restored queue item have no
++   * resolve behind them at all), so a blank key means "not known", never
++   * "different".
++   */
++  private fun armedOnThisNetwork(upcoming: NextSource, fresh: Boolean): Boolean {
++    if (fresh) return true
++    if (upcoming.networkKey.isBlank()) return true
++    return upcoming.networkKey == currentNetworkKey()
++  }
 +
 +  /** Resolving a fresh URL is a network round trip, so it never runs on main. */
 +  private val resolverThread = Executors.newSingleThreadExecutor()
@@ -181,7 +197,7 @@ index ac7e348..6782303 100644
 +  private fun urlFor(upcoming: NextSource): Pair<String, Map<String, String>?>? {
 +    if (isLocal(upcoming.url)) return upcoming.url to upcoming.headers
 +    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed
-+    val sameNetwork = upcoming.networkKey == currentNetworkKey()
++    val sameNetwork = armedOnThisNetwork(upcoming, fresh)
 +    if (fresh && sameNetwork) return upcoming.url to upcoming.headers
 +    Log.i("Vibe2XPlayer", "armed URL is stale (fresh=$fresh, sameNetwork=$sameNetwork); resolving again natively")
 +    if (upcoming.provider == "youtube" && upcoming.sourceId.isNotBlank()) {
@@ -208,7 +224,7 @@ index ac7e348..6782303 100644
 +      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
 +    }
 +    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed && upcoming.url.isNotBlank()
-+    val sameNetwork = upcoming.networkKey == currentNetworkKey()
++    val sameNetwork = armedOnThisNetwork(upcoming, fresh)
 +    if (fresh && sameNetwork) {
 +      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
 +    }
@@ -243,7 +259,7 @@ index ac7e348..6782303 100644
  
    private val appContext = context.applicationContext
  
-@@ -88,12 +192,11 @@ class VibePlayer(
+@@ -88,12 +208,11 @@ class VibePlayer(
        if (playbackState == Player.STATE_ENDED) {
          stopTicking()
          // The next song starts here, with no JavaScript involved.
@@ -261,7 +277,7 @@ index ac7e348..6782303 100644
        }
      }
  
-@@ -102,6 +205,26 @@ class VibePlayer(
+@@ -102,6 +221,26 @@ class VibePlayer(
        // Publish what the player was doing, then the error on top of it: the
        // app shows this line to the user, so it has to carry both.
        report()
@@ -288,7 +304,7 @@ index ac7e348..6782303 100644
        onStatus(
          lastStatus + mapOf(
            "error" to (error.errorCodeName ?: "error"),
-@@ -159,6 +282,13 @@ class VibePlayer(
+@@ -159,6 +298,13 @@ class VibePlayer(
        // A path with no scheme would otherwise be read as a relative URL and
        // handed to the network source.
        val resolvedUrl = if (url.contains("://")) url else "file://$url"
@@ -302,7 +318,7 @@ index ac7e348..6782303 100644
        player.setMediaSource(
          mediaSourceFactory().createMediaSource(MediaItem.fromUri(resolvedUrl))
        )
-@@ -189,9 +319,7 @@ class VibePlayer(
+@@ -189,9 +335,7 @@ class VibePlayer(
        handler.post { skipToNext() }
        return true
      }
@@ -313,7 +329,7 @@ index ac7e348..6782303 100644
    }
  
    fun play() {
-@@ -239,8 +367,25 @@ class VibePlayer(
+@@ -239,8 +383,25 @@ class VibePlayer(
    }
  
    /** Give the player the next song, so it can start it without JS. */
@@ -341,7 +357,7 @@ index ac7e348..6782303 100644
      return true
    }
  
-@@ -265,6 +410,9 @@ class VibePlayer(
+@@ -265,6 +426,9 @@ class VibePlayer(
        "positionMs" to player.currentPosition,
        "durationMs" to player.duration.coerceAtLeast(0L),
      )
