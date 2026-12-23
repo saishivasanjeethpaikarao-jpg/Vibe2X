@@ -288,18 +288,21 @@ index cc2373c..fa7ac31 100644
  }
 diff --git a/scripts/devtools/device-test-server.py b/scripts/devtools/device-test-server.py
 new file mode 100644
-index 0000000..d7f1788
+index 0000000..a4b1a83
 --- /dev/null
 +++ b/scripts/devtools/device-test-server.py
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,101 @@
 +#!/usr/bin/env python3
 +"""Test audio server for the Vibe2X device self-test.
 +
 +Serves two endpoints to the emulator (10.0.2.2:8099):
 +
-+  /tone.wav       a 12 second mono tone, served whole
-+  /cut/one.wav    the first request sends three seconds and then closes the
-+                  connection; every later request serves the whole file. From
++  /tone.wav       a 95 second mono tone, served whole. Longer than the 60 second
++                  native arm on purpose: if the next song still starts after it,
++                  the arm was refreshed or re-resolved rather than trusted.
++  /cut/one.wav    the first request sends ten seconds of a 30 second file and
++                  then closes the connection; every later request serves it
++                  whole. From
 +                  inside the app that is a stream that dies mid-song, and the
 +                  second request is the proof that it resolved a fresh one.
 +
@@ -314,8 +317,9 @@ index 0000000..d7f1788
 +import threading
 +
 +RATE = 22050
-+SECONDS = 12
-+CUT_SECONDS = 3
++LONG_SECONDS = 95   # longer than the 60 second native arm, on purpose
++SHORT_SECONDS = 30
++CUT_AFTER = 10      # of the 30 second file, then the connection drops
 +
 +
 +def wav_bytes(seconds: int) -> bytes:
@@ -329,8 +333,9 @@ index 0000000..d7f1788
 +    return header + frames
 +
 +
-+WHOLE = wav_bytes(SECONDS)
-+CUT = wav_bytes(CUT_SECONDS)
++LONG = wav_bytes(LONG_SECONDS)
++SHORT = wav_bytes(SHORT_SECONDS)
++CUT = wav_bytes(CUT_AFTER)
 +cut_requests = 0
 +lock = threading.Lock()
 +
@@ -348,9 +353,9 @@ index 0000000..d7f1788
 +        if path == '/tone.wav':
 +            self.send_response(200)
 +            self.send_header('Content-Type', 'audio/wav')
-+            self.send_header('Content-Length', str(len(WHOLE)))
++            self.send_header('Content-Length', str(len(LONG)))
 +            self.end_headers()
-+            self.wfile.write(WHOLE)
++            self.wfile.write(LONG)
 +            return
 +        if path == '/cut/one.wav':
 +            with lock:
@@ -361,7 +366,7 @@ index 0000000..d7f1788
 +                # connection: exactly the failure the recovery has to survive.
 +                self.send_response(200)
 +                self.send_header('Content-Type', 'audio/wav')
-+                self.send_header('Content-Length', str(len(WHOLE)))
++                self.send_header('Content-Length', str(len(SHORT)))
 +                self.end_headers()
 +                self.wfile.write(CUT)
 +                self.wfile.flush()
@@ -369,9 +374,9 @@ index 0000000..d7f1788
 +                return
 +            self.send_response(200)
 +            self.send_header('Content-Type', 'audio/wav')
-+            self.send_header('Content-Length', str(len(WHOLE)))
++            self.send_header('Content-Length', str(len(SHORT)))
 +            self.end_headers()
-+            self.wfile.write(WHOLE)
++            self.wfile.write(SHORT)
 +            return
 +        self.send_response(404)
 +        self.send_header('Content-Length', '0')
@@ -390,21 +395,24 @@ index 0000000..d7f1788
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..6077618
+index 0000000..ea124a3
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,182 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
 +#
-+#   1. the queue advances more than once with the app in the background
++#   1. the queue advances more than once with the app in the background, on a
++#      track longer than the 60 second window a native arm is trusted for
 +#   2. the media session exists and its transport controls work while backgrounded
 +#   3. a stream that dies mid-song recovers on its own and playback continues
 +#   4. the mini player the system shows matches what the app is playing
++#   5. the same advance happens on cellular, not only on Wi-Fi
 +#
-+# Every failure names the check and what it saw, so a red run is readable
-+# without opening logcat.
++# Card state is read only from `dumpsys media_session`, never from what the app
++# says about itself, because an app that thinks it published a card proves
++# nothing. Every failure names the check and what it saw.
 +set -uo pipefail
 +
 +APK="${APK:-android/app/build/outputs/apk/release/app-release.apk}"
@@ -417,105 +425,110 @@ index 0000000..6077618
 +fail() { FAILURES=$((FAILURES + 1)); printf 'FAIL: %s\n' "$*"; }
 +pass() { printf 'PASS: %s\n' "$*"; }
 +
-+# One line per VIBETEST event the app logged.
++collect() { adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true; }
 +events() { grep -o 'VIBETEST {.*}' "$LOGCAT" 2>/dev/null || true; }
++tracks_seen() { events | grep '"step":"track"' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'; }
++track_count() { tracks_seen | wc -l | tr -d ' '; }
 +
-+step_count() { events | grep -c "\"step\":\"$1\"" || true; }
-+
-+wait_for() { # wait_for <seconds> <pattern> <what>
-+  local seconds="$1" pattern="$2" what="$3" i=0
-+  while (( i < seconds )); do
-+    if grep -q "$pattern" "$LOGCAT" 2>/dev/null; then
-+      pass "$what"
-+      return 0
-+    fi
++wait_for_play() { # wait_for_play <seconds>
++  local i=0
++  while (( i < $1 )); do
++    collect
++    if events | grep -q '"step":"track"'; then return 0; fi
 +    sleep 1
-+    adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true
 +    i=$((i + 1))
 +  done
-+  fail "$what (waited ${seconds}s, never saw: $pattern)"
 +  return 1
 +}
 +
-+collect() { adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true; }
-+
 +launch() { # launch <scenario>
 +  # No "&" in the URL: adb shell would read it as a command separator. The
-+  # harness defaults to three test tracks, which is what the checks expect.
++  # harness defaults to three tracks.
 +  adb logcat -c || true
 +  adb shell am force-stop "$PKG" || true
++  adb shell wm dismiss-keyguard || true
 +  sleep 1
 +  adb shell am start -W -a android.intent.action.VIEW \
 +    -d "vibe2x://selftest?scenario=$1" "$PKG" >/dev/null || true
 +}
 +
 +background() { adb shell input keyevent KEYCODE_HOME; sleep 1; }
++session_dump() { adb shell dumpsys media_session 2>/dev/null; }
++app_session() { session_dump | grep -i -A3 "$PKG"; }
 +
-+session_dump() { adb shell dumpsys media_session 2>/dev/null | grep -i -A2 "$PKG" || true; }
-+
-+say "install"
++say 'install'
 +adb install -r -g "$APK" || { echo 'FAIL: the APK did not install'; exit 1; }
++adb shell wm dismiss-keyguard || true
 +pass 'APK installed on the emulator'
 +
 +# ---------------------------------------------------------------- 1. background
-+say '1. the queue advances more than once with the app in the background'
++say '1. the queue advances more than once in the background (95 second tracks)'
 +launch queue
-+wait_for 30 '"step":"track"' 'playback started' || true
++if wait_for_play 40; then
++  pass 'playback started'
++else
++  fail 'playback never started, so the background check could not run'
++fi
 +sleep 3
 +background
-+# Each test track is 12 seconds. Two advances need a little over 24 seconds of
-+# background time, so give it 45 and then read what actually happened.
-+sleep 45
++# The track is 95 seconds: past the 60 second arm window, which is exactly the
++# case that used to fail. Two advances need a little over 190 seconds.
++deadline=$((SECONDS + 240))
++while (( SECONDS < deadline )); do
++  collect
++  (( $(track_count) >= 3 )) && break
++  sleep 5
++done
 +collect
-+first="$(events | grep -o '"id":"selftest-[0-9]*"' | head -1)"
-+advanced="$(events | grep -c '"step":"track"' || true)"
-+if (( advanced >= 3 )); then
-+  pass "the queue advanced in the background: $advanced track events, starting from $first"
++seen="$(track_count)"
++if (( seen >= 3 )); then
++  pass "the queue advanced in the background: $seen tracks started with the app in the background ($(tracks_seen | tr '\n' ' '))"
 +else
-+  fail "the queue did not advance in the background: saw $advanced track events, expected 3 (tracks: $(events | grep -o '"id":"selftest-[0-9]*"' | tr '\n' ' '))"
++  fail "the queue did not advance in the background: $seen track(s) started, expected 3 ($(tracks_seen | tr '\n' ' '))"
 +fi
 +
 +# ------------------------------------------------------------------ 2. transport
 +say '2. media session and its transport controls while backgrounded'
 +launch queue
-+wait_for 30 '"step":"track"' 'playback started for the transport check' || true
++wait_for_play 40 || fail 'playback never started for the transport check'
 +sleep 2
 +background
-+if session_dump | grep -q "$PKG"; then
++if app_session | grep -q "$PKG"; then
 +  pass 'a MediaSession exists for the app while it is in the background'
 +else
-+  fail 'no MediaSession for the app while backgrounded (dumpsys media_session found nothing)'
++  fail 'no MediaSession for the app while backgrounded (dumpsys media_session had no entry for it)'
 +fi
 +for cmd in pause play next previous; do
 +  adb shell cmd media_session dispatch "$cmd" >/dev/null 2>&1 || true
 +  sleep 2
 +done
 +collect
-+if session_dump | grep -qi 'state=PlaybackState'; then
-+  pass 'transport commands were accepted while backgrounded'
++if app_session | grep -qi 'state=PlaybackState'; then
++  pass 'the media session reported a playback state after the transport commands'
 +else
-+  fail 'the media session did not report a playback state after transport commands'
++  fail 'the media session reported no playback state after the transport commands'
 +fi
-+advanced="$(events | grep -c '"step":"track"' || true)"
-+if (( advanced >= 2 )); then
-+  pass "next/previous from the system moved the queue: $advanced track events"
++seen="$(track_count)"
++if (( seen >= 2 )); then
++  pass "next from the system moved the queue: $seen track events"
 +else
-+  fail "next from the system did not move the queue: $advanced track events"
++  fail "next from the system did not move the queue: $seen track events"
 +fi
 +
 +# --------------------------------------------------------------- 3. stream death
 +say '3. a stream that dies mid-song recovers on its own'
 +launch streamdeath
-+wait_for 30 '"step":"track"' 'playback started for the stream-death check' || true
-+sleep 30
++wait_for_play 40 || fail 'playback never started for the stream-death check'
++sleep 40
 +collect
-+requests="$(grep -c 'REQUEST /cut/one.wav' "$SERVER_LOG" 2>/dev/null || echo 0)"
++requests="$(grep -c 'REQUEST /cut/one.wav' "$SERVER_LOG" 2>/dev/null || true)"
++requests="${requests:-0}"
 +if (( requests >= 2 )); then
 +  pass "the app re-resolved the stream after it died: $requests requests for the same file"
 +else
-+  fail "the app never asked for the stream a second time: $requests requests, so no recovery happened"
++  fail "the app never asked for the stream a second time: $requests request(s), so no recovery happened"
 +fi
-+if session_dump | grep -qi 'state=3\|state=PlaybackState'; then
++if app_session | grep -qi 'state=3\|state=PlaybackState{state=3'; then
 +  pass 'playback was still running after the stream died'
 +else
 +  fail 'playback was not running after the stream died'
@@ -523,12 +536,44 @@ index 0000000..6077618
 +
 +# ---------------------------------------------------------------- 4. mini player
 +say '4. the mini player matches what the app is playing'
-+title="$(events | grep '"step":"track"' | tail -1 | sed -n 's/.*"title":"\([^"]*\)".*/\1/p')"
-+if [[ -n "$title" ]] && session_dump | grep -qi "description=.*$title\|$title"; then
-+  pass "the system session shows the track the app is playing: $title"
++app_title="$(tracks_seen | tail -1)"
++if [[ -n "$app_title" ]]; then
++  expected="Self test ${app_title##*-}"
++  if app_session | grep -qi "$expected"; then
++    pass "the system session shows the track the app is playing: $expected"
++  else
++    fail "the system session does not show the current track ($expected); session said: $(app_session | grep -i -m2 'description\|metadata' | tr '\n' ' ')"
++  fi
 +else
-+  fail "the system session does not show the current track (app says '${title:-nothing}', session says: $(session_dump | grep -i description | head -2 | tr '\n' ' '))"
++  fail 'the app never reported a track, so the card could not be compared'
 +fi
++
++# ------------------------------------------------------------------ 5. cellular
++say '5. the same advance on cellular'
++adb shell svc wifi disable || true
++adb shell svc data enable || true
++sleep 5
++launch queue
++if wait_for_play 60; then
++  sleep 3
++  background
++  deadline=$((SECONDS + 140))
++  while (( SECONDS < deadline )); do
++    collect
++    (( $(track_count) >= 2 )) && break
++    sleep 5
++  done
++  collect
++  seen="$(track_count)"
++  if (( seen >= 2 )); then
++    pass "the queue advanced on cellular: $seen tracks started"
++  else
++    fail "the queue did not advance on cellular: $seen track(s) started, expected 2"
++  fi
++else
++  fail 'playback never started on cellular'
++fi
++adb shell svc wifi enable || true
 +
 +say 'result'
 +if (( FAILURES > 0 )); then
@@ -793,10 +838,10 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..de37aaa
+index 0000000..3de0f74
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,103 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
@@ -859,7 +904,6 @@ index 0000000..de37aaa
 +        id: player.currentTrack?.id ?? null,
 +        title: player.currentTrack?.title ?? null,
 +        playing: player.isPlaying,
-+        card: player.currentTrack?.title ? 'published' : 'none',
 +      });
 +    }
 +  }, [player.currentTrack, player.isPlaying]);
@@ -881,9 +925,14 @@ index 0000000..de37aaa
 +      // The cut scenario: the server closes the connection part way through the
 +      // first request and serves the whole file the second time, which is what
 +      // a stream that dies mid-song looks like from inside the app.
-+      const path = run.scenario === 'streamdeath' ? '/cut/one.wav' : '/tone.wav';
++      // The queue scenarios use a 95 second track: longer than the 60 second
++      // window a native arm is trusted for, so an advance after it proves the
++      // arm was refreshed or re-resolved rather than trusted until it expired.
++      const streamDeath = run.scenario === 'streamdeath';
++      const path = streamDeath ? '/cut/one.wav' : '/tone.wav';
++      const seconds = streamDeath ? 30 : 95;
 +      const list: Track[] = [];
-+      for (let i = 1; i <= run.tracks; i += 1) list.push(testTrack(i, path, 12));
++      for (let i = 1; i <= run.tracks; i += 1) list.push(testTrack(i, path, seconds));
 +
 +      log('play', { id: list[0].id });
 +      player.playTrack(list[0], { tracks: list, label: 'Self test' });
@@ -1595,21 +1644,47 @@ index 0000000..af2c800
 +  });
 +});
 diff --git a/src/services/LibraryService.ts b/src/services/LibraryService.ts
-index 093e5be..28ad950 100644
+index 093e5be..5273939 100644
 --- a/src/services/LibraryService.ts
 +++ b/src/services/LibraryService.ts
-@@ -99,8 +99,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
+@@ -99,9 +99,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
    amoledBlack: false,
    dynamicColour: false,
    wifiOnlyDownloads: true,
 -  nativeMediaCard: false,
 -  nativePlayback: false,
+-  settingsSchemaVersion: 2,
 +  nativeMediaCard: true,
 +  nativePlayback: true,
-   settingsSchemaVersion: 2,
++  settingsSchemaVersion: 3,
    offlineMode: false,
    updateManifestUrl: '',
-@@ -231,8 +231,13 @@ class LibraryServiceImpl {
+   updateLastCheckedAt: 0,
+@@ -214,14 +214,18 @@ class LibraryServiceImpl {
+       : [];
+     this.recents = Array.isArray(recents) ? recents : [];
+     const stored = settings ?? {};
+-    // Version 1 saved the app's own player and card as on. Those switches are
+-    // experimental and are proven on a network stream only, so one launch after
+-    // this build flips them back to the path that already works, once.
+-    const needsSwitchReset = (stored.settingsSchemaVersion ?? 1) < 2;
++    // Version 1 saved the app's own player and card as on and version 2 saved
++    // them off, which is what every 0.1.51 in the field has. Both switches are
++    // the only path that keeps playing when the app is in the background, so
++    // below version 3 they are turned on rather than carried over: a phone that
++    // ran 0.1.51 has false saved, and keeping that value is what would ship him
++    // the same bug again.
++    const savedSchema = stored.settingsSchemaVersion ?? 1;
++    const needsSwitchReset = savedSchema < 3;
+     this.settings = {
+       ...DEFAULT_SETTINGS,
+       ...stored,
+-      settingsSchemaVersion: 2,
++      settingsSchemaVersion: 3,
+       profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
+       musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
+       // On unless it was explicitly turned off. The provider behind the
+@@ -231,8 +235,13 @@ class LibraryServiceImpl {
        // Off unless he turned it on. The app's own player and card are proven
        // on a network stream and not yet on a downloaded one, so the path that
        // already works is the default and the new one is one tap away.
@@ -1620,8 +1695,8 @@ index 093e5be..28ad950 100644
 +      // the default (expo-audio alone) publishes no media card on Android.
 +      // The app's own player stays off: playback keeps the proven path, the
 +      // card is driven from JS over the same engine.
-+      nativeMediaCard: stored.nativeMediaCard !== false,
-+      nativePlayback: stored.nativePlayback !== false,
++      nativeMediaCard: needsSwitchReset ? true : stored.nativeMediaCard !== false,
++      nativePlayback: needsSwitchReset ? true : stored.nativePlayback !== false,
        accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
          ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
          : 'acid',
@@ -1648,19 +1723,85 @@ index 48a18eb..73d39be 100644
    });
  });
 diff --git a/src/services/__tests__/nativeSwitchMigration.test.ts b/src/services/__tests__/nativeSwitchMigration.test.ts
-index 10490f6..375c931 100644
+index 10490f6..833a63d 100644
 --- a/src/services/__tests__/nativeSwitchMigration.test.ts
 +++ b/src/services/__tests__/nativeSwitchMigration.test.ts
-@@ -28,8 +28,10 @@ describe('a phone that saved the experimental player on', () => {
-   it('comes back to the player that already works, once', async () => {
+@@ -25,16 +25,18 @@ vi.mock('expo-sqlite', () => ({
+ const { LibraryService } = await import('../LibraryService');
+ 
+ describe('a phone that saved the experimental player on', () => {
+-  it('comes back to the player that already works, once', async () => {
++  it('turns the player and the card on, once', async () => {
      await LibraryService.load();
      const settings = LibraryService.getSettings();
 -    expect(settings.nativePlayback).toBe(false);
 -    expect(settings.nativeMediaCard).toBe(false);
+-    expect(settings.settingsSchemaVersion).toBe(2);
 +    // Both come back on: the native player is the only path that advances the
 +    // queue with the app in the background, and the card is what shows it.
 +    expect(settings.nativePlayback).toBe(true);
 +    expect(settings.nativeMediaCard).toBe(true);
-     expect(settings.settingsSchemaVersion).toBe(2);
++    expect(settings.settingsSchemaVersion).toBe(3);
    });
  
+   it('records that the reset happened, so turning a switch back on sticks', async () => {
+     await Promise.resolve();
+-    expect(storage.written.some((entry) => entry.includes('"settingsSchemaVersion":2'))).toBe(true);
++    expect(storage.written.some((entry) => entry.includes('"settingsSchemaVersion":3'))).toBe(true);
+   });
+ });
+diff --git a/src/services/__tests__/nativeSwitchResetV2.test.ts b/src/services/__tests__/nativeSwitchResetV2.test.ts
+new file mode 100644
+index 0000000..f09f04a
+--- /dev/null
++++ b/src/services/__tests__/nativeSwitchResetV2.test.ts
+@@ -0,0 +1,49 @@
++import { describe, expect, it, vi } from 'vitest';
++
++/**
++ * The phone that ran 0.1.51.
++ *
++ * Every 0.1.51 in the field saved both switches off at schema version 2, which
++ * is what Sai's phone has. The rule "keep the stored value unless it is exactly
++ * false" would therefore have kept both off in 0.1.52 and shipped him the same
++ * background bug again. This test exists because the other two switch tests
++ * seed true and cannot see that.
++ */
++const storage = vi.hoisted(() => ({
++  saved: JSON.stringify({ nativePlayback: false, nativeMediaCard: false, settingsSchemaVersion: 2 }),
++  written: [] as string[],
++}));
++
++vi.mock('@react-native-async-storage/async-storage', () => ({
++  default: {
++    getItem: vi.fn(async (k: string) => (k === 'note:v1:settings' ? storage.saved : null)),
++    setItem: vi.fn(async (k: string, v: string) => {
++      storage.written.push(`${k}=${v}`);
++    }),
++    removeItem: vi.fn(async () => undefined),
++  },
++}));
++vi.mock('expo-sqlite', () => ({
++  openDatabaseAsync: vi.fn(async () => ({
++    execAsync: vi.fn(async () => undefined),
++    runAsync: vi.fn(async () => undefined),
++    getAllAsync: vi.fn(async () => []),
++  })),
++}));
++
++const { LibraryService } = await import('../LibraryService');
++
++describe('a phone that saved both switches off at schema version 2', () => {
++  it('turns both on, because they are the only path that plays in the background', async () => {
++    await LibraryService.load();
++    const settings = LibraryService.getSettings();
++    expect(settings.nativePlayback).toBe(true);
++    expect(settings.nativeMediaCard).toBe(true);
++    expect(settings.settingsSchemaVersion).toBe(3);
++  });
++
++  it('records the new schema, so a switch he turns off afterwards stays off', async () => {
++    await Promise.resolve();
++    expect(storage.written.some((entry) => entry.includes('"settingsSchemaVersion":3'))).toBe(true);
++  });
++});
