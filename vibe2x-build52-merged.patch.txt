@@ -113,10 +113,18 @@ index 4ccab16..dc6c5e6 100644
  
      Function("playerClearNext") {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
-index 2cad27a..a0e217d 100644
+index 2cad27a..cc1484d 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
-@@ -45,7 +45,9 @@ class VibeMediaSessionService : MediaSessionService() {
+@@ -7,6 +7,7 @@ import android.app.PendingIntent
+ import android.content.Intent
+ import android.content.pm.ServiceInfo
+ import android.os.Build
++import android.view.KeyEvent
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.session.MediaSession
+ import androidx.media3.session.MediaSessionService
+@@ -45,7 +46,9 @@ class VibeMediaSessionService : MediaSessionService() {
          }
        )
      } catch (error: Throwable) {
@@ -127,7 +135,7 @@ index 2cad27a..a0e217d 100644
        stopSelf()
        return
      }
-@@ -65,6 +67,7 @@ class VibeMediaSessionService : MediaSessionService() {
+@@ -65,6 +68,7 @@ class VibeMediaSessionService : MediaSessionService() {
        session = built
        MediaSessionBridge.attach(this, built, player)
      } catch (error: Throwable) {
@@ -135,6 +143,63 @@ index 2cad27a..a0e217d 100644
        MediaSessionBridge.detach()
        session = null
        stopSelf()
+@@ -116,6 +120,56 @@ class VibeMediaSessionService : MediaSessionService() {
+     )
+   }
+ 
++  /**
++   * Media buttons, handled here instead of in media3's legacy path.
++   *
++   * A transport press from the system - the lock screen, a headset, Bluetooth,
++   * or `adb shell cmd media_session dispatch` - arrives as a MEDIA_BUTTON
++   * intent for this service. Media3's own handling of it crashed the app:
++   *
++   *   E AndroidRuntime: FATAL EXCEPTION: main
++   *     at androidx.media3.session.legacy.MediaSessionCompat.getCurrentControllerInfo
++   *     at androidx.media3.session.MediaSessionLegacyStub.onMediaButtonEvent
++   *
++   * That killed the process, took the card with it, and left the app playing
++   * with no session at all - which is exactly what the transport check saw:
++   * state=0, position=0, metadata null, and a queue that never moved. Handling
++   * the key here, before super sees it, both avoids the crash and makes the
++   * press do the thing it was pressed for, on the thread that owns the player.
++   */
++  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++    if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
++      val command = mediaButtonCommand(intent)
++      if (command != null) {
++        MediaSessionBridge.dispatch(command)
++        return START_NOT_STICKY
++      }
++    }
++    return super.onStartCommand(intent, flags, startId)
++  }
++
++  private fun mediaButtonCommand(intent: Intent): String? {
++    val event: KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++      intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
++    } else {
++      @Suppress("DEPRECATION")
++      intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
++    }
++    // Only the press counts. The release is the same button a moment later and
++    // would send every command twice.
++    if (event == null || event.action != KeyEvent.ACTION_DOWN) return null
++    return when (event.keyCode) {
++      KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
++      KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
++      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "togglePlayPause"
++      KeyEvent.KEYCODE_HEADSETHOOK -> "togglePlayPause"
++      KeyEvent.KEYCODE_MEDIA_STOP -> "pause"
++      KeyEvent.KEYCODE_MEDIA_NEXT -> "next"
++      KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previous"
++      else -> null
++    }
++  }
++
+   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+ 
+   override fun onTaskRemoved(rootIntent: Intent?) {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 index ac7e348..50538f5 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
@@ -936,7 +1001,7 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100644
-index 0000000..b8d44b7
+index 0000000..d893c81
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
 @@ -0,0 +1,403 @@
@@ -1175,7 +1240,7 @@ index 0000000..b8d44b7
 +sleep 3
 +collect
 +echo "-- the app process after the transport commands: $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
-+adb logcat -d -b crash 2>/dev/null | tail -25 || true
++adb logcat -d -b crash 2>/dev/null | tail -60 || true
 +events | tail -3 || true
 +echo '-- the app session as the system sees it --'
 +app_session | head -40 || true
