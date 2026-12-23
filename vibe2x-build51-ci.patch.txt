@@ -950,6 +950,50 @@ index d856656..6fb0350 100644
 +    expect(capAutoCandidates(extra, 17, 15)).toEqual([]);
 +  });
 +});
+diff --git a/src/playback/__tests__/recovery.test.ts b/src/playback/__tests__/recovery.test.ts
+new file mode 100644
+index 0000000..bbc0152
+--- /dev/null
++++ b/src/playback/__tests__/recovery.test.ts
+@@ -0,0 +1,38 @@
++import { describe, expect, it } from 'vitest';
++import { shouldRecoverPlayback } from '../recovery';
++
++const base = {
++  kind: 'playback_failed' as const,
++  phase: 'load' as const,
++  inBackground: false,
++  addressAgeMs: 5_000,
++  networkChanged: false,
++  alreadyRecovered: false,
++  usingDownloadedFile: false,
++  position: 0,
++};
++
++describe('automatic playback recovery', () => {
++  it('recovers a stream that died mid-song, which is what Retry fixes on the phone', () => {
++    expect(shouldRecoverPlayback({ ...base, phase: 'playback', position: 42 }).recover).toBe(true);
++  });
++  it('recovers a load that failed while the app was in the background', () => {
++    expect(shouldRecoverPlayback({ ...base, inBackground: true }).recover).toBe(true);
++  });
++  it('recovers when the address was resolved on a network the phone has left', () => {
++    expect(shouldRecoverPlayback({ ...base, networkChanged: true }).recover).toBe(true);
++  });
++  it('recovers an old address in the foreground only after 30s', () => {
++    expect(shouldRecoverPlayback({ ...base, addressAgeMs: 29_000 }).recover).toBe(false);
++    expect(shouldRecoverPlayback({ ...base, addressAgeMs: 31_000 }).recover).toBe(true);
++  });
++  it('never loops: one recovery per track, and nothing for downloads or refused tracks', () => {
++    expect(shouldRecoverPlayback({ ...base, phase: 'playback', position: 10, alreadyRecovered: true }).recover).toBe(false);
++    expect(shouldRecoverPlayback({ ...base, phase: 'playback', position: 10, usingDownloadedFile: true }).recover).toBe(false);
++    expect(shouldRecoverPlayback({ ...base, phase: 'playback', position: 10, kind: 'track_unavailable' }).recover).toBe(false);
++    expect(shouldRecoverPlayback({ ...base, phase: 'playback', position: 10, kind: 'region_restricted' }).recover).toBe(false);
++  });
++  it('says nothing about a fresh foreground address', () => {
++    expect(shouldRecoverPlayback(base)).toMatchObject({ recover: false });
++  });
++});
 diff --git a/src/playback/nativePlayer.ts b/src/playback/nativePlayer.ts
 index c41e102..7e4477e 100644
 --- a/src/playback/nativePlayer.ts
@@ -975,6 +1019,70 @@ index c41e102..7e4477e 100644
    } catch {
      return false;
    }
+diff --git a/src/playback/recovery.ts b/src/playback/recovery.ts
+new file mode 100644
+index 0000000..97c15b5
+--- /dev/null
++++ b/src/playback/recovery.ts
+@@ -0,0 +1,58 @@
++import type { ErrorKind } from '../core/errors';
++
++/**
++ * Whether a failed stream is worth one automatic re-resolve.
++ *
++ * Retry has always worked on the phone while the failure message sat there:
++ * it throws the address away and resolves a fresh one, which is the whole
++ * difference between a dead URL and an unplayable song. He should not have to
++ * press it, so the same thing happens once, by itself, before anything is said.
++ *
++ * The rules are deliberately narrow:
++ *  - a downloaded file is not a stream, so nothing here applies to it;
++ *  - a track already recovered once this session is left alone, so a genuinely
++ *    broken song still ends in a message instead of a loop;
++ *  - a track the source itself refuses (unavailable, region) is never retried.
++ */
++export type RecoveryInput = {
++  kind: ErrorKind;
++  phase: 'load' | 'playback';
++  inBackground: boolean;
++  /** Milliseconds since the stream address was resolved, when known. */
++  addressAgeMs: number | null;
++  networkChanged: boolean;
++  alreadyRecovered: boolean;
++  usingDownloadedFile: boolean;
++  /** Playback position in seconds when the failure happened. */
++  position: number;
++};
++
++export type RecoveryDecision = { recover: boolean; reason: string };
++
++const REFUSED: ReadonlySet<ErrorKind> = new Set<ErrorKind>(['track_unavailable', 'region_restricted']);
++
++export function shouldRecoverPlayback(input: RecoveryInput): RecoveryDecision {
++  if (input.usingDownloadedFile) return { recover: false, reason: 'downloaded file' };
++  if (input.alreadyRecovered) return { recover: false, reason: 'already recovered once' };
++  if (REFUSED.has(input.kind)) return { recover: false, reason: 'source refused this track' };
++
++  // A stream that died mid-song is the case Retry fixes on the phone, so it is
++  // recovered whatever the app is doing.
++  if (input.phase === 'playback' && input.position > 0) {
++    return { recover: true, reason: 'stream died during playback' };
++  }
++
++  // A load that fails while he is in another app is the background case: the
++  // address may have been resolved on a network the phone has since left.
++  if (input.inBackground) return { recover: true, reason: 'load failed while backgrounded' };
++
++  if (input.networkChanged) return { recover: true, reason: 'address resolved on another network' };
++
++  // In the foreground an old address is still worth replacing, but only once it
++  // is old enough that a fresh one is plausibly different.
++  if (input.addressAgeMs !== null && input.addressAgeMs >= 30_000) {
++    return { recover: true, reason: 'address older than 30s' };
++  }
++
++  return { recover: false, reason: 'not a stale-address failure' };
++}
 diff --git a/src/playback/removedTracks.ts b/src/playback/removedTracks.ts
 index 9314910..dc62257 100644
 --- a/src/playback/removedTracks.ts
