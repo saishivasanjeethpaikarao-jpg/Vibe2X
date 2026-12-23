@@ -253,3 +253,53 @@ jobs:
         run: |
           set -euo pipefail
           printf '### Build %s\n\nThe APK is attached to this run as the artifact `vibe2x-apk-%s`. Nothing is published from this branch: the repository ships one build, from the integration line, and a release here would be a second installable candidate.\n' "$APP_VERSION" "$GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+
+  # Publishing is a deliberate act now: dispatch this workflow by hand on
+  # rooms-release when a build should be downloadable. A push only builds,
+  # verifies and uploads the artifact, so it cannot leave a tag behind.
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rooms-release'
+    name: Publish the APK prerelease
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: vibe2x-apk-${{ github.run_number }}
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.apk.outputs.version }}
+          APK: ${{ needs.apk.outputs.asset }}
+          SIGNING: ${{ needs.apk.outputs.signing }}
+        run: |
+          set -euo pipefail
+          tag="android-v${APP_VERSION}-rooms"
+          if [[ "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
+          fi
+          {
+            printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
+            if [[ "$SIGNING" == ephemeral ]]; then
+              echo '**QA signing:** This build cannot update an existing Vibe2X installation in place. Back up app data before uninstalling an older build.'
+            else
+              echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
+            fi
+            echo
+            echo '### What changed in this build'
+            echo 'These notes are written by hand when the build is dispatched. They are deliberately not generated from the tree, because a template cannot know what a build changed: an earlier version of this file described build 51 in every release it made, including releases where that was no longer true.'
+            echo
+            echo 'The commit history below is the factual part. Read it, and replace this section with the honest list of what went in and what is still missing before the build goes out.'
+            echo '### Commit history'
+            git log --no-merges --pretty='- %s (%h)' -n 25
+          } > release-notes.md
+          release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Vibe2X $APP_VERSION rooms test build" --notes-file release-notes.md)"
+          printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
