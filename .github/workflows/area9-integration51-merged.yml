@@ -366,9 +366,10 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
           script: |
-            ls -l "${{ steps.device.outputs.device_asset }}"
-            APK="${{ steps.device.outputs.device_asset }}" SERVER_LOG=/tmp/device-test-server.log \
-              bash scripts/devtools/device-test.sh
+            export APK="${{ steps.device.outputs.device_asset }}"
+            export SERVER_LOG=/tmp/device-test-server.log
+            ls -l "$APK"
+            bash scripts/devtools/device-test.sh
       - name: Upload the device-test logs
         if: always()
         uses: actions/upload-artifact@v4
