@@ -1,4 +1,4 @@
-name: Integration 51 build (artifact only)
+name: Integration 52 build (artifact only)
 
 # Builds an install candidate and verifies the downloaded Actions artifact.
 # No public release or updater change: promote the exact artifact only after
@@ -37,8 +37,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git apply --check vibe2x-build51-merged.patch.txt
-          git apply vibe2x-build51-merged.patch.txt
+          git apply --check vibe2x-build52-merged.patch.txt
+          git apply vibe2x-build52-merged.patch.txt
           test -f src/playback/recovery.ts
           grep -q shouldRecoverPlayback src/hooks/usePlayer.tsx
           grep -q 'setNativeNextArmed' src/hooks/usePlayer.tsx
@@ -78,7 +78,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51' ]]; then
+          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' ]]; then
             ./gradlew --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true :app:assembleRelease
           else
             ./gradlew --no-daemon --stacktrace :app:assembleRelease
@@ -100,7 +100,7 @@ jobs:
           aligned="$RUNNER_TEMP/vibe2x-apk-aligned.apk"
           trap 'rm -f "$keystore" "$aligned"' EXIT
           umask 077
-          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51' && -z "$RELEASE_KEYSTORE_BASE64" ]]; then
+          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' && -z "$RELEASE_KEYSTORE_BASE64" ]]; then
             echo 'The in-place candidate requires the repository release keystore.' >&2
             exit 1
           fi
@@ -137,7 +137,7 @@ jobs:
             --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
             --out "$asset" "$aligned"
           "$apksigner" verify --verbose --print-certs "$asset" | tee "$RUNNER_TEMP/vibe2x-signer.txt"
-          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51' ]]; then
+          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' ]]; then
             # build-tools differ in wording ("Signer #1" vs "V3.0 Signer"), so match the digest itself.
             grep -Eq 'certificate SHA-256 digest: 547526ce24c076441703206b4db4f554e11c6c5537557df0755745f25618b3d8$' "$RUNNER_TEMP/vibe2x-signer.txt"
           fi
@@ -146,8 +146,8 @@ jobs:
           grep -F "package: name='$package_id'" "$RUNNER_TEMP/vibe2x-badging.txt"
           grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
-          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51' ]]; then
-            [[ "$version_code" == '51' ]]
+          if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' ]]; then
+            [[ "$version_code" == '52' ]]
             grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/vibe2x-badging.txt"
             python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]; assert libs and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libs), "Expected compressed native libraries"' "$asset"
           fi
