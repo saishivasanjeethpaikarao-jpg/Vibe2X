@@ -411,6 +411,14 @@ jobs:
             curl -s -X POST -H "Authorization: Bearer ${GH_TOKEN}" "${api}/git/refs"               -d "{\"ref\":\"refs/heads/${branch}\",\"sha\":\"${GITHUB_SHA}\"}" >/dev/null
             sleep 2
           fi
-          content=$(base64 -w0 /tmp/search-browse.png)
-          curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}"             "${api}/contents/screenshots/search-${GITHUB_RUN_NUMBER}.png"             -d "{\"message\":\"Search screenshot for run ${GITHUB_RUN_NUMBER}\",\"content\":\"${content}\",\"branch\":\"${branch}\"}" >/dev/null
+          # The image goes in a file, not on the command line: a base64 PNG is
+          # far past the argument limit and curl exits 126 before it sends.
+          base64 -w0 /tmp/search-browse.png > /tmp/search-browse.b64
+          jq -n --arg m "Search screenshot for run ${GITHUB_RUN_NUMBER}" \
+                --rawfile c /tmp/search-browse.b64 \
+                --arg b "${branch}" \
+                '{message: $m, content: $c, branch: $b}' > /tmp/payload.json
+          curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
+            "${api}/contents/screenshots/search-${GITHUB_RUN_NUMBER}.png" \
+            --data-binary @/tmp/payload.json >/dev/null
           echo "published screenshots/search-${GITHUB_RUN_NUMBER}.png on ${branch}"
