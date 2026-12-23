@@ -671,10 +671,10 @@ index cc2373c..fa7ac31 100644
  }
 diff --git a/scripts/devtools/device-test-server.py b/scripts/devtools/device-test-server.py
 new file mode 100644
-index 0000000..a4b1a83
+index 0000000..1ac75fa
 --- /dev/null
 +++ b/scripts/devtools/device-test-server.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,118 @@
 +#!/usr/bin/env python3
 +"""Test audio server for the Vibe2X device self-test.
 +
@@ -766,6 +766,23 @@ index 0000000..a4b1a83
 +        self.end_headers()
 +
 +
++    def do_POST(self):
++        # The app posts its own log lines here: console output is stripped from
++        # release bundles, so logcat alone carries nothing from the app.
++        path = self.path.split('?')[0]
++        length = int(self.headers.get('Content-Length') or 0)
++        body = self.rfile.read(length).decode('utf-8', 'ignore') if length else ''
++        if path == '/vibe':
++            print(body, flush=True)
++            self.send_response(204)
++            self.send_header('Content-Length', '0')
++            self.end_headers()
++            return
++        self.send_response(404)
++        self.send_header('Content-Length', '0')
++        self.end_headers()
++
++
 +class Server(socketserver.ThreadingTCPServer):
 +    allow_reuse_address = True
 +    daemon_threads = True
@@ -778,10 +795,10 @@ index 0000000..a4b1a83
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..c089da8
+index 0000000..92715dc
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,212 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -808,7 +825,15 @@ index 0000000..c089da8
 +fail() { FAILURES=$((FAILURES + 1)); printf 'FAIL: %s\n' "$*"; }
 +pass() { printf 'PASS: %s\n' "$*"; }
 +
-+collect() { adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true; }
++collect() {
++  # The app posts every VIBETEST line to the test server as well as the console.
++  # console.log is stripped from release bundles, so the server log is the only
++  # channel that carries the app's own view of what it is doing.
++  adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true
++  if [[ -f "$SERVER_LOG" ]]; then
++    grep -o 'VIBETEST {.*}' "$SERVER_LOG" >> "$LOGCAT" 2>/dev/null || true
++  fi
++}
 +events() { grep -o 'VIBETEST {.*}' "$LOGCAT" 2>/dev/null || true; }
 +tracks_seen() { events | grep '"step":"track"' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'; }
 +track_count() { tracks_seen | wc -l | tr -d ' '; }
@@ -852,6 +877,19 @@ index 0000000..c089da8
 +# ---------------------------------------------------------------- 1. background
 +say '1. the queue advances more than once in the background (95 second tracks)'
 +launch queue
++# The app reports through the test server, so a silent server means the
++# reporting channel is broken, not that playback failed. Say which it is.
++beacon=0
++for _ in $(seq 1 25); do
++  collect
++  if events | grep -q '"step":"start"'; then beacon=1; break; fi
++  sleep 1
++done
++if (( beacon == 0 )); then
++  echo 'FAIL: the app never reported to the test server, so nothing below is a behaviour result'
++  exit 3
++fi
++pass 'the app reported to the test server'
 +if wait_for_play 40; then
 +  pass 'playback started'
 +else
@@ -962,6 +1000,10 @@ index 0000000..c089da8
 +  fail 'playback never started on cellular'
 +fi
 +adb shell svc wifi enable || true
++
++say 'app log'
++collect
++events | tail -80 || true
 +
 +say 'result'
 +if (( FAILURES > 0 )); then
@@ -1226,10 +1268,10 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..4b24721
+index 0000000..95db4a8
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,139 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
@@ -1256,8 +1298,16 @@ index 0000000..4b24721
 +const HOST = 'http://10.0.2.2:8099';
 +
 +function log(step: string, data: Record<string, unknown> = {}): void {
-+  // One line per event, JSON after the marker, so adb logcat can be parsed.
-+  console.log(`VIBETEST ${JSON.stringify({ step, at: Date.now(), ...data })}`);
++  // One line per event, JSON after the marker. The console call is for a debug
++  // build; console output is stripped from release bundles, so the line is also
++  // posted to the test server, and that is what the harness reads.
++  const line = `VIBETEST ${JSON.stringify({ step, at: Date.now(), ...data })}`;
++  console.log(line);
++  try {
++    void fetch(`${HOST}/vibe`, { method: 'POST', body: line }).catch(() => undefined);
++  } catch {
++    // no server outside the device job
++  }
 +}
 +
 +function testTrack(n: number, path: string, seconds: number): Track {
