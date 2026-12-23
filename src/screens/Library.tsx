@@ -15,8 +15,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayerClearance } from '../components/player/usePlayerClearance';
 import { useOfflineDownloads } from '../hooks/useOfflineDownloads';
 import type { CollectionParams } from './CollectionDetail';
-import { libraryCollections, LibraryArtist, LibraryAlbum } from './libraryCollections';
-import { Plus, X, Trash2, Pin, Download, ChevronRight, LibraryBig } from 'lucide-react-native';
+import { libraryCollections } from './libraryCollections';
+import {
+  filterLibraryItems,
+  sortLibraryItems,
+  LIBRARY_SORTS,
+  type LibraryItem,
+  type LibrarySort,
+} from './libraryFiltering';
+import { Plus, X, Trash2, Pin, Download, ChevronRight, LibraryBig, Search as SearchIcon } from 'lucide-react-native';
 import { COLORS, SIZES, FONTS, THEME, TYPE } from '../constants/theme';
 import { playlistInitial, playlistName } from '../core/playlistName';
 import { LibraryService } from '../services/LibraryService';
@@ -46,14 +53,6 @@ const SPOTIFY_LOGO = require('../../assets/spotify-full-logo-white.png');
 
 const FILTERS = ['Playlists', 'Artists', 'Albums', 'Local Files'];
 
-type LibraryItem =
-  | { kind: 'playlist'; playlist: Playlist }
-  | { kind: 'artist'; artist: LibraryArtist }
-  | { kind: 'album'; album: LibraryAlbum }
-  | { kind: 'local'; track: Track; source: 'import' | 'local' }
-  | { kind: 'scan' }
-  | { kind: 'empty'; message: string };
-
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { tabBarHeight, contentBottom } = usePlayerClearance();
@@ -61,6 +60,8 @@ export default function LibraryScreen() {
   const { params } = useRoute<RouteProp<{ LibraryTab: { section?: string; sectionRequest?: number } }, 'LibraryTab'>>();
   const navigation = useNavigation<NativeStackNavigationProp<LibraryStackParams>>();
   const [activeFilter, setActiveFilter] = useState('Playlists');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<LibrarySort>('recent');
   useEffect(() => { if (params?.section && FILTERS.includes(params.section)) setActiveFilter(params.section); }, [params?.section, params?.sectionRequest]);
   const { playTrack, currentTrack, isPlaying, togglePlayPause, next } = usePlayer();
   const {
@@ -201,10 +202,22 @@ export default function LibraryScreen() {
     }
   }, [activeFilter, allPlaylists, derived.albums, derived.artists, hasScanned, localTracks, importedTracks]);
 
+  /**
+   * What the list actually renders: the rows for the active filter, reordered by
+   * the sort control, then narrowed by the search box. A search that matches
+   * nothing says so instead of leaving an empty screen.
+   */
+  const visibleItems = useMemo<LibraryItem[]>(() => {
+    const sorted = sortLibraryItems(libraryItems, sort);
+    const matched = filterLibraryItems(sorted, search);
+    if (!search.trim() || matched.length > 0) return matched;
+    return [{ kind: 'empty', message: `Nothing in ${activeFilter} matches "${search.trim()}".` }];
+  }, [activeFilter, libraryItems, search, sort]);
+
   return (
     <View style={styles.container}>
       <FlatList
-        data={libraryItems}
+        data={visibleItems}
         keyExtractor={(item) => {
           switch (item.kind) {
             case 'playlist': return `playlist:${item.playlist.id}`;
@@ -212,7 +225,7 @@ export default function LibraryScreen() {
             case 'album': return `album:${item.album.name}:${item.album.artist}`;
             case 'local': return `local:${item.source}:${item.track.id}`;
             case 'scan': return 'scan';
-            case 'empty': return `empty:${activeFilter}`;
+            case 'empty': return `empty:${activeFilter}:${search}:${item.message}`;
           }
         }}
         initialNumToRender={12}
@@ -232,6 +245,32 @@ export default function LibraryScreen() {
                 <Text style={styles.headerTitle} accessibilityRole="header">Library</Text>
                 <Text style={styles.headerSubtitle}>Playlists and albums, yours to keep.</Text>
               </View>
+            </View>
+            {/* Spotify puts search inside Your Library; it filters as you type
+                and stays visible so it can be cleared without hunting. */}
+            <View style={styles.searchBox}>
+              <SearchIcon color={THEME.text.secondary} size={18} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search in Library"
+                placeholderTextColor={COLORS.text.secondary}
+                value={search}
+                onChangeText={setSearch}
+                autoCorrect={false}
+                returnKeyType="search"
+                accessibilityLabel="Search your library"
+              />
+              {search.length > 0 && (
+                <TouchableOpacity
+                  style={styles.searchClear}
+                  onPress={() => { setSearch(''); Keyboard.dismiss(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear library search"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <X color={COLORS.text.secondary} size={16} />
+                </TouchableOpacity>
+              )}
             </View>
             <View style={styles.shortcuts}>
               <TouchableOpacity style={styles.shortcut} accessibilityRole="button" accessibilityLabel="Open downloads and storage" onPress={() => navigation.navigate('DownloadsStorage')}>
@@ -300,7 +339,26 @@ export default function LibraryScreen() {
                 ))}
               </View>
             </View>
-            {activeFilter === 'Playlists' && allPlaylists.length <= 1 && (
+            <View style={styles.sortRow}>
+              <Text style={styles.sortLabel}>SORT</Text>
+              {LIBRARY_SORTS.map((option) => {
+                const active = sort === option.id;
+                return (
+                  <TouchableOpacity
+                    key={option.id}
+                    onPress={() => setSort(option.id)}
+                    style={styles.sortOption}
+                    hitSlop={{ top: 8, bottom: 8 }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`Sort by ${option.label}`}
+                  >
+                    <Text style={[styles.sortOptionText, active && styles.sortOptionTextActive]}>{option.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {activeFilter === 'Playlists' && allPlaylists.length <= 1 && !search.trim() && (
               <Text style={styles.collectionEmpty}>Your own playlists land here. Tap New playlist to make the first one.</Text>
             )}
             <View style={styles.collectionHeader}>
@@ -493,7 +551,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.text.secondary,
   },
-  filtersContainer: { marginBottom: SIZES.md },
+  filtersContainer: { marginBottom: SIZES.sm },
+  searchBox: {
+    flexDirection: 'row', alignItems: 'center', gap: SIZES.sm, minHeight: 44,
+    paddingHorizontal: SIZES.sm + 4, borderRadius: SIZES.radius.md,
+    backgroundColor: THEME.surface.raised, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.border.glass, marginBottom: SIZES.md,
+  },
+  searchInput: {
+    flex: 1, paddingVertical: SIZES.sm, fontFamily: FONTS.regular, fontSize: 15, color: COLORS.text.primary,
+  },
+  searchClear: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  sortRow: { flexDirection: 'row', alignItems: 'center', gap: SIZES.md - 4, marginBottom: SIZES.sm },
+  sortLabel: { ...TYPE.caption, letterSpacing: 1.4, color: THEME.text.secondary },
+  sortOption: { minHeight: 32, justifyContent: 'center' },
+  sortOptionText: { fontFamily: FONTS.regular, fontSize: 13, color: THEME.text.secondary },
+  sortOptionTextActive: { fontFamily: FONTS.medium, color: THEME.accent.action },
   playlistActions: {
     flexDirection: 'row',
     alignItems: 'center',
