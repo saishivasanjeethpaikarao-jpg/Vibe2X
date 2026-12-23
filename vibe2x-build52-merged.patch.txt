@@ -99,7 +99,7 @@ index 4ccab16..dc6c5e6 100644
  
      Function("playerClearNext") {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
-index ac7e348..98dfd00 100644
+index ac7e348..6782303 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 @@ -1,7 +1,9 @@
@@ -137,7 +137,7 @@ index ac7e348..98dfd00 100644
    /**
     * The next song, already resolved, waiting for this one to end.
     *
-@@ -64,7 +77,81 @@ class VibePlayer(
+@@ -64,7 +77,98 @@ class VibePlayer(
     */
    private var next: NextSource? = null
  
@@ -217,10 +217,27 @@ index ac7e348..98dfd00 100644
 +    }
 +    return true
 +  }
++
++  /**
++   * A stream that ends well before the position it was supposed to reach was
++   * cut. Ask for it again once, from where it stopped.
++   */
++  private fun retryIfEndedEarly() {
++    val url = currentUrl ?: return
++    if (retriedUrl == url || isLocal(url)) return
++    val duration = player.duration
++    val position = maxOf(player.currentPosition, lastPositionMs)
++    val early = duration == C.TIME_UNSET || duration <= 0L || position < duration - 2_000L
++    if (!early || position <= 0L) return
++    retriedUrl = url
++    lastPositionMs = position
++    onStatus(lastStatus + mapOf("endedEarly" to true, "recovering" to true))
++    load(url, currentHeaders, position, true, currentTrackId)
++  }
  
    private val appContext = context.applicationContext
  
-@@ -88,12 +175,7 @@ class VibePlayer(
+@@ -88,12 +192,11 @@ class VibePlayer(
        if (playbackState == Player.STATE_ENDED) {
          stopTicking()
          // The next song starts here, with no JavaScript involved.
@@ -230,11 +247,15 @@ index ac7e348..98dfd00 100644
 -          Log.i("Vibe2XPlayer", "advancing to the next song natively")
 -          load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
 -        }
-+        startNext()
++        if (startNext()) return
++        // Nothing was armed. A stream that ends before its own duration was
++        // cut, not finished: retry it once from where it stopped, which is the
++        // difference between a song that stops halfway and one that carries on.
++        retryIfEndedEarly()
        }
      }
  
-@@ -102,6 +184,26 @@ class VibePlayer(
+@@ -102,6 +205,26 @@ class VibePlayer(
        // Publish what the player was doing, then the error on top of it: the
        // app shows this line to the user, so it has to carry both.
        report()
@@ -261,7 +282,7 @@ index ac7e348..98dfd00 100644
        onStatus(
          lastStatus + mapOf(
            "error" to (error.errorCodeName ?: "error"),
-@@ -159,6 +261,13 @@ class VibePlayer(
+@@ -159,6 +282,13 @@ class VibePlayer(
        // A path with no scheme would otherwise be read as a relative URL and
        // handed to the network source.
        val resolvedUrl = if (url.contains("://")) url else "file://$url"
@@ -275,7 +296,7 @@ index ac7e348..98dfd00 100644
        player.setMediaSource(
          mediaSourceFactory().createMediaSource(MediaItem.fromUri(resolvedUrl))
        )
-@@ -189,9 +298,7 @@ class VibePlayer(
+@@ -189,9 +319,7 @@ class VibePlayer(
        handler.post { skipToNext() }
        return true
      }
@@ -286,7 +307,7 @@ index ac7e348..98dfd00 100644
    }
  
    fun play() {
-@@ -239,8 +346,25 @@ class VibePlayer(
+@@ -239,8 +367,25 @@ class VibePlayer(
    }
  
    /** Give the player the next song, so it can start it without JS. */
@@ -314,7 +335,7 @@ index ac7e348..98dfd00 100644
      return true
    }
  
-@@ -265,6 +389,9 @@ class VibePlayer(
+@@ -265,6 +410,9 @@ class VibePlayer(
        "positionMs" to player.currentPosition,
        "durationMs" to player.duration.coerceAtLeast(0L),
      )
@@ -862,10 +883,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..5a6caed
+index 0000000..9170e7f
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,231 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -936,7 +957,10 @@ index 0000000..5a6caed
 +
 +background() { adb shell input keyevent KEYCODE_HOME; sleep 1; }
 +session_dump() { adb shell dumpsys media_session 2>/dev/null; }
-+app_session() { session_dump | grep -i -A3 "$PKG"; }
++# The app's own session record, not just its name anywhere in the dump: the
++# audio-playback section also names the package, and matching that made this
++# check pass on a build that had no session at all.
++app_session() { session_dump | sed -n '/Sessions Stack/,/^Audio playback/p' | grep -i -B2 -A12 "$PKG"; }
 +
 +say 'install'
 +echo "APK under test: ${APK:-<none>}"
@@ -1351,15 +1375,17 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..95db4a8
+index 0000000..dc68ff2
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,152 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
 +import { playbackEngine } from '../playback/PlaybackEngine';
-+import { hasNativePlayer } from '../playback/nativePlayer';
++import { hasNativePlayer, nativePlayerStatus } from '../playback/nativePlayer';
++import { canUseNativeMediaCard, isNativeMediaCardEnabled } from '../playback/nativeMediaCard';
++import { readMediaCardState } from '../../modules/media-session';
 +import { LibraryService } from '../services/LibraryService';
 +import type { Track } from '../core/types';
 +
@@ -1456,6 +1482,12 @@ index 0000000..95db4a8
 +        hasNativePlayer: hasNativePlayer(),
 +        usingNative: playbackEngine.isUsingNativePlayer(),
 +        schema: settings.settingsSchemaVersion,
++        // Whether the app can put a card on the system at all, and what the
++        // card thinks it is doing. Without this a build with no session is
++        // indistinguishable from one whose session is empty.
++        cardApi: canUseNativeMediaCard(),
++        cardEnabled: isNativeMediaCardEnabled(),
++        cardState: readMediaCardState(),
 +      });
 +
 +      // The cut scenario: the server closes the connection part way through the
@@ -1485,6 +1517,11 @@ index 0000000..95db4a8
 +        id: player.currentTrack?.id ?? null,
 +        playing: player.isPlaying,
 +        usingNative: playbackEngine.isUsingNativePlayer(),
++        cardState: readMediaCardState(),
++        // What the native player itself reports: position, ended, error. A
++        // stream that dies without an error and without an advance is only
++        // visible here.
++        native: nativePlayerStatus(),
 +      });
 +    }, 5000);
 +    return () => clearInterval(timer);
