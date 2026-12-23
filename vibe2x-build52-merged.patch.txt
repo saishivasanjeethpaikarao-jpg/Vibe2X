@@ -21,7 +21,7 @@ index 3e11691..f9d243e 100644
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
 diff --git a/app.json b/app.json
-index f91d7fe..809470e 100644
+index f91d7fe..c42a231 100644
 --- a/app.json
 +++ b/app.json
 @@ -6,7 +6,7 @@
@@ -29,7 +29,7 @@ index f91d7fe..809470e 100644
        "ios"
      ],
 -    "version": "0.1.53",
-+    "version": "0.1.52",
++    "version": "0.1.54",
      "orientation": "portrait",
      "scheme": [
        "vibe2x",
@@ -38,7 +38,7 @@ index f91d7fe..809470e 100644
      "ios": {
        "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
 -      "buildNumber": "53",
-+      "buildNumber": "52",
++      "buildNumber": "54",
        "supportsTablet": true,
        "infoPlist": {
          "UIBackgroundModes": [
@@ -47,7 +47,7 @@ index f91d7fe..809470e 100644
      },
      "android": {
 -      "versionCode": 53,
-+      "versionCode": 52,
++      "versionCode": 54,
        "adaptiveIcon": {
          "backgroundColor": "#000000",
          "foregroundImage": "./assets/android-icon-foreground.png",
@@ -83,6 +83,20 @@ index 70f3c33..95575a5 100644
 +  // a song without JavaScript. Same module the JS bridge already uses.
 +  implementation project(':note-native')
  }
+diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
+index 6265b56..4133c6b 100644
+--- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
++++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
+@@ -112,6 +112,9 @@ object MediaSessionBridge {
+       true
+     } catch (error: Throwable) {
+       // A service that cannot start leaves the old card in charge, not a crash.
++      // It also leaves the app with no card at all, so the reason has to be
++      // visible somewhere: logcat is what the device job reads.
++      android.util.Log.w("Vibe2XCard", "the card service did not start", error)
+       false
+     }
+   }
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
 index 4ccab16..dc6c5e6 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
@@ -98,6 +112,29 @@ index 4ccab16..dc6c5e6 100644
      }
  
      Function("playerClearNext") {
+diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
+index 2cad27a..a0e217d 100644
+--- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
++++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibeMediaSessionService.kt
+@@ -45,7 +45,9 @@ class VibeMediaSessionService : MediaSessionService() {
+         }
+       )
+     } catch (error: Throwable) {
+-      // No foreground, no card. Stop quietly and let the old card run.
++      // No foreground, no card. Stop, and say why: a card that never appears
++      // is indistinguishable from one that was never asked for.
++      android.util.Log.w("Vibe2XCard", "no foreground service, so no card", error)
+       stopSelf()
+       return
+     }
+@@ -65,6 +67,7 @@ class VibeMediaSessionService : MediaSessionService() {
+       session = built
+       MediaSessionBridge.attach(this, built, player)
+     } catch (error: Throwable) {
++      android.util.Log.w("Vibe2XCard", "the media session could not be built", error)
+       MediaSessionBridge.detach()
+       session = null
+       stopSelf()
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 index ac7e348..6782303 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
@@ -883,10 +920,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..9170e7f
+index 0000000..bcce8a1
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,242 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -924,6 +961,13 @@ index 0000000..9170e7f
 +  # channel that carries the app's own view of what it is doing. Only this
 +  # launch's lines are read: see SERVER_MARK.
 +  adb logcat -d -s ReactNativeJS:V > "$LOGCAT" 2>/dev/null || true
++  # The native side is where a card that never appears explains itself, and it
++  # logs under its own tags, not ReactNativeJS.
++  local pid
++  pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
++  if [[ -n "$pid" ]]; then
++    adb logcat -d --pid="$pid" 2>/dev/null | grep -E 'Vibe2X|Vibe2XCard|MediaSession|ExoPlayer' >> "$LOGCAT" || true
++  fi
 +  if [[ -f "$SERVER_LOG" ]]; then
 +    tail -n +$((SERVER_MARK + 1)) "$SERVER_LOG" 2>/dev/null       | grep -o 'VIBETEST {.*}' >> "$LOGCAT" 2>/dev/null || true
 +  fi
@@ -933,10 +977,14 @@ index 0000000..9170e7f
 +track_count() { tracks_seen | wc -l | tr -d ' '; }
 +
 +wait_for_play() { # wait_for_play <seconds>
++  # Playback has started only when the app says a beat with playing true. A
++  # track event is written when a song is selected, before anything plays, so
++  # counting that as "playback started" let a build that never played pass this
++  # check. It did, and it was fair criticism.
 +  local i=0
 +  while (( i < $1 )); do
 +    collect
-+    if events | grep -q '"step":"track"'; then return 0; fi
++    if events | grep -q '"step":"beat".*"playing":true'; then return 0; fi
 +    sleep 1
 +    i=$((i + 1))
 +  done
@@ -991,7 +1039,7 @@ index 0000000..9170e7f
 +if wait_for_play 40; then
 +  pass 'playback started'
 +else
-+  fail 'playback never started, so the background check could not run'
++  fail 'playback never started (no beat said playing true), so the background check could not run'
 +fi
 +sleep 3
 +background
@@ -1014,7 +1062,7 @@ index 0000000..9170e7f
 +# ------------------------------------------------------------------ 2. transport
 +say '2. media session and its transport controls while backgrounded'
 +launch queue
-+wait_for_play 40 || fail 'playback never started for the transport check'
++wait_for_play 40 || fail 'playback never started for the transport check (no beat said playing true)'
 +sleep 2
 +background
 +if app_session | grep -q "$PKG"; then
@@ -1729,10 +1777,52 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..925db17 100644
+index 10890ae..8c23272 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
-@@ -45,9 +45,10 @@ import { isAppInBackground } from '../core/appVisibility';
+@@ -11,6 +11,41 @@ import React, {
+ import * as Network from 'expo-network';
+ import { AccessibilityInfo, AppState, Platform } from 'react-native';
+ import { AppError, appErrorWithMessage, messageFor, toAppError } from '../core/errors';
++
++/**
++ * A promise that always ends.
++ *
++ * Resolving a stream or loading a song is a promise to the screen: while it is
++ * pending the player shows a spinner and a play button that cannot be pressed.
++ * If the promise never settles, that promise is broken and the screen spins
++ * forever, which is what he photographed. Every wait that can be seen is given
++ * a deadline, and the deadline fails the same way a real error does: a true
++ * line, a retry, and a way out.
++ */
++function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
++  return new Promise<T>((resolve, reject) => {
++    const timer = setTimeout(() => {
++      reject(
++        new AppError('timeout', `${what} did not finish in ${Math.round(ms / 1000)}s`, {
++          detail: `${what} timed out after ${Math.round(ms / 1000)}s`,
++        }),
++      );
++    }, ms);
++    promise.then(
++      (value) => {
++        clearTimeout(timer);
++        resolve(value);
++      },
++      (error) => {
++        clearTimeout(timer);
++        reject(error);
++      },
++    );
++  });
++}
++
++/** How long a resolve or a load may take before the screen says so. */
++const LOAD_DEADLINE_MS = 20_000;
+ import { RepeatMode, Track } from '../core/types';
+ import { flushWrites, readJson, writeJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
+ import { playbackEngine, IDLE_STATUS, PlaybackStatus } from '../playback/PlaybackEngine';
+@@ -45,9 +80,10 @@ import { isAppInBackground } from '../core/appVisibility';
  import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
  import { onNativeTransport } from '../playback/nativePlayer';
  import { cardArtworkUri } from '../playback/cardArtwork';
@@ -1745,7 +1835,7 @@ index 10890ae..925db17 100644
  import { streamResolver } from '../providers/stream/StreamResolver';
  import { recordPlaybackProblem } from '../playback/diagnostics';
  import { downloadManager, offlineMediaService } from '../offline/runtime';
-@@ -284,6 +285,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -284,6 +320,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    const attemptMeta = useRef<{ url: string; resolvedAt: number; hadExpire: boolean; network: string | null } | null>(null);
    /** The load id whose URL has already been re-resolved and compared. */
    const reResolvedFor = useRef<number | null>(null);
@@ -1754,7 +1844,7 @@ index 10890ae..925db17 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +347,85 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +382,85 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -1840,7 +1930,7 @@ index 10890ae..925db17 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -367,22 +436,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +471,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
@@ -1864,7 +1954,7 @@ index 10890ae..925db17 100644
        } else {
          // Nothing is next, so the end of this song belongs to JavaScript.
          playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +445,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -391,6 +480,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      });
    }, []);
  
@@ -1882,7 +1972,7 @@ index 10890ae..925db17 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +569,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +604,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -1906,7 +1996,57 @@ index 10890ae..925db17 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -730,6 +796,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -686,7 +787,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+           if (!transition.current.isCurrent(id)) return;
+           if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
+         }
+-        stream ??= await MusicService.resolveStream(track, controller.signal);
++        stream ??= await withDeadline(
++          MusicService.resolveStream(track, controller.signal),
++          LOAD_DEADLINE_MS,
++          'Resolving the stream',
++        );
+         if (!transition.current.isCurrent(id)) return; // superseded by a newer load
+         attemptMeta.current = {
+           url: stream.url,
+@@ -699,19 +804,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         transition.current.advance(id, 'preparing');
+         setTransitionState('preparing');
+ 
+-        await playbackEngine.load(track, stream, {
+-          autoPlay: options.autoPlay,
+-          startPosition: options.startPosition,
+-          isCurrent: () => transition.current.isCurrent(id),
+-          onMilestone: (stage) => {
+-            if (!transition.current.isCurrent(id)) return;
+-            timing.mark(stage);
+-            if (stage === 'nativeLoadStart' || stage === 'nativeReady') {
+-              transition.current.advance(id, 'buffering');
+-              setTransitionState('buffering');
+-            }
+-          },
+-        });
++        await withDeadline(
++          playbackEngine.load(track, stream, {
++            autoPlay: options.autoPlay,
++            startPosition: options.startPosition,
++            isCurrent: () => transition.current.isCurrent(id),
++            onMilestone: (stage) => {
++              if (!transition.current.isCurrent(id)) return;
++              timing.mark(stage);
++              if (stage === 'nativeLoadStart' || stage === 'nativeReady') {
++                transition.current.advance(id, 'buffering');
++                setTransitionState('buffering');
++              }
++            },
++          }),
++          LOAD_DEADLINE_MS,
++          'Loading the song',
++        );
+         if (!transition.current.isCurrent(id)) return;
+ 
+         timing.finish('playing');
+@@ -730,6 +839,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -1914,7 +2054,7 @@ index 10890ae..925db17 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +838,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +881,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -1943,7 +2083,20 @@ index 10890ae..925db17 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -1014,6 +1103,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -785,7 +917,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+           reResolvedFor.current = id;
+           compared = true;
+           try {
+-            const fresh = await MusicService.resolveStream(track, controller.signal);
++            const fresh = await withDeadline(
++              MusicService.resolveStream(track, controller.signal),
++              LOAD_DEADLINE_MS,
++              'Resolving a fresh stream',
++            );
+             freshUrl = fresh.url;
+           } catch {
+             freshUrl = null;
+@@ -1014,6 +1150,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -1962,7 +2115,7 @@ index 10890ae..925db17 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1262,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1309,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
