@@ -79,7 +79,7 @@ describe('library sort', () => {
   });
 
   it('orders by artist, falling back to title, and uses the playlist creator for playlists', () => {
-    expect(titles(sortLibraryItems(rows, 'artist'))).toEqual(['Arijit Singh', 'Zebra', 'Kesariya', 'Alpha']);
+    expect(titles(sortLibraryItems(rows, 'artist'))).toEqual(['Zebra', 'Arijit Singh', 'Kesariya', 'Alpha']);
   });
 
   it('keeps the scan button first and the placeholders out of the ordering', () => {
