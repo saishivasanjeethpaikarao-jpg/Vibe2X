@@ -71,8 +71,20 @@ index 0000000..529bc3c
 +## 0.1.49 investigation baseline
 +
 +The public GitHub release delivers `Vibe2X-0.1.49-android-49.apk`, 55,277,360 bytes; its SHA-256 matches the release metadata. The live in-app manifest and its `/apk` route serve 0.1.38, not 0.1.49. Both APKs use the same certificate. Those checks do not show which file reached the phone or why its Package Installer rejected it.
+diff --git a/modules/media-session/android/build.gradle b/modules/media-session/android/build.gradle
+index 70f3c33..95575a5 100644
+--- a/modules/media-session/android/build.gradle
++++ b/modules/media-session/android/build.gradle
+@@ -24,4 +24,7 @@ dependencies {
+   // sources on this module's compile classpath, and datasource comes in with
+   // exoplayer, so this one line is what VibePlayer needs.
+   implementation "androidx.media3:media3-exoplayer:1.9.0"
++  // The extractor, so this player can resolve a fresh stream URL at the end of
++  // a song without JavaScript. Same module the JS bridge already uses.
++  implementation project(':note-native')
+ }
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
-index 4ccab16..330477d 100644
+index 4ccab16..dc6c5e6 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
 @@ -69,8 +69,8 @@ class MediaSessionModule : Module() {
@@ -81,13 +93,13 @@ index 4ccab16..330477d 100644
       */
 -    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String ->
 -      vibePlayer?.setNext(url, headers, trackId) ?: false
-+    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String, freshUntil: Double, networkKey: String ->
-+      vibePlayer?.setNext(url, headers, trackId, freshUntil.toLong(), networkKey) ?: false
++    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String, freshUntil: Double, networkKey: String, sourceId: String, provider: String ->
++      vibePlayer?.setNext(url, headers, trackId, freshUntil.toLong(), networkKey, sourceId, provider) ?: false
      }
  
      Function("playerClearNext") {
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
-index ac7e348..1e28c96 100644
+index ac7e348..80aafa3 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 +++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
 @@ -1,7 +1,9 @@
@@ -100,76 +112,175 @@ index ac7e348..1e28c96 100644
  import android.os.Looper
  import androidx.media3.common.AudioAttributes
  import androidx.media3.common.C
-@@ -64,7 +66,17 @@ class VibePlayer(
+@@ -13,6 +15,8 @@ import androidx.media3.datasource.DefaultHttpDataSource
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+ import android.util.Log
++import expo.modules.notenative.StreamResolve
++import java.util.concurrent.Executors
+ 
+ /**
+  * The player the app owns.
+@@ -64,7 +68,78 @@ class VibePlayer(
     */
    private var next: NextSource? = null
  
 -  data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String)
-+  data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String,
-+    val deadlineElapsed: Long, val networkKey: String)
++  data class NextSource(
++    val url: String,
++    val headers: Map<String, String>?,
++    val trackId: String,
++    val deadlineElapsed: Long,
++    val networkKey: String,
++    val sourceId: String,
++    val provider: String,
++  )
 +
-+  private fun takeFreshNext(): NextSource? {
-+    val upcoming = next ?: return null
-+    next = null
-+    if (SystemClock.elapsedRealtime() >= upcoming.deadlineElapsed) return null
++  /** Resolving a fresh URL is a network round trip, so it never runs on main. */
++  private val resolverThread = Executors.newSingleThreadExecutor()
++
++  private fun currentNetworkKey(): String? {
 +    val manager = appContext.getSystemService(ConnectivityManager::class.java)
-+    val networkKey = try { manager?.activeNetwork?.networkHandle?.toString() } catch (_: SecurityException) { null }
-+    return upcoming.takeIf { it.networkKey == networkKey }
++    return try { manager?.activeNetwork?.networkHandle?.toString() } catch (_: SecurityException) { null }
++  }
++
++  private fun isLocal(url: String): Boolean =
++    url.startsWith("file://") || url.startsWith("content://") || url.startsWith("/")
++
++  /**
++   * The URL to play for `upcoming`, resolved again if the one we hold is dead.
++   *
++   * The arm is made when a song starts, and a song can be longer than the
++   * window a resolved URL is trusted for; the network can also change under it.
++   * Either way the fix is the same one Retry does by hand: ask for a fresh URL
++   * at the moment it is needed, here, where Android still runs this code while
++   * JavaScript is suspended.
++   */
++  private fun urlFor(upcoming: NextSource): Pair<String, Map<String, String>?>? {
++    if (isLocal(upcoming.url)) return upcoming.url to upcoming.headers
++    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed
++    val sameNetwork = upcoming.networkKey == currentNetworkKey()
++    if (fresh && sameNetwork) return upcoming.url to upcoming.headers
++    Log.i("Vibe2XPlayer", "armed URL is stale (fresh=$fresh, sameNetwork=$sameNetwork); resolving again natively")
++    if (upcoming.provider == "youtube" && upcoming.sourceId.isNotBlank()) {
++      val result = StreamResolve.resolve(upcoming.sourceId)
++      val url = result["url"] as? String
++      if (!url.isNullOrBlank()) {
++        val agent = result["userAgent"] as? String
++        val headers = if (agent.isNullOrBlank()) upcoming.headers else mapOf("User-Agent" to agent)
++        return url to headers
++      }
++      Log.w("Vibe2XPlayer", "native re-resolve failed: ${result["reason"]}")
++    }
++    return if (sameNetwork) upcoming.url to upcoming.headers else null
++  }
++
++  /** Take the queued next song and start it, re-resolving if it has gone stale. */
++  private fun startNext(): Boolean {
++    val upcoming = next ?: return false
++    next = null
++    if (isLocal(upcoming.url)) {
++      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
++    }
++    val fresh = SystemClock.elapsedRealtime() < upcoming.deadlineElapsed
++    val sameNetwork = upcoming.networkKey == currentNetworkKey()
++    if (fresh && sameNetwork) {
++      return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
++    }
++    resolverThread.execute {
++      val resolved = urlFor(upcoming)
++      onMain {
++        if (resolved != null) {
++          Log.i("Vibe2XPlayer", "advancing to the next song after a native re-resolve")
++          load(resolved.first, resolved.second, 0, true, upcoming.trackId)
++        }
++      }
++    }
++    return true
 +  }
  
    private val appContext = context.applicationContext
  
-@@ -88,9 +100,8 @@ class VibePlayer(
+@@ -88,12 +163,7 @@ class VibePlayer(
        if (playbackState == Player.STATE_ENDED) {
          stopTicking()
          // The next song starts here, with no JavaScript involved.
 -        val upcoming = next
-+        val upcoming = takeFreshNext()
-         if (upcoming != null) {
+-        if (upcoming != null) {
 -          next = null
-           Log.i("Vibe2XPlayer", "advancing to the next song natively")
-           load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
-         }
-@@ -189,8 +200,7 @@ class VibePlayer(
+-          Log.i("Vibe2XPlayer", "advancing to the next song natively")
+-          load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+-        }
++        startNext()
+       }
+     }
+ 
+@@ -189,9 +259,7 @@ class VibePlayer(
        handler.post { skipToNext() }
        return true
      }
 -    val upcoming = next ?: return false
 -    next = null
-+    val upcoming = takeFreshNext() ?: return false
-     return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+-    return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
++    return startNext()
    }
  
-@@ -239,8 +249,10 @@ class VibePlayer(
+   fun play() {
+@@ -239,8 +307,25 @@ class VibePlayer(
    }
  
    /** Give the player the next song, so it can start it without JS. */
 -  fun setNext(url: String, headers: Map<String, String>?, trackId: String): Boolean {
 -    onMain { next = NextSource(url, headers, trackId) }
-+  fun setNext(url: String, headers: Map<String, String>?, trackId: String, freshUntilMs: Long, networkKey: String): Boolean {
-+    val remainingMs = (freshUntilMs - System.currentTimeMillis()).coerceIn(0L, 60_000L)
++  /**
++   * Give the player the next song, so it can start it without JavaScript.
++   *
++   * The URL is kept even after its freshness window passes: the player holds
++   * what it needs to resolve a fresh one itself, which is the difference
++   * between a queue that advances in the background and one that stops.
++   */
++  fun setNext(
++    url: String,
++    headers: Map<String, String>?,
++    trackId: String,
++    freshUntilMs: Long,
++    networkKey: String,
++    sourceId: String,
++    provider: String,
++  ): Boolean {
++    val remainingMs = (freshUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
 +    val deadline = SystemClock.elapsedRealtime() + remainingMs
-+    onMain { next = if (remainingMs > 0) NextSource(url, headers, trackId, deadline, networkKey) else null }
++    onMain { next = NextSource(url, headers, trackId, deadline, networkKey, sourceId, provider) }
      return true
    }
  
 diff --git a/modules/media-session/index.ts b/modules/media-session/index.ts
-index eea3ca9..c9bb2d7 100644
+index eea3ca9..7359153 100644
 --- a/modules/media-session/index.ts
 +++ b/modules/media-session/index.ts
-@@ -87,8 +87,8 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
+@@ -87,8 +87,18 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
    }
  }
  
 -export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
 -  try { return MediaSessionModule?.playerSetNext(url, headers, trackId) ?? false; } catch { return false; }
-+export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean {
-+  try { return MediaSessionModule?.playerSetNext(url, headers, trackId, freshUntil, networkKey) ?? false; } catch { return false; }
++export function nativePlayerSetNext(
++  url: string,
++  headers: Record<string, string>,
++  trackId: string,
++  freshUntil: number,
++  networkKey: string,
++  sourceId: string,
++  provider: string,
++): boolean {
++  try {
++    return MediaSessionModule?.playerSetNext(url, headers, trackId, freshUntil, networkKey, sourceId, provider) ?? false;
++  } catch { return false; }
  }
  
  export function nativePlayerClearNext(): boolean {
 diff --git a/modules/media-session/src/MediaSessionModule.ts b/modules/media-session/src/MediaSessionModule.ts
-index f17cd8f..d0f1e15 100644
+index f17cd8f..6503cfb 100644
 --- a/modules/media-session/src/MediaSessionModule.ts
 +++ b/modules/media-session/src/MediaSessionModule.ts
 @@ -11,7 +11,7 @@ declare class MediaSessionNativeModule extends NativeModule<{
@@ -177,12 +288,12 @@ index f17cd8f..d0f1e15 100644
    state(): MediaCardNativeState | null;
    playerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string): boolean;
 -  playerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean;
-+  playerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean;
++  playerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string, sourceId: string, provider: string): boolean;
    playerClearNext(): boolean;
    playerPlay(): boolean;
    playerPause(): boolean;
 diff --git a/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt b/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
-index 6ed0f8d..9f91079 100644
+index 6ed0f8d..3ae510f 100644
 --- a/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
 +++ b/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
 @@ -1,11 +1,14 @@
@@ -200,7 +311,22 @@ index 6ed0f8d..9f91079 100644
  import java.net.HttpURLConnection
  import java.net.URL
  import org.schabi.newpipe.extractor.NewPipe
-@@ -67,6 +70,18 @@ class NoteNativeModule : Module() {
+@@ -42,14 +45,6 @@ import java.io.IOException
+  */
+ class NoteNativeModule : Module() {
+ 
+-  private companion object {
+-    /** Guards one-time NewPipe.init across concurrent resolves. */
+-    val initLock = Any()
+-
+-    @Volatile
+-    var initialized = false
+-  }
+-
+   override fun definition() = ModuleDefinition {
+     Name("NoteNative")
+ 
+@@ -67,6 +62,18 @@ class NoteNativeModule : Module() {
        resolveYouTubeStream(videoId)
      }
  
@@ -219,7 +345,7 @@ index 6ed0f8d..9f91079 100644
      // Average colour of a cover, so the now-playing screen can tint itself from
      // the artwork. BitmapFactory does the decode on the device: no new
      // dependency, and a cover that cannot be fetched simply reports null.
-@@ -75,6 +90,33 @@ class NoteNativeModule : Module() {
+@@ -75,6 +82,33 @@ class NoteNativeModule : Module() {
      }
    }
  
@@ -253,6 +379,260 @@ index 6ed0f8d..9f91079 100644
    /**
     * The average colour of a cover, or the reason there is none.
     *
+@@ -125,108 +159,7 @@ class NoteNativeModule : Module() {
+     }
+   }
+ 
+-  private fun ensureInitialized() {
+-    if (initialized) return
+-    synchronized(initLock) {
+-      if (initialized) return
+-      NewPipe.init(
+-        NoteNativeDownloader(),
+-        Localization("en", "US"),
+-        ContentCountry("US")
+-      )
+-      initialized = true
+-    }
+-  }
+-
+-  private fun resolveYouTubeStream(videoId: String): Map<String, Any?> {
+-    if (videoId.isBlank()) {
+-      return failure("invalid_id", "No video id supplied")
+-    }
+-
+-    return try {
+-      ensureInitialized()
+-
+-      val url = "https://www.youtube.com/watch?v=$videoId"
+-      val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+-
+-      when (info.streamType) {
+-        StreamType.LIVE_STREAM,
+-        StreamType.AUDIO_LIVE_STREAM ->
+-          return failure("live_stream", "Live streams are not supported yet")
+-        StreamType.NONE ->
+-          return failure("unsupported", "No playable stream for this item")
+-        else -> Unit
+-      }
+-
+-      val best = bestProgressiveAudio(info.audioStreams)
+-        ?: return failure(
+-          "no_audio_stream",
+-          "No progressive audio stream available for this track"
+-        )
+-
+-      mapOf(
+-        "ok" to true,
+-        "url" to best.content,
+-        "mimeType" to best.format?.mimeType,
+-        "bitrate" to best.averageBitrate,
+-        "durationSeconds" to info.duration,
+-        "title" to info.name,
+-        "uploader" to info.uploaderName,
+-        "streamType" to info.streamType.name,
+-        "extractor" to "NewPipeExtractor/v0.26.5",
+-        // googlevideo ties a stream URL to the client that asked for it, so the
+-        // player has to fetch it with the same User-Agent or it gets a 403.
+-        "userAgent" to NoteNativeDownloader.USER_AGENT
+-      )
+-    } catch (e: Throwable) {
+-      classify(e)
+-    }
+-  }
+-
+-  /**
+-   * expo-audio plays progressive HTTP sources. DASH/HLS entries would resolve
+-   * fine here but fail at playback, so they are filtered out rather than
+-   * handed to the player.
+-   */
+-  private fun bestProgressiveAudio(streams: List<AudioStream>?): AudioStream? =
+-    streams
+-      ?.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+-      ?.filter { it.isUrl && !it.content.isNullOrBlank() }
+-      ?.maxByOrNull { it.averageBitrate }
+-
+-  /**
+-   * Map extractor and transport failures onto a small closed set of reasons the
+-   * TypeScript layer converts into Vibe2X's existing AppError kinds.
+-   *
+-   * The original message is always carried through -- nothing is swallowed.
+-   */
+-  private fun classify(e: Throwable): Map<String, Any?> {
+-    val message = e.message ?: e.javaClass.simpleName
+-
+-    val reason = when (e) {
+-      is GeographicRestrictionException -> "geo_restricted"
+-      is AgeRestrictedContentException -> "age_restricted"
+-      is PaidContentException,
+-      is YoutubeMusicPremiumContentException -> "paid_content"
+-      is PrivateContentException -> "private_content"
+-      is AccountTerminatedException -> "unavailable"
+-      is SignInConfirmNotBotException -> "sign_in_required"
+-      is ReCaptchaException -> "rate_limited"
+-      is ContentNotSupportedException -> "unsupported"
+-      is ContentNotAvailableException -> "unavailable"
+-      is ExtractionException -> "extraction_failed"
+-      is IOException -> "network"
+-      else -> "unknown"
+-    }
+-
+-    return failure(reason, message, e.javaClass.name)
+-  }
++  /** The extractor lives in StreamResolve so the media session can use it too. */
++  private fun resolveYouTubeStream(videoId: String): Map<String, Any?> = StreamResolve.resolve(videoId)
+ 
+-  private fun failure(reason: String, message: String, exception: String? = null) =
+-    mapOf(
+-      "ok" to false,
+-      "reason" to reason,
+-      "message" to message,
+-      "exception" to exception
+-    )
+ }
+diff --git a/modules/note-native/android/src/main/java/expo/modules/notenative/StreamResolve.kt b/modules/note-native/android/src/main/java/expo/modules/notenative/StreamResolve.kt
+new file mode 100644
+index 0000000..1dd1a11
+--- /dev/null
++++ b/modules/note-native/android/src/main/java/expo/modules/notenative/StreamResolve.kt
+@@ -0,0 +1,137 @@
++package expo.modules.notenative
++
++import org.schabi.newpipe.extractor.NewPipe
++import org.schabi.newpipe.extractor.ServiceList
++import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
++import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
++import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
++import org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException
++import org.schabi.newpipe.extractor.exceptions.ExtractionException
++import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
++import org.schabi.newpipe.extractor.exceptions.PaidContentException
++import org.schabi.newpipe.extractor.exceptions.PrivateContentException
++import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
++import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
++import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
++import org.schabi.newpipe.extractor.localization.ContentCountry
++import org.schabi.newpipe.extractor.localization.Localization
++import org.schabi.newpipe.extractor.stream.AudioStream
++import org.schabi.newpipe.extractor.stream.DeliveryMethod
++import org.schabi.newpipe.extractor.stream.StreamInfo
++import org.schabi.newpipe.extractor.stream.StreamType
++import java.io.IOException
++
++/**
++ * Stream resolution as a plain Kotlin call, not only a JS bridge.
++ *
++ * The media session player needs it without JavaScript: when a song ends while
++ * the app is in the background, the URL it was handed minutes ago may already
++ * be dead, and the only way to start the next song is to resolve a fresh one
++ * from the player's own thread. Keeping the logic here means both the JS bridge
++ * and the player use the same extractor, the same filters and the same error
++ * vocabulary.
++ */
++object StreamResolve {
++    /** Guards one-time NewPipe.init across concurrent resolves. */
++    private val initLock = Any()
++
++    @Volatile
++    private var initialized = false
++
++    private fun ensureInitialized() {
++        if (initialized) return
++        synchronized(initLock) {
++            if (initialized) return
++            NewPipe.init(
++                NoteNativeDownloader(),
++                Localization("en", "US"),
++                ContentCountry("US")
++            )
++            initialized = true
++        }
++    }
++
++    fun resolve(videoId: String): Map<String, Any?> {
++        if (videoId.isBlank()) return failure("invalid_id", "No video id supplied")
++
++        return try {
++            ensureInitialized()
++
++            val url = "https://www.youtube.com/watch?v=$videoId"
++            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
++
++            when (info.streamType) {
++                StreamType.LIVE_STREAM,
++                StreamType.AUDIO_LIVE_STREAM ->
++                    return failure("live_stream", "Live streams are not supported yet")
++                StreamType.NONE ->
++                    return failure("unsupported", "No playable stream for this item")
++                else -> Unit
++            }
++
++            val best = bestProgressiveAudio(info.audioStreams)
++                ?: return failure("no_audio_stream", "No progressive audio stream available for this track")
++
++            mapOf(
++                "ok" to true,
++                "url" to best.content,
++                "mimeType" to best.format?.mimeType,
++                "bitrate" to best.averageBitrate,
++                "durationSeconds" to info.duration,
++                "title" to info.name,
++                "uploader" to info.uploaderName,
++                "streamType" to info.streamType.name,
++                "extractor" to "NewPipeExtractor/v0.26.5",
++                // googlevideo ties a stream URL to the client that asked for it,
++                // so the player has to fetch it with the same User-Agent or it
++                // gets a 403.
++                "userAgent" to NoteNativeDownloader.USER_AGENT
++            )
++        } catch (e: Throwable) {
++            classify(e)
++        }
++    }
++
++    /**
++     * expo-audio plays progressive HTTP sources. DASH/HLS entries would resolve
++     * fine here but fail at playback, so they are filtered out rather than
++     * handed on.
++     */
++    private fun bestProgressiveAudio(streams: List<AudioStream>?): AudioStream? =
++        streams
++            ?.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
++            ?.filter { it.isUrl && !it.content.isNullOrBlank() }
++            ?.maxByOrNull { it.averageBitrate }
++
++    /**
++     * Map extractor and transport failures onto a small closed set of reasons
++     * the TypeScript layer converts into Vibe2X's existing AppError kinds.
++     */
++    private fun classify(e: Throwable): Map<String, Any?> {
++        val message = e.message ?: e.javaClass.simpleName
++        val reason = when (e) {
++            is GeographicRestrictionException -> "geo_restricted"
++            is AgeRestrictedContentException -> "age_restricted"
++            is PaidContentException,
++            is YoutubeMusicPremiumContentException -> "paid_content"
++            is PrivateContentException -> "private_content"
++            is AccountTerminatedException -> "unavailable"
++            is SignInConfirmNotBotException -> "sign_in_required"
++            is ReCaptchaException -> "rate_limited"
++            is ContentNotSupportedException -> "unsupported"
++            is ContentNotAvailableException -> "unavailable"
++            is ExtractionException -> "extraction_failed"
++            is IOException -> "network"
++            else -> "unknown"
++        }
++        return failure(reason, message, e.javaClass.name)
++    }
++
++    private fun failure(reason: String, message: String, exception: String? = null) =
++        mapOf(
++            "ok" to false,
++            "reason" to reason,
++            "message" to message,
++            "exception" to exception
++        )
++}
 diff --git a/modules/note-native/src/NoteNative.types.ts b/modules/note-native/src/NoteNative.types.ts
 index 4cbcbf3..1899c61 100644
 --- a/modules/note-native/src/NoteNative.types.ts
@@ -1123,7 +1503,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..b004c2a 100644
+index 10890ae..74908a3 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -45,9 +45,10 @@ import { isAppInBackground } from '../core/appVisibility';
@@ -1148,13 +1528,63 @@ index 10890ae..b004c2a 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +347,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,19 +347,74 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
 +  const nearEndWarmKey = useRef<string | null>(null);
 +
++
++  /**
++   * Hand the next song to the native player, so it can start it with no
++   * JavaScript at all.
++   *
++   * Runs when a song starts and again on every status tick: a resolved URL is
++   * only trusted for a minute, and songs are longer than that. Deliberately
++   * outside the metered-data gate, because a queue that stops on cellular is
++   * the failure this exists to fix, and it arms a downloaded song with its own
++   * file, which never expires.
++   */
++  const lastArmAt = useRef(0);
++  const armNativeNext = useCallback(() => {
++    if (!playbackEngine.isUsingNativePlayer()) {
++      playbackEngine.setNativeNextArmed(false);
++      return;
++    }
++    const nextTrack = queueRef.current.peekNext();
++    if (!nextTrack) {
++      nativePlayerClearNext();
++      playbackEngine.setNativeNextArmed(false);
++      return;
++    }
++    const arm = (url: string, headers: Record<string, string>, freshUntil: number, networkKey: string) => {
++      // The queue can move while a resolve is in flight; arming a song that is
++      // no longer next would make the player replay this one.
++      if (queueRef.current.peekNext()?.id !== nextTrack.id) return;
++      playbackEngine.setNativeNextArmed(
++        nativePlayerSetNext(url, headers, nextTrack.id, freshUntil, networkKey, nextTrack.sourceId ?? '', nextTrack.provider)
++      );
++    };
++    void offlineMediaService.localStream(nextTrack, false)
++      .then((local) => {
++        if (local?.url) {
++          arm(local.url, {}, Date.now() + 24 * 60 * 60 * 1000, networkRef.current ?? '');
++          return;
++        }
++        const warm = streamResolver.peek(nextTrack);
++        if (warm?.freshUntil && warm.freshUntil - Date.now() < 20_000) streamResolver.invalidate(nextTrack);
++        return streamResolver.resolve(nextTrack).then((stream) => {
++          if (streamResolver.peek(nextTrack) !== stream || !stream.freshUntil) return;
++          arm(stream.url, stream.headers ?? {}, stream.freshUntil, stream.networkKey ?? networkRef.current ?? '');
++        });
++      })
++      .catch(() => undefined);
++  }, []);
++
    const scheduleNext = useCallback(() => {
++    // The arm is not a data spend: it is what lets the next song start at all
++    // when the app is in the background, so it happens before any gate.
++    armNativeNext();
      if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) {
        preloader.cancel();
 +      nativePlayerClearNext();
@@ -1173,38 +1603,49 @@ index 10890ae..b004c2a 100644
          return;
        }
        // The queue can move while the network state is being read, so warm
-@@ -368,16 +376,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -367,22 +425,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         // With the native player, the next song is handed over resolved: when
          // this one ends the player starts it itself, whether or not Android
          // runs JavaScript at that moment.
-         if (playbackEngine.isUsingNativePlayer()) {
-+          const playingId = queueRef.current.current?.id;
-+          const remainingMs = Math.max(0, (statusRef.current.duration - statusRef.current.position) * 1000);
-+          const warm = streamResolver.peek(current);
-+          if (warm?.freshUntil && remainingMs > 0 && remainingMs < 50_000
-+            && warm.freshUntil - Date.now() < remainingMs) streamResolver.invalidate(current);
-+          nativePlayerClearNext();
-           void streamResolver.resolve(current)
-             .then((stream) => {
-               if (!playbackEngine.isUsingNativePlayer()) return;
-               // The queue can move while this resolve is in flight. Arming a
-               // song that is no longer next would make the player replay the
+-        if (playbackEngine.isUsingNativePlayer()) {
+-          void streamResolver.resolve(current)
+-            .then((stream) => {
+-              if (!playbackEngine.isUsingNativePlayer()) return;
+-              // The queue can move while this resolve is in flight. Arming a
+-              // song that is no longer next would make the player replay the
 -              // song it is playing now.
-+              // song it is playing now, and a stream that has already been
-+              // replaced must not be handed over either.
-+              if (queueRef.current.current?.id !== playingId) return;
-               if (queueRef.current.peekNext()?.id !== current.id) return;
-+              if (streamResolver.peek(current) !== stream) return;
-+              if (!stream.freshUntil || !stream.networkKey) return;
-               // The engine has to know, or its own completion would advance the
-               // queue a second time over the song the player starts.
+-              if (queueRef.current.peekNext()?.id !== current.id) return;
+-              // The engine has to know, or its own completion would advance the
+-              // queue a second time over the song the player starts.
 -              playbackEngine.setNativeNextArmed(nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id));
-+              playbackEngine.setNativeNextArmed(
-+                nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id, stream.freshUntil, stream.networkKey)
-+              );
-             })
-             .catch(() => undefined);
-         } else {
-@@ -504,16 +524,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+-            })
+-            .catch(() => undefined);
+-        } else {
+-          playbackEngine.setNativeNextArmed(false);
+-        }
++        armNativeNext();
+       } else {
+         // Nothing is next, so the end of this song belongs to JavaScript.
+         playbackEngine.setNativeNextArmed(false);
+@@ -391,6 +434,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+     });
+   }, []);
+ 
++  // Re-arm on the ticks the app already gets, so the next song's URL is
++  // refreshed while JavaScript is still running, instead of trusting a URL
++  // armed minutes ago. Throttled: resolving on every tick would be absurd.
++  useEffect(() => {
++    if (!status.isPlaying) return;
++    const now = Date.now();
++    if (now - lastArmAt.current < 20_000) return;
++    lastArmAt.current = now;
++    armNativeNext();
++  }, [status.position, status.isPlaying, armNativeNext]);
++
+   const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
+     const history = LibraryService.getHistory();
+     const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+@@ -504,16 +558,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -1228,7 +1669,7 @@ index 10890ae..b004c2a 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -730,6 +751,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +785,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -1236,7 +1677,7 @@ index 10890ae..b004c2a 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +793,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +827,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -1265,7 +1706,7 @@ index 10890ae..b004c2a 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -1014,6 +1058,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1092,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -1284,7 +1725,7 @@ index 10890ae..b004c2a 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1217,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1251,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
@@ -1388,7 +1829,7 @@ index 0000000..bbc0152
 +  });
 +});
 diff --git a/src/playback/nativePlayer.ts b/src/playback/nativePlayer.ts
-index c41e102..7e4477e 100644
+index c41e102..a0c29b5 100644
 --- a/src/playback/nativePlayer.ts
 +++ b/src/playback/nativePlayer.ts
 @@ -13,7 +13,7 @@
@@ -1396,19 +1837,27 @@ index c41e102..7e4477e 100644
    onStatus: (handler: (status: Record<string, unknown>) => void) => () => void;
    load: (url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string) => boolean;
 -  setNext: (url: string, headers: Record<string, string>, trackId: string) => boolean;
-+  setNext: (url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string) => boolean;
++  setNext: (url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string, sourceId: string, provider: string) => boolean;
    clearNext: () => boolean;
    play: () => boolean;
    pause: () => boolean;
-@@ -48,9 +48,9 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
+@@ -48,9 +48,17 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
   * This is what makes the transition native: when the current song ends the
   * player starts this one itself, whether or not Android has run JavaScript.
   */
 -export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
-+export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean {
++export function nativePlayerSetNext(
++  url: string,
++  headers: Record<string, string>,
++  trackId: string,
++  freshUntil: number,
++  networkKey: string,
++  sourceId: string,
++  provider: string,
++): boolean {
    try {
 -    return api?.setNext(url, headers, trackId) ?? false;
-+    return api?.setNext(url, headers, trackId, freshUntil, networkKey) ?? false;
++    return api?.setNext(url, headers, trackId, freshUntil, networkKey, sourceId, provider) ?? false;
    } catch {
      return false;
    }
