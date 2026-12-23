@@ -936,10 +936,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100644
-index 0000000..cf5269c
+index 0000000..b8d44b7
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,403 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -1174,6 +1174,9 @@ index 0000000..cf5269c
 +adb shell cmd media_session dispatch play >/dev/null 2>&1 || true
 +sleep 3
 +collect
++echo "-- the app process after the transport commands: $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
++adb logcat -d -b crash 2>/dev/null | tail -25 || true
++events | tail -3 || true
 +echo '-- the app session as the system sees it --'
 +app_session | head -40 || true
 +echo '-- the card after the transport commands --'
@@ -1192,6 +1195,16 @@ index 0000000..cf5269c
 +else
 +  fail "next from the system did not move the queue: $seen track event(s)"
 +fi
++# Can the session come back at all? A play on its own, after everything else,
++# separates "the commands never arrive" from "the commands arrive and the app
++# drops the card".
++adb shell cmd media_session dispatch play >/dev/null 2>&1 || true
++sleep 3
++collect
++echo '-- the card after one more play --'
++session_dump | grep -E 'state=PlaybackState|metadata:' | head -6 || true
++events | tail -2 || true
++echo "-- the app process now: $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
 +arm_reasons
 +
 +# --------------------------------------------------------------- 3. stream death
@@ -1315,6 +1328,11 @@ index 0000000..cf5269c
 +
 +say 'app log'
 +collect
++# The server log outlives every launch, and the logcat file does not: it is
++# rewritten at each collect, so the launches before the last one only survive
++# here. This is where a queue that moved in the background can still be seen.
++echo '-- every launch, from the test server (arm, track, start) --'
++grep -o 'VIBETEST {.*}' "$SERVER_LOG" 2>/dev/null | grep -E '"step":"(arm|track|start)"' | tail -60 || true
 +events | tail -80 || true
 +echo '-- native log, the card and the player --'
 +grep -E 'Vibe2XCard|Vibe2XPlayer' "$LOGCAT" | tail -40 || true
