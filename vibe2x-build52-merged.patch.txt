@@ -83,32 +83,6 @@ index 70f3c33..95575a5 100644
 +  // a song without JavaScript. Same module the JS bridge already uses.
 +  implementation project(':note-native')
  }
-diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/CardStatePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/CardStatePlayer.kt
-index 6622700..308ea68 100644
---- a/modules/media-session/android/src/main/java/expo/modules/mediasession/CardStatePlayer.kt
-+++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/CardStatePlayer.kt
-@@ -106,13 +106,20 @@ class CardStatePlayer(
-     // card instead.
-     val playlist = if (hasItem) listOf(item) else emptyList()
- 
-+    // An empty playlist is only legal in STATE_IDLE or STATE_ENDED, and media3
-+    // enforces it by throwing while the session is being built. This said
-+    // READY unconditionally, so a card with no song threw, the service stopped
-+    // itself, and the app played with no player outside it at all. That is the
-+    // whole of "the phone does not detect a player".
-+    val playbackState = if (hasItem) Player.STATE_READY else Player.STATE_IDLE
-+
-     return State.Builder()
-       .setAvailableCommands(commands)
-       .setPlaylist(playlist)
-       .setCurrentMediaItemIndex(0)
-       .setContentPositionMs(if (hasItem) positionMs else 0L)
-       .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
--      .setPlaybackState(Player.STATE_READY)
-+      .setPlaybackState(playbackState)
-       .build()
-   }
- 
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
 index 6265b56..4133c6b 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
