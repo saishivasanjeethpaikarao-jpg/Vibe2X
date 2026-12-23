@@ -284,6 +284,14 @@ jobs:
         with:
           name: vibe2x-apk-${{ github.run_number }}
           path: device
+      - name: Apply the integration patch so the harness scripts exist here
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --check vibe2x-build52-merged.patch.txt
+          git apply vibe2x-build52-merged.patch.txt
+          test -f scripts/devtools/device-test-server.py
+          test -f scripts/devtools/device-test.sh
       - name: Start the test audio server
         run: |
           set -euo pipefail
