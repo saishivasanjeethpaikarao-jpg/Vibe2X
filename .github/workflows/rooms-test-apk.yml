@@ -170,11 +170,14 @@ jobs:
 
   publish:
     if: github.ref == 'refs/heads/rooms-release'
-    name: Publish the APK prerelease
+    name: Verify the built APK, publish nothing
     needs: apk
     runs-on: ubuntu-latest
+    # Read-only on purpose: this job used to create a GitHub release for every
+    # push to this branch, which put a second installable candidate in front of
+    # the person waiting for one build. The APK stays a run artifact.
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -244,37 +247,9 @@ jobs:
               sys.exit("Native transport DEX verification failed. Refusing to publish.")
           PYTHON
 
-      - name: Publish GitHub prerelease
+      - name: Record the artifact, publish nothing
         env:
-          GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.apk.outputs.version }}
-          APK: ${{ needs.apk.outputs.asset }}
-          SIGNING: ${{ needs.apk.outputs.signing }}
         run: |
           set -euo pipefail
-          tag="android-v${APP_VERSION}-rooms"
-          if [[ "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
-            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
-          fi
-          {
-            printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
-            if [[ "$SIGNING" == ephemeral ]]; then
-              echo '**QA signing:** This build cannot update an existing Vibe2X installation in place. Back up app data before uninstalling an older build.'
-            else
-              echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
-            fi
-            echo
-            echo '### What changed in Build 51'
-            echo '- The next song starting on its own in the background is in this build, from build 49'
-            echo '- The queue keeps the number of songs it says it has, Smart Continue learns from what he actually plays, and a stale stream link is refreshed instead of played'
-            echo '- Search has a browse grid, the song rows are quieter, the chips are one treatment, and the design doc matches what shipped'
-            echo '- A double advance at the end of a song is fixed. Only one path moves the queue on now, so the app and the native player no longer both do it'
-            echo '- The app own player is still off by default, as it was in 49'
-            echo '- Not in this build: the Home restructure, the typography pass, Library search and sort, the playlist action row, and the shared element transition'
-            echo '### Commit history'
-            git log --no-merges --pretty='- %s (%h)' -n 25
-          } > release-notes.md
-          release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Vibe2X $APP_VERSION rooms test build, with the queue, search and advance fixes" --notes-file release-notes.md)"
-          printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Build %s\n\nThe APK is attached to this run as the artifact `vibe2x-apk-%s`. Nothing is published from this branch: the repository ships one build, from the integration line, and a release here would be a second installable candidate.\n' "$APP_VERSION" "$GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
