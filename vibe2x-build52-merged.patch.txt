@@ -1226,13 +1226,16 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..7ee701f
+index 0000000..4b24721
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,131 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
++import { playbackEngine } from '../playback/PlaybackEngine';
++import { hasNativePlayer } from '../playback/nativePlayer';
++import { LibraryService } from '../services/LibraryService';
 +import type { Track } from '../core/types';
 +
 +/**
@@ -1310,7 +1313,17 @@ index 0000000..7ee701f
 +      }
 +      const run = scenarioFromUrl(url);
 +      if (!run) return;
-+      log('start', { scenario: run.scenario, tracks: run.tracks, url });
++      const settings = LibraryService.getSettings();
++      log('start', {
++        scenario: run.scenario,
++        tracks: run.tracks,
++        url,
++        nativeSwitch: settings.nativePlayback,
++        cardSwitch: settings.nativeMediaCard,
++        hasNativePlayer: hasNativePlayer(),
++        usingNative: playbackEngine.isUsingNativePlayer(),
++        schema: settings.settingsSchemaVersion,
++      });
 +
 +      // The cut scenario: the server closes the connection part way through the
 +      // first request and serves the whole file the second time, which is what
@@ -1324,12 +1337,25 @@ index 0000000..7ee701f
 +      const list: Track[] = [];
 +      for (let i = 1; i <= run.tracks; i += 1) list.push(testTrack(i, path, seconds));
 +
-+      log('play', { id: list[0].id });
++      log('play', { id: list[0].id, usingNative: playbackEngine.isUsingNativePlayer() });
 +      player.playTrack(list[0], { tracks: list, label: 'Self test' });
 +    })();
 +    // Deliberately once, on mount.
 +    // eslint-disable-next-line react-hooks/exhaustive-deps
 +  }, []);
++
++  // A heartbeat. If these stop while the app is in the background, JavaScript
++  // is suspended, which is exactly the condition the native path has to cover.
++  useEffect(() => {
++    const timer = setInterval(() => {
++      log('beat', {
++        id: player.currentTrack?.id ?? null,
++        playing: player.isPlaying,
++        usingNative: playbackEngine.isUsingNativePlayer(),
++      });
++    }, 5000);
++    return () => clearInterval(timer);
++  }, [player.currentTrack?.id, player.isPlaying]);
 +
 +  return null;
 +};
