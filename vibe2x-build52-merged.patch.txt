@@ -83,6 +83,28 @@ index 70f3c33..95575a5 100644
 +  // a song without JavaScript. Same module the JS bridge already uses.
 +  implementation project(':note-native')
  }
+diff --git a/modules/media-session/android/src/main/AndroidManifest.xml b/modules/media-session/android/src/main/AndroidManifest.xml
+index 7c566f0..763e083 100644
+--- a/modules/media-session/android/src/main/AndroidManifest.xml
++++ b/modules/media-session/android/src/main/AndroidManifest.xml
+@@ -10,5 +10,17 @@
+         <action android:name="androidx.media3.session.MediaSessionService" />
+       </intent-filter>
+     </service>
++    <!-- Media buttons from a headset, Bluetooth or the lock screen arrive as a
++         broadcast. Without this receiver media3 routes them through its legacy
++         compat path, which throws on a caller with no package name and takes
++         the app with it. Declared, they land on the service's onStartCommand,
++         which handles them itself. -->
++    <receiver
++      android:name="androidx.media3.session.MediaButtonReceiver"
++      android:exported="true">
++      <intent-filter>
++        <action android:name="android.intent.action.MEDIA_BUTTON" />
++      </intent-filter>
++    </receiver>
+   </application>
+ </manifest>
 diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
 index 6265b56..4133c6b 100644
 --- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionBridge.kt
@@ -1001,10 +1023,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100644
-index 0000000..d893c81
+index 0000000..8c5a456
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,408 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -1230,13 +1252,18 @@ index 0000000..d893c81
 +session_dump | grep -E 'state=|metadata:|queueTitle|controllers:' | head -6 || true
 +events | grep '"step":"beat"' | tail -1 || true
 +grep -E 'Vibe2XCard|Vibe2XPlayer' "$LOGCAT" | tail -6 || true
-+adb shell cmd media_session dispatch pause >/dev/null 2>&1 || true
++# A key press, not the shell's dispatch command: this is the path a headset, a
++# Bluetooth button and the lock screen take, and the caller has a package name.
++# `cmd media_session dispatch` arrives with an empty caller package, and media3
++# throws on that (IllegalArgumentException: packageName should be nonempty in
++# MediaSessionManager$RemoteUserInfo), which killed the app and emptied the card.
++adb shell input keyevent KEYCODE_MEDIA_PAUSE >/dev/null 2>&1 || true
 +sleep 2
-+adb shell cmd media_session dispatch next >/dev/null 2>&1 || true
++adb shell input keyevent KEYCODE_MEDIA_NEXT >/dev/null 2>&1 || true
 +sleep 3
 +# Play last, on purpose: the check below asks the system whether the app is
 +# playing, so the last thing sent has to be play or the answer means nothing.
-+adb shell cmd media_session dispatch play >/dev/null 2>&1 || true
++adb shell input keyevent KEYCODE_MEDIA_PLAY >/dev/null 2>&1 || true
 +sleep 3
 +collect
 +echo "-- the app process after the transport commands: $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
@@ -1263,7 +1290,7 @@ index 0000000..d893c81
 +# Can the session come back at all? A play on its own, after everything else,
 +# separates "the commands never arrive" from "the commands arrive and the app
 +# drops the card".
-+adb shell cmd media_session dispatch play >/dev/null 2>&1 || true
++adb shell input keyevent KEYCODE_MEDIA_PLAY >/dev/null 2>&1 || true
 +sleep 3
 +collect
 +echo '-- the card after one more play --'
