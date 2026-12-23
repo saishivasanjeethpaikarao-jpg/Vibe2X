@@ -20,6 +20,37 @@ index 3e11691..f9d243e 100644
              <SnackbarProvider>
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
+diff --git a/app.json b/app.json
+index f91d7fe..c42a231 100644
+--- a/app.json
++++ b/app.json
+@@ -6,7 +6,7 @@
+       "android",
+       "ios"
+     ],
+-    "version": "0.1.53",
++    "version": "0.1.54",
+     "orientation": "portrait",
+     "scheme": [
+       "vibe2x",
+@@ -20,7 +20,7 @@
+     },
+     "ios": {
+       "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
+-      "buildNumber": "53",
++      "buildNumber": "54",
+       "supportsTablet": true,
+       "infoPlist": {
+         "UIBackgroundModes": [
+@@ -29,7 +29,7 @@
+       }
+     },
+     "android": {
+-      "versionCode": 53,
++      "versionCode": 54,
+       "adaptiveIcon": {
+         "backgroundColor": "#000000",
+         "foregroundImage": "./assets/android-icon-foreground.png",
 diff --git a/docs/android-install-gate.md b/docs/android-install-gate.md
 new file mode 100644
 index 0000000..529bc3c
@@ -905,10 +936,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100644
-index 0000000..709f491
+index 0000000..b427764
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,330 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -1195,11 +1226,25 @@ index 0000000..709f491
 +  sleep 4
 +fi
 +# First run goes through the onboarding questions; Skip leaves them without
-+# answering, which is what a screenshot of the tiles needs.
-+if tap_text 'Skip'; then
-+  echo 'tapped Skip on the onboarding screen'
-+  sleep 4
-+fi
++# answering, which is what a screenshot of the tiles needs. It is two steps
++# ("YOUR MUSIC - 1 OF 2", then 2 OF 2), and the second one puts an artist
++# search field on screen: a single Skip left that question up, and the next
++# tap landed in the field, so the "Search" capture was a picture of a keyboard.
++for step in 1 2 3 4; do
++  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
++  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || true
++  if ! grep -qiE 'Pick some artists|YOUR MUSIC|OF 2' /tmp/ui.xml; then
++    echo "onboarding left after $((step - 1)) Skip tap(s)"
++    break
++  fi
++  if tap_text 'Skip'; then
++    echo "tapped Skip on the onboarding screen (step $step)"
++    sleep 3
++  else
++    echo 'no Skip on this onboarding screen'
++    break
++  fi
++done
 +if tap_text 'Search'; then
 +  echo 'tapped Search'
 +  sleep 4
