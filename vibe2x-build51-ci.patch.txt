@@ -1,0 +1,1120 @@
+diff --git a/.github/workflows/rooms-test-apk.yml b/.github/workflows/rooms-test-apk.yml
+index 0d87488..dc97a65 100644
+--- a/.github/workflows/rooms-test-apk.yml
++++ b/.github/workflows/rooms-test-apk.yml
+@@ -1,12 +1,12 @@
+ name: Rooms test APK
+ 
+-# Builds the rooms branch as an installable test APK. It deliberately has no
+-# manifest step: the live update manifest must keep serving the shipped build
+-# while rooms is unproven, so nothing pushes it to a phone automatically.
++# Builds an install candidate and verifies the downloaded Actions artifact.
++# No public release or updater change: promote the exact artifact only after
++# the physical-device and combined-build checks in docs/android-install-gate.md.
+ 
+ on:
+   push:
+-    branches: [rooms-release]
++    branches: [rooms-release, qa/combined-install-50]
+   workflow_dispatch:
+ 
+ permissions:
+@@ -18,7 +18,7 @@ concurrency:
+ 
+ jobs:
+   apk:
+-    if: github.ref == 'refs/heads/rooms-release'
++    if: github.ref == 'refs/heads/rooms-release' || github.ref == 'refs/heads/qa/combined-install-50'
+     name: Build and verify the rooms test APK
+     runs-on: ubuntu-latest
+     timeout-minutes: 60
+@@ -27,10 +27,7 @@ jobs:
+       EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ''
+       EXPO_PUBLIC_RECOMMENDATION_ENDPOINT: https://vibe2x-recommendations.saishivasanjeethpaikarao.workers.dev/recommend
+     outputs:
+-      version: ${{ steps.verify.outputs.version }}
+       asset: ${{ steps.verify.outputs.asset }}
+-      signing: ${{ steps.verify.outputs.signing }}
+-      version_code: ${{ steps.verify.outputs.version_code }}
+     steps:
+       - uses: actions/checkout@v4
+         with:
+@@ -55,7 +52,7 @@ jobs:
+         run: npx tsc --noEmit
+ 
+       - name: Test playback and queue behaviour
+-        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__/updateOffer.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts
++        run: npm test -- src/playback/__tests__/PlaybackEngine.test.ts src/playback/__tests__/queueFill.test.ts src/playback/__tests__/smartContinue.test.ts src/playback/__tests__/hybridRecommendation.test.ts src/services/__tests__/lrclib.test.ts src/offline/__tests__/offline.test.ts src/features/appUpdate/__tests__ src/providers/stream/streamFreshness.test.ts src/features/profile/__tests__/avatar.test.ts src/offline/__tests__/downloadFallback.test.ts src/playback/__tests__/cardArtwork.test.ts src/playback/__tests__/nativeStatus.test.ts src/playback/__tests__/nativeAdvance.test.ts src/playback/__tests__/endOfSong.test.ts src/core/__tests__/httpBackgroundRetry.test.ts src/services/__tests__/nativeDefaults.test.ts src/services/__tests__/nativeSwitchChoice.test.ts src/services/__tests__/nativeSwitchMigration.test.ts
+ 
+       # The build number lives in app.json and is never chosen here: the version
+       # name carries it (0.1.27), versionCode is the same number, and this stops
+@@ -70,7 +67,11 @@ jobs:
+         working-directory: android
+         run: |
+           chmod +x gradlew
+-          ./gradlew --no-daemon --stacktrace :app:assembleRelease
++          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
++            ./gradlew --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true :app:assembleRelease
++          else
++            ./gradlew --no-daemon --stacktrace :app:assembleRelease
++          fi
+ 
+       - name: Sign and verify the standalone APK
+         id: verify
+@@ -88,6 +89,10 @@ jobs:
+           aligned="$RUNNER_TEMP/vibe2x-apk-aligned.apk"
+           trap 'rm -f "$keystore" "$aligned"' EXIT
+           umask 077
++          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' && -z "$RELEASE_KEYSTORE_BASE64" ]]; then
++            echo 'The in-place candidate requires the repository release keystore.' >&2
++            exit 1
++          fi
+           if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
+             for name in RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+               if [[ -z "${!name:-}" ]]; then
+@@ -120,12 +125,21 @@ jobs:
+           "$apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+             --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+             --out "$asset" "$aligned"
+-          "$apksigner" verify --verbose --print-certs "$asset"
++          "$apksigner" verify --verbose --print-certs "$asset" | tee "$RUNNER_TEMP/vibe2x-signer.txt"
++          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
++            # build-tools differ in wording ("Signer #1" vs "V3.0 Signer"), so match the digest itself.
++            grep -Eq 'certificate SHA-256 digest: 547526ce24c076441703206b4db4f554e11c6c5537557df0755745f25618b3d8$' "$RUNNER_TEMP/vibe2x-signer.txt"
++          fi
+           "$aapt" dump badging "$asset" > "$RUNNER_TEMP/vibe2x-badging.txt"
+           package_id="$(node -p "require('./app.json').expo.android.package")"
+           grep -F "package: name='$package_id'" "$RUNNER_TEMP/vibe2x-badging.txt"
+           grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
+           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
++          if [[ "$GITHUB_REF_NAME" == 'qa/combined-install-50' ]]; then
++            [[ "$version_code" == '50' ]]
++            grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/vibe2x-badging.txt"
++            python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]; assert libs and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libs), "Expected compressed native libraries"' "$asset"
++          fi
+           if grep -q '^application-debuggable' "$RUNNER_TEMP/vibe2x-badging.txt"; then
+             echo 'Standalone APK is unexpectedly debuggable' >&2
+             exit 1
+@@ -149,7 +163,8 @@ jobs:
+           unzip -p "$asset" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
+           magic="$(od -An -tx1 -N8 "$RUNNER_TEMP/index.android.bundle" | tr -d ' \n')"
+           test "$magic" = 'c61fbc03c103191f' || { echo 'Expected embedded Hermes bytecode' >&2; exit 1; }
+-          printf 'version=%s\nasset=%s\nsigning=%s\nversion_code=%s\n' "$version" "$asset" "$signing" "$version_code" >> "$GITHUB_OUTPUT"
++          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
++          sha256sum "$asset" > "${asset}.sha256"
+           {
+             echo '### Standalone Android APK'
+             echo '- APK signature verified, Hermes embedded, no Expo development launcher. Metro is not required.'
+@@ -164,17 +179,17 @@ jobs:
+         uses: actions/upload-artifact@v4
+         with:
+           name: vibe2x-apk-${{ github.run_number }}
+-          path: ${{ steps.verify.outputs.asset }}
++          path: |
++            ${{ steps.verify.outputs.asset }}
++            ${{ steps.verify.outputs.asset }}.sha256
+           if-no-files-found: error
+           retention-days: 30
+ 
+-  publish:
+-    if: github.ref == 'refs/heads/rooms-release'
+-    name: Publish the APK prerelease
++  verify-artifact:
++    if: github.ref == 'refs/heads/rooms-release' || github.ref == 'refs/heads/qa/combined-install-50'
++    name: Verify the exact install candidate
+     needs: apk
+     runs-on: ubuntu-latest
+-    permissions:
+-      contents: write
+     steps:
+       - uses: actions/checkout@v4
+         with:
+@@ -189,6 +204,9 @@ jobs:
+           APK: ${{ needs.apk.outputs.asset }}
+         run: |
+           set -euo pipefail
++          sha256sum --check "${APK}.sha256"
++          printf 'APK bytes: %s\n' "$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
++          printf 'SHA-256: %s\n' "$(cut -d' ' -f1 "${APK}.sha256")" >> "$GITHUB_STEP_SUMMARY"
+           python3 - "$APK" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+           import re
+           import struct
+@@ -243,33 +261,3 @@ jobs:
+           if not all(evidence[m] for m in required) or any(evidence[m] for m in forbidden):
+               sys.exit("Native transport DEX verification failed. Refusing to publish.")
+           PYTHON
+-
+-      - name: Publish GitHub prerelease
+-        env:
+-          GH_TOKEN: ${{ github.token }}
+-          APP_VERSION: ${{ needs.apk.outputs.version }}
+-          APK: ${{ needs.apk.outputs.asset }}
+-          SIGNING: ${{ needs.apk.outputs.signing }}
+-        run: |
+-          set -euo pipefail
+-          tag="android-v${APP_VERSION}-rooms"
+-          if [[ "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+-            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
+-          fi
+-          {
+-            printf 'Standalone Android build from `%s` on `%s`. Metro is not required.\n\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
+-            if [[ "$SIGNING" == ephemeral ]]; then
+-              echo '**QA signing:** This build cannot update an existing Vibe2X installation in place. Back up app data before uninstalling an older build.'
+-            else
+-              echo '**Release signing:** This APK can update an existing version signed with the same Vibe2X release key if Android accepts its version.'
+-            fi
+-            echo
+-            echo '### What changed in Build 49'
+-            echo '- The next song should now start on its own with the phone locked. Nothing else changed'
+-            echo '### Commit history'
+-            git log --no-merges --pretty='- %s (%h)' -n 25
+-          } > release-notes.md
+-          release_url="$(gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
+-            --target "$GITHUB_SHA" --prerelease --latest=false \
+-            --title "Vibe2X $APP_VERSION rooms test build, with the next song starting in the background" --notes-file release-notes.md)"
+-          printf '### [Download the APK from this prerelease](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+diff --git a/app.json b/app.json
+index d3f9b2c..a424273 100644
+--- a/app.json
++++ b/app.json
+@@ -6,7 +6,7 @@
+       "android",
+       "ios"
+     ],
+-    "version": "0.1.49",
++    "version": "0.1.51",
+     "orientation": "portrait",
+     "scheme": [
+       "vibe2x",
+@@ -20,7 +20,7 @@
+     },
+     "ios": {
+       "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
+-      "buildNumber": "49",
++      "buildNumber": "51",
+       "supportsTablet": true,
+       "infoPlist": {
+         "UIBackgroundModes": [
+@@ -29,7 +29,7 @@
+       }
+     },
+     "android": {
+-      "versionCode": 49,
++      "versionCode": 51,
+       "adaptiveIcon": {
+         "backgroundColor": "#000000",
+         "foregroundImage": "./assets/android-icon-foreground.png",
+diff --git a/docs/android-install-gate.md b/docs/android-install-gate.md
+new file mode 100644
+index 0000000..529bc3c
+--- /dev/null
++++ b/docs/android-install-gate.md
+@@ -0,0 +1,14 @@
++# Android install gate
++
++A successful compile or ZIP check does not show that Android can install and open the app. The Rooms APK workflow produces an Actions artifact and a `.sha256` file. It does not publish a GitHub release or touch the live update manifest.
++
++## Before promotion
++
++1. Build one candidate with all approved changes and the established release key. Do not use the ephemeral QA key for an in-place update. Save the Actions run URL, commit, APK byte count and SHA-256. Verify that the release certificate matches the existing Vibe2X release and that the build number is higher than the phone's installed build. Do not uninstall the existing app to make the check pass.
++2. Use the exact download path intended for the combined build on RMX5110. A privately shared candidate or authenticated Actions download is for verification only. Download it into Files/Downloads, confirm the exact basename, byte count and SHA-256, and open it in Android's normal Package Installer. Complete the in-place install, reopen Vibe2X, verify the build in Settings and confirm the existing library survived. Capture the build screen without including private library content. Test the combined feature changes before release.
++3. If the file on the phone does not match the artifact, diagnose the redirect/download path before changing the build. If the file matches and Package Installer fails, capture the exact error text. If authorized USB debugging is already available on that phone, `adb install -r <verified.apk>` can distinguish package errors (e.g. parse, signature mismatch, downgrade, incompatible ABI, or insufficient storage). It is a diagnostic, not a replacement for testing the actual distribution path. Do not uninstall, downgrade, wipe data or turn off device protections to get a pass.
++4. Publish only the same bytes that passed, not a rebuild. Compare the downloaded release file's SHA-256 to the candidate and test the final download path before changing the live update manifest. Record the device model, Android version, installed build before/after, link tested, SHA-256, and proof of a successful open in the release checklist. Keep the old manifest in place if any check is missing.
++
++## 0.1.49 investigation baseline
++
++The public GitHub release delivers `Vibe2X-0.1.49-android-49.apk`, 55,277,360 bytes; its SHA-256 matches the release metadata. The live in-app manifest and its `/apk` route serve 0.1.38, not 0.1.49. Both APKs use the same certificate. Those checks do not show which file reached the phone or why its Package Installer rejected it.
+diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
+index 4ccab16..330477d 100644
+--- a/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
++++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/MediaSessionModule.kt
+@@ -69,8 +69,8 @@ class MediaSessionModule : Module() {
+      * The next song, resolved and handed over before it is needed. When this
+      * one ends, the player starts it itself, with no JavaScript involved.
+      */
+-    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String ->
+-      vibePlayer?.setNext(url, headers, trackId) ?: false
++    Function("playerSetNext") { url: String, headers: Map<String, String>, trackId: String, freshUntil: Double, networkKey: String ->
++      vibePlayer?.setNext(url, headers, trackId, freshUntil.toLong(), networkKey) ?: false
+     }
+ 
+     Function("playerClearNext") {
+diff --git a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
+index ac7e348..1e28c96 100644
+--- a/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
++++ b/modules/media-session/android/src/main/java/expo/modules/mediasession/VibePlayer.kt
+@@ -1,7 +1,9 @@
+ package expo.modules.mediasession
+ 
+ import android.content.Context
++import android.net.ConnectivityManager
+ import android.os.Handler
++import android.os.SystemClock
+ import android.os.Looper
+ import androidx.media3.common.AudioAttributes
+ import androidx.media3.common.C
+@@ -64,7 +66,17 @@ class VibePlayer(
+    */
+   private var next: NextSource? = null
+ 
+-  data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String)
++  data class NextSource(val url: String, val headers: Map<String, String>?, val trackId: String,
++    val deadlineElapsed: Long, val networkKey: String)
++
++  private fun takeFreshNext(): NextSource? {
++    val upcoming = next ?: return null
++    next = null
++    if (SystemClock.elapsedRealtime() >= upcoming.deadlineElapsed) return null
++    val manager = appContext.getSystemService(ConnectivityManager::class.java)
++    val networkKey = try { manager?.activeNetwork?.networkHandle?.toString() } catch (_: SecurityException) { null }
++    return upcoming.takeIf { it.networkKey == networkKey }
++  }
+ 
+   private val appContext = context.applicationContext
+ 
+@@ -88,9 +100,8 @@ class VibePlayer(
+       if (playbackState == Player.STATE_ENDED) {
+         stopTicking()
+         // The next song starts here, with no JavaScript involved.
+-        val upcoming = next
++        val upcoming = takeFreshNext()
+         if (upcoming != null) {
+-          next = null
+           Log.i("Vibe2XPlayer", "advancing to the next song natively")
+           load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+         }
+@@ -189,8 +200,7 @@ class VibePlayer(
+       handler.post { skipToNext() }
+       return true
+     }
+-    val upcoming = next ?: return false
+-    next = null
++    val upcoming = takeFreshNext() ?: return false
+     return load(upcoming.url, upcoming.headers, 0, true, upcoming.trackId)
+   }
+ 
+@@ -239,8 +249,10 @@ class VibePlayer(
+   }
+ 
+   /** Give the player the next song, so it can start it without JS. */
+-  fun setNext(url: String, headers: Map<String, String>?, trackId: String): Boolean {
+-    onMain { next = NextSource(url, headers, trackId) }
++  fun setNext(url: String, headers: Map<String, String>?, trackId: String, freshUntilMs: Long, networkKey: String): Boolean {
++    val remainingMs = (freshUntilMs - System.currentTimeMillis()).coerceIn(0L, 60_000L)
++    val deadline = SystemClock.elapsedRealtime() + remainingMs
++    onMain { next = if (remainingMs > 0) NextSource(url, headers, trackId, deadline, networkKey) else null }
+     return true
+   }
+ 
+diff --git a/modules/media-session/index.ts b/modules/media-session/index.ts
+index eea3ca9..c9bb2d7 100644
+--- a/modules/media-session/index.ts
++++ b/modules/media-session/index.ts
+@@ -87,8 +87,8 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
+   }
+ }
+ 
+-export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
+-  try { return MediaSessionModule?.playerSetNext(url, headers, trackId) ?? false; } catch { return false; }
++export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean {
++  try { return MediaSessionModule?.playerSetNext(url, headers, trackId, freshUntil, networkKey) ?? false; } catch { return false; }
+ }
+ 
+ export function nativePlayerClearNext(): boolean {
+diff --git a/modules/media-session/src/MediaSessionModule.ts b/modules/media-session/src/MediaSessionModule.ts
+index f17cd8f..d0f1e15 100644
+--- a/modules/media-session/src/MediaSessionModule.ts
++++ b/modules/media-session/src/MediaSessionModule.ts
+@@ -11,7 +11,7 @@ declare class MediaSessionNativeModule extends NativeModule<{
+   clear(): boolean;
+   state(): MediaCardNativeState | null;
+   playerLoad(url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string): boolean;
+-  playerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean;
++  playerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean;
+   playerClearNext(): boolean;
+   playerPlay(): boolean;
+   playerPause(): boolean;
+diff --git a/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt b/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
+index 6ed0f8d..9f91079 100644
+--- a/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
++++ b/modules/note-native/android/src/main/java/expo/modules/notenative/NoteNativeModule.kt
+@@ -1,11 +1,14 @@
+ package expo.modules.notenative
+ 
++import android.content.pm.PackageInfo
++import android.net.ConnectivityManager
+ import android.os.Build
+ import expo.modules.kotlin.modules.Module
+ import android.graphics.Bitmap
+ import android.graphics.BitmapFactory
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import java.io.File
++import java.net.URI
+ import java.net.HttpURLConnection
+ import java.net.URL
+ import org.schabi.newpipe.extractor.NewPipe
+@@ -67,6 +70,18 @@ class NoteNativeModule : Module() {
+       resolveYouTubeStream(videoId)
+     }
+ 
++    // Android's opaque active-network handle changes on Wi-Fi/cellular/VPN handoffs.
++    Function("getActiveNetworkKey") {
++      val manager = appContext.reactContext?.getSystemService(ConnectivityManager::class.java)
++      manager?.activeNetwork?.networkHandle?.toString()
++    }
++
++    // Check the same file the package installer will receive using Android's
++    // archive parser. This does not install it or bypass Android's checks.
++    AsyncFunction("inspectUpdateApk") { fileUri: String ->
++      inspectUpdateApk(fileUri)
++    }
++
+     // Average colour of a cover, so the now-playing screen can tint itself from
+     // the artwork. BitmapFactory does the decode on the device: no new
+     // dependency, and a cover that cannot be fetched simply reports null.
+@@ -75,6 +90,33 @@ class NoteNativeModule : Module() {
+     }
+   }
+ 
++  @Suppress("DEPRECATION")
++  private fun inspectUpdateApk(fileUri: String): Map<String, Any>? {
++    val context = appContext.reactContext ?: return null
++    return try {
++      val file = File(URI(fileUri)).canonicalFile
++      // Accept only the updater's own files in the application's cache.
++      if (file.parentFile != context.cacheDir.canonicalFile ||
++          !Regex("vibe2x-update-[a-zA-Z0-9-]+\\.apk").matches(file.name) || !file.isFile) return null
++      val info = context.packageManager.getPackageArchiveInfo(file.path, 0) ?: return null
++      val installed = context.packageManager.getPackageInfo(context.packageName, 0)
++      fun buildCode(packageInfo: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) {
++        packageInfo.longVersionCode
++      } else {
++        packageInfo.versionCode.toLong()
++      }
++      mapOf(
++        "packageName" to info.packageName,
++        "installedPackageName" to context.packageName,
++        "versionCode" to buildCode(info).toDouble(),
++        "installedVersionCode" to buildCode(installed).toDouble(),
++        "versionName" to (info.versionName ?: "")
++      )
++    } catch (_: Exception) {
++      null
++    }
++  }
++
+   /**
+    * The average colour of a cover, or the reason there is none.
+    *
+diff --git a/modules/note-native/src/NoteNative.types.ts b/modules/note-native/src/NoteNative.types.ts
+index 4cbcbf3..1899c61 100644
+--- a/modules/note-native/src/NoteNative.types.ts
++++ b/modules/note-native/src/NoteNative.types.ts
+@@ -58,3 +58,11 @@ export type NativeStreamFailure = {
+  * of these, so an extraction failure cannot take down the RN runtime.
+  */
+ export type NativeStreamResult = NativeStreamSuccess | NativeStreamFailure;
++
++export type UpdateApkInfo = {
++  packageName: string;
++  installedPackageName: string;
++  versionName: string;
++  versionCode: number;
++  installedVersionCode: number;
++};
+diff --git a/modules/note-native/src/NoteNativeModule.ts b/modules/note-native/src/NoteNativeModule.ts
+index cc2373c..fa7ac31 100644
+--- a/modules/note-native/src/NoteNativeModule.ts
++++ b/modules/note-native/src/NoteNativeModule.ts
+@@ -1,9 +1,12 @@
+ import { NativeModule, requireOptionalNativeModule } from 'expo';
+ 
++import type { UpdateApkInfo } from './NoteNative.types';
+ import { NativeStreamResult, PlatformInfo } from './NoteNative.types';
+ 
+ declare class NoteNativeModule extends NativeModule<{}> {
+   getPlatformInfo(): PlatformInfo;
++  getActiveNetworkKey?(): string | null;
++  inspectUpdateApk?(fileUri: string): Promise<UpdateApkInfo | null>;
+   resolveYouTubeStream(videoId: string): Promise<NativeStreamResult>;
+   sampleArtworkColor(url: string): Promise<{ r: number; g: number; b: number } | null>;
+ }
+diff --git a/src/components/update/UpdateGate.tsx b/src/components/update/UpdateGate.tsx
+index 5c6421d..af0db0a 100644
+--- a/src/components/update/UpdateGate.tsx
++++ b/src/components/update/UpdateGate.tsx
+@@ -37,11 +37,10 @@ export function UpdateGate() {
+   const url = settings.updateManifestUrl;
+   const alive = useRef(true);
+   const running = useRef(false);
+-  const phaseRef = useRef<UpdatePhase>('not-checked');
++  const installing = useRef(false);
+   const targetRef = useRef<UpdateManifest | null>(null);
+ 
+   const go = (next: UpdatePhase) => {
+-    phaseRef.current = next;
+     setPhase(next);
+   };
+ 
+@@ -51,7 +50,7 @@ export function UpdateGate() {
+   }, []);
+ 
+   const run = async (force = false) => {
+-    if (running.current) return;
++    if (running.current || installing.current) return;
+     // A manual check is the user asking: it runs even with automatic checks off.
+     if (!force && !LibraryService.getSettings().updateChecksEnabled) return;
+     if (!force && !shouldAutoCheck()) return;
+@@ -84,38 +83,38 @@ export function UpdateGate() {
+ 
+   const startInstall = async () => {
+     const target = targetRef.current;
+-    if (!target) return;
++    if (!target || installing.current) return;
++    installing.current = true;
+     setReason(undefined);
+     setProgress(null);
+     go('downloading');
+-    const opened = await downloadAndInstall(target, (ratio) => { if (alive.current) setProgress(ratio); });
+-    if (!alive.current) return;
+-    if (!opened) {
+-      setReason('Could not download the build. Check the connection and try again.');
+-      go('failed');
+-      return;
+-    }
+-    go('installing');
+-  };
+-
+-  /** Returning from the installer is the only moment the answer is knowable. */
+-  const settleAfterInstaller = () => {
+-    const target = targetRef.current;
+-    if (phaseRef.current !== 'installing' || !target) return;
+-    const build = currentBuild();
+-    const installed = typeof target.buildNumber === 'number' && typeof build.buildNumber === 'number'
+-      ? build.buildNumber >= target.buildNumber
+-      : false;
+-    if (installed) {
+-      go('done');
+-      setManifest(null);
+-      targetRef.current = null;
+-      return;
++    try {
++      const result = await downloadAndInstall(target, (ratio) => { if (alive.current) setProgress(ratio); });
++      if (!alive.current) return;
++      if (result.status === 'failed') {
++        setReason(result.reason);
++        go('failed');
++        return;
++      }
++      if (result.status === 'opened-download-link') {
++        setVisible(false);
++        go('update-available');
++        return;
++      }
++      const build = currentBuild();
++      const installed = typeof target.buildNumber === 'number' && typeof build.buildNumber === 'number'
++        && build.buildNumber >= target.buildNumber;
++      if (installed) {
++        go('done');
++        setManifest(null);
++        targetRef.current = null;
++      } else {
++        setReason('Android returned without confirming the update. Your current build is still installed.');
++        go('failed');
++      }
++    } finally {
++      installing.current = false;
+     }
+-    // The installer was dismissed or the install failed: say so, and offer the
+-    // installer again rather than pretending the update is done.
+-    setReason('The install did not finish. Open the installer and confirm it.');
+-    go('ready-to-install');
+   };
+ 
+   useEffect(() => {
+@@ -125,7 +124,6 @@ export function UpdateGate() {
+     const cadence = setInterval(() => { void run(); }, CHECK_INTERVAL_MS);
+     const resume = AppState.addEventListener('change', (state) => {
+       if (state === 'active') {
+-        settleAfterInstaller();
+         void run();
+       }
+     });
+@@ -150,8 +148,7 @@ export function UpdateGate() {
+         void run(true);
+         return;
+       case 'install':
+-        if (phase === 'ready-to-install') settleAfterInstaller();
+-        else void startInstall();
++        void startInstall();
+         return;
+       case 'retry':
+         void startInstall();
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 5cd8044..f26376e 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -133,6 +133,10 @@ export type ResolvedStream = {
+   bitrate?: number;
+   /** Epoch ms after which the URL should be treated as stale. */
+   expiresAt: number;
++  /** Local freshness ceiling, separate from the provider's expiry. */
++  freshUntil?: number;
++  /** Opaque Android network handle; never logged or persisted. */
++  networkKey?: string | null;
+   resolvedBy: string;
+   /**
+    * Headers the player must send when fetching this URL.
+diff --git a/src/features/appUpdate/__tests__/apkValidation.test.ts b/src/features/appUpdate/__tests__/apkValidation.test.ts
+new file mode 100644
+index 0000000..3656c21
+--- /dev/null
++++ b/src/features/appUpdate/__tests__/apkValidation.test.ts
+@@ -0,0 +1,29 @@
++import { describe, expect, it } from 'vitest';
++import { validateApkArchive, validateApkResponse } from '../apkValidation';
++
++const pkg = 'io.github.saishivasanjeethpaikarao.vibe2x';
++const expected = { version: '0.1.49', buildNumber: 49 };
++const archive = { packageName: pkg, installedPackageName: pkg, versionName: '0.1.49', versionCode: 49, installedVersionCode: 48 };
++
++describe('APK validation before opening the Android installer', () => {
++  it('rejects a partial response, error page and incomplete file', () => {
++    expect(validateApkResponse(206, {}, 30)).toMatch(/HTTP 206/);
++    expect(validateApkResponse(200, { 'Content-Type': 'text/html; charset=utf-8' }, 30)).toMatch(/page instead of an APK/);
++    expect(validateApkResponse(200, { 'Content-Length': '50' }, 30)).toMatch(/incomplete/);
++    expect(validateApkResponse(200, {}, 0)).toMatch(/incomplete/);
++  });
++
++  it('permits the expected bytes, generic binary responses, and encoded transport', () => {
++    expect(validateApkResponse(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': '50' }, 50)).toBeUndefined();
++    expect(validateApkResponse(200, { 'Content-Type': 'application/octet-stream' }, 50)).toBeUndefined();
++    expect(validateApkResponse(200, { 'Content-Encoding': 'gzip', 'Content-Length': '30' }, 50)).toBeUndefined();
++  });
++
++  it('accepts only a readable, matching, newer Android archive', () => {
++    expect(validateApkArchive(null, expected)).toMatch(/could not read/);
++    expect(validateApkArchive({ ...archive, packageName: 'test.wrong' }, expected)).toMatch(/different app/);
++    expect(validateApkArchive({ ...archive, versionName: '0.1.38', versionCode: 38 }, expected)).toMatch(/wrong Vibe2X build/);
++    expect(validateApkArchive({ ...archive, installedVersionCode: 49 }, expected)).toMatch(/not newer/);
++    expect(validateApkArchive(archive, expected)).toBeUndefined();
++  });
++});
+diff --git a/src/features/appUpdate/apkValidation.ts b/src/features/appUpdate/apkValidation.ts
+new file mode 100644
+index 0000000..da66218
+--- /dev/null
++++ b/src/features/appUpdate/apkValidation.ts
+@@ -0,0 +1,37 @@
++import type { UpdateApkInfo } from '../../../modules/note-native';
++
++/** Accept common binary media types; reject a redirect that ended at an error page. */
++export function validateApkResponse(
++  status: number,
++  headers: Record<string, string>,
++  bytes: number,
++): string | undefined {
++  if (status !== 200) return `The download server returned HTTP ${status}.`;
++  const header = (name: string) => Object.entries(headers)
++    .find(([key]) => key.toLowerCase() === name)?.[1]?.trim().toLowerCase();
++  const mime = header('content-type')?.split(';', 1)[0]?.trim();
++  if (mime?.startsWith('text/') || mime?.includes('html') || mime?.includes('json')) {
++    return 'The download link returned a page instead of an APK.';
++  }
++  const length = header('content-length');
++  const encoding = header('content-encoding');
++  if (!Number.isSafeInteger(bytes) || bytes <= 0 ||
++      ((!encoding || encoding === 'identity') && length && /^\d+$/.test(length) && Number(length) !== bytes)) {
++    return 'The APK download is incomplete. Try downloading it again.';
++  }
++  return undefined;
++}
++
++export function validateApkArchive(
++  apk: UpdateApkInfo | null,
++  target: { version: string; buildNumber?: number },
++): string | undefined {
++  if (!apk) return 'Android could not read the downloaded APK. Try downloading it again.';
++  if (apk.packageName !== apk.installedPackageName) return 'The download is for a different app.';
++  if (apk.versionName !== target.version ||
++      (target.buildNumber !== undefined && apk.versionCode !== target.buildNumber)) {
++    return 'The download server sent the wrong Vibe2X build.';
++  }
++  if (apk.versionCode <= apk.installedVersionCode) return 'The download is not newer than the installed build.';
++  return undefined;
++}
+diff --git a/src/features/appUpdate/updateService.ts b/src/features/appUpdate/updateService.ts
+index 859f914..1b5832d 100644
+--- a/src/features/appUpdate/updateService.ts
++++ b/src/features/appUpdate/updateService.ts
+@@ -3,6 +3,8 @@ import * as FileSystem from 'expo-file-system/legacy';
+ import * as IntentLauncher from 'expo-intent-launcher';
+ import * as Linking from 'expo-linking';
+ import { Platform } from 'react-native';
++import { NoteNativeModule } from '../../../modules/note-native';
++import { validateApkArchive, validateApkResponse } from './apkValidation';
+ import { LibraryService } from '../../services/LibraryService';
+ import {
+   evaluateUpdate,
+@@ -97,51 +99,60 @@ export function subscribeUpdateRequest(listener: UpdateRequest): () => void {
+   return () => { updateRequests.delete(listener); };
+ }
+ 
+-const APK_NAME = 'vibe2x-update.apk';
++export type UpdateInstallResult =
++  | { status: 'returned-from-installer' }
++  | { status: 'opened-download-link' }
++  | { status: 'failed'; reason: string };
+ 
+-/**
+- * Fetches the build and hands it to Android's installer.
+- *
+- * A sideloaded app cannot install itself: the file is downloaded here, then the
+- * system installer opens on it and asks for the one confirmation tap. The
+- * return value says only whether the installer was opened, never that anything
+- * was installed.
+- */
++/** Validate the completed local file before granting the installer read access. */
+ export async function downloadAndInstall(
+   manifest: UpdateManifest,
+   onProgress?: (ratio: number | null) => void,
+-): Promise<boolean> {
+-  if (!isHttpsUrl(manifest.downloadUrl)) return false;
++): Promise<UpdateInstallResult> {
++  const fail = (reason: string): UpdateInstallResult => ({ status: 'failed', reason });
++  if (!isHttpsUrl(manifest.downloadUrl)) return fail('The download address must be HTTPS.');
+   if (Platform.OS !== 'android') {
+     try {
+       await Linking.openURL(manifest.downloadUrl);
+-      return true;
++      return { status: 'opened-download-link' };
+     } catch {
+-      return false;
++      return fail('The download link could not be opened.');
+     }
+   }
++  if (!NoteNativeModule?.inspectUpdateApk || !FileSystem.cacheDirectory) {
++    return fail('This copy of Vibe2X cannot verify a downloaded update.');
++  }
++  const target = `${FileSystem.cacheDirectory}vibe2x-update-${manifest.buildNumber ?? 'apk'}.apk`;
++  let stage: 'download' | 'archive' | 'installer' = 'download';
+   try {
+-    const target = `${FileSystem.cacheDirectory ?? ''}${APK_NAME}`;
+-    const existing = await FileSystem.getInfoAsync(target);
+-    if (existing.exists) await FileSystem.deleteAsync(target, { idempotent: true });
+-    // A resumable download is the only one that reports progress, and the sheet
+-    // has to be able to say something other than "working on it".
+-    const resumable = FileSystem.createDownloadResumable(manifest.downloadUrl, target, {}, (event) => {
++    await FileSystem.deleteAsync(target, { idempotent: true });
++    const download = FileSystem.createDownloadResumable(manifest.downloadUrl, target, {}, (event) => {
+       const total = event.totalBytesExpectedToWrite;
+       onProgress?.(total > 0 ? Math.min(1, event.totalBytesWritten / total) : null);
+     });
+-    const downloaded = await resumable.downloadAsync();
+-    if (!downloaded || downloaded.status !== 200) return false;
++    const downloaded = await download.downloadAsync();
++    if (!downloaded) return fail('The download did not finish.');
++    const file = await FileSystem.getInfoAsync(downloaded.uri);
++    const responseProblem = validateApkResponse(downloaded.status, downloaded.headers, file.exists ? file.size : 0);
++    if (responseProblem) return fail(responseProblem);
++    stage = 'archive';
++    const archiveProblem = validateApkArchive(await NoteNativeModule.inspectUpdateApk(downloaded.uri), manifest);
++    if (archiveProblem) return fail(archiveProblem);
++
++    stage = 'installer';
+     onProgress?.(1);
+     const contentUri = await FileSystem.getContentUriAsync(downloaded.uri);
+     await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+       data: contentUri,
+-      // Grants the installer read access to the file the app just wrote.
+-      flags: 1,
++      flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+       type: 'application/vnd.android.package-archive',
+     });
+-    return true;
++    // The Activity promise settles when Android returns, which includes a cancel.
++    return { status: 'returned-from-installer' };
+   } catch {
+-    return false;
++    return fail(stage === 'installer' ? 'Android could not open the installer.' :
++      stage === 'archive' ? 'Android could not verify the downloaded APK.' : 'The APK download failed. Try again.');
++  } finally {
++    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined);
+   }
+ }
+diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
+index d01241e..c930ce8 100644
+--- a/src/hooks/usePlayer.tsx
++++ b/src/hooks/usePlayer.tsx
+@@ -45,9 +45,9 @@ import { isAppInBackground } from '../core/appVisibility';
+ import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+ import { onNativeTransport } from '../playback/nativePlayer';
+ import { cardArtworkUri } from '../playback/cardArtwork';
+-import { hasNativePlayer, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
++import { hasNativePlayer, nativePlayerClearNext, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
+ import { getNativeCardFailure } from '../playback/nativeMediaCard';
+-import { filterCandidates, noteRemoved } from '../playback/removedTracks';
++import { capAutoCandidates, filterCandidates, noteRemoved } from '../playback/removedTracks';
+ import { streamResolver } from '../providers/stream/StreamResolver';
+ import { recordPlaybackProblem } from '../playback/diagnostics';
+ import { downloadManager, offlineMediaService } from '../offline/runtime';
+@@ -266,6 +266,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+   const attemptMeta = useRef<{ url: string; resolvedAt: number; hadExpire: boolean; network: string | null } | null>(null);
+   /** The load id whose URL has already been re-resolved and compared. */
+   const reResolvedFor = useRef<number | null>(null);
++  /** The track whose stream we already replaced once, so recovery cannot loop. */
++  const recoveredFor = useRef<string | null>(null);
+   /** Pending quiet retry, cancelled by any newer intent. */
+   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+   /** Tracks that failed in a row, reset by any track that plays. */
+@@ -326,19 +328,24 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+     void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
+   }, []);
+ 
++  const nearEndWarmKey = useRef<string | null>(null);
++
+   const scheduleNext = useCallback(() => {
+     if (LibraryService.getSettings().offlineMode || networkRef.current === 'offline' || queueRef.current.context === DOWNLOADS_ORIGIN) {
+       preloader.cancel();
++      nativePlayerClearNext();
+       return;
+     }
+     const next = queueRef.current.peekNext();
+     if (!next) {
+       preloader.cancel();
++      nativePlayerClearNext();
+       return;
+     }
+     void prefetchAllowed().then((allowed) => {
+       if (!allowed) {
+         preloader.cancel();
++        nativePlayerClearNext();
+         return;
+       }
+       // The queue can move while the network state is being read, so warm
+@@ -350,10 +357,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         // this one ends the player starts it itself, whether or not Android
+         // runs JavaScript at that moment.
+         if (playbackEngine.isUsingNativePlayer()) {
++          const playingId = queueRef.current.current?.id;
++          const remainingMs = Math.max(0, (statusRef.current.duration - statusRef.current.position) * 1000);
++          const warm = streamResolver.peek(current);
++          if (warm?.freshUntil && remainingMs > 0 && remainingMs < 50_000
++            && warm.freshUntil - Date.now() < remainingMs) streamResolver.invalidate(current);
++          nativePlayerClearNext();
+           void streamResolver.resolve(current)
+             .then((stream) => {
+-              if (playbackEngine.isUsingNativePlayer()) {
+-                nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id);
++              if (playbackEngine.isUsingNativePlayer() && queueRef.current.current?.id === playingId
++                && queueRef.current.peekNext()?.id === current.id && streamResolver.peek(current) === stream
++                && stream.freshUntil && stream.networkKey) {
++                nativePlayerSetNext(stream.url, stream.headers ?? {}, current.id, stream.freshUntil, stream.networkKey);
+               }
+             })
+             .catch(() => undefined);
+@@ -467,15 +482,15 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+           removedThisSession.current,
+           excluded
+         );
++        const fill = capAutoCandidates(candidates, refresh ? 0 : queueRef.current.autoUpcoming.length, AUTO_QUEUE_TARGET);
+         let added = 0;
+-        if (refresh && candidates.length) {
+-          const replaced = candidates.slice(0, AUTO_QUEUE_TARGET);
+-          queueRef.current.replaceAutoUpcoming(replaced);
+-          added = replaced.length;
++        if (refresh && fill.length) {
++          queueRef.current.replaceAutoUpcoming(fill);
++          added = fill.length;
+           bumpQueue();
+           persistQueue();
+           scheduleNext();
+-        } else if ((added = queueRef.current.add(candidates))) {
++        } else if ((added = queueRef.current.add(fill))) {
+           bumpQueue();
+           persistQueue();
+           scheduleNext();
+@@ -692,6 +707,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         setIsLoading(false);
+         autoSkips.current = 0;
+         quietRetries.current = 0;
++        recoveredFor.current = null;
+         consecutiveFailures.current = 0;
+         setConnectionNotice(null);
+         // A track loaded, so any snapshot kept from an earlier failure is now
+@@ -733,6 +749,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+           MusicService.invalidateStream(track);
+         }
+ 
++        // Retry has always fixed this by hand: throw the address away and
++        // resolve a fresh one. Do exactly that, once, before he is told
++        // anything -- including while the app is in the background, which is
++        // where he met it.
++        const recovery = shouldRecoverPlayback({
++          kind: err.kind,
++          phase: 'load',
++          inBackground: isAppInBackground(),
++          addressAgeMs: attemptMeta.current ? Date.now() - attemptMeta.current.resolvedAt : null,
++          networkChanged: Boolean(attemptMeta.current && attemptMeta.current.network !== networkRef.current),
++          alreadyRecovered: recoveredFor.current === track.id,
++          usingDownloadedFile,
++          position: options.startPosition ?? 0,
++        });
++        if (recovery.recover) {
++          recoveredFor.current = track.id;
++          MusicService.invalidateStream(track);
++          recordPlaybackProblem({ phase: 'load', kind: err.kind, detail: `auto-recovery: ${recovery.reason}`, at: Date.now() });
++          void loadCurrent({ autoPlay: options.autoPlay, startPosition: options.startPosition, intentAt: options.intentAt });
++          return;
++        }
++
+         // A URL that fails to load is usually one this phone can no longer use:
+         // googlevideo binds a URL to the address and client that requested it,
+         // so a track preloaded on one network and played on another comes back
+@@ -967,6 +1005,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+   useEffect(() => {
+     playbackEngine.on('onStatus', (s) => {
+       statusRef.current = s;
++      if (playbackEngine.isUsingNativePlayer() && s.isPlaying && s.duration > 0
++        && s.duration - s.position <= 45) {
++        const current = queueRef.current.current?.id;
++        const next = queueRef.current.peekNext()?.id;
++        const key = current && next ? JSON.stringify([current, next]) : null;
++        if (key && nearEndWarmKey.current !== key) {
++          nearEndWarmKey.current = key;
++          scheduleNext();
++        }
++      } else {
++        nearEndWarmKey.current = null;
++      }
+       if (!transitioning.current) {
+         setStatus(s);
+         if (!failureActive.current) {
+@@ -1114,6 +1164,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
+         return;
+       }
++      // The stream died while it was playing: the same thing Retry fixes, so
++      // replace the address once and carry on from where he was.
++      const playing = confirmedTrack.current;
++      const recovery = playing
++        ? shouldRecoverPlayback({
++          kind: native.kind,
++          phase: 'playback',
++          inBackground: isAppInBackground(),
++          addressAgeMs: attemptMeta.current ? Date.now() - attemptMeta.current.resolvedAt : null,
++          networkChanged: Boolean(attemptMeta.current && attemptMeta.current.network !== networkRef.current),
++          alreadyRecovered: recoveredFor.current === playing.id,
++          usingDownloadedFile: false,
++          position: statusRef.current.position,
++        })
++        : { recover: false, reason: 'no confirmed track' };
++      if (recovery.recover && playing) {
++        recoveredFor.current = playing.id;
++        MusicService.invalidateStream(playing);
++        recordPlaybackProblem({ phase: 'native', kind: native.kind, detail: `auto-recovery: ${recovery.reason}`, at: Date.now() });
++        void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
++        return;
++      }
+       failureActive.current = true;
+       setIsLoading(false);
+       setTransitionState('failed');
+diff --git a/src/playback/__tests__/queueFill.test.ts b/src/playback/__tests__/queueFill.test.ts
+index d856656..6fb0350 100644
+--- a/src/playback/__tests__/queueFill.test.ts
++++ b/src/playback/__tests__/queueFill.test.ts
+@@ -1,4 +1,6 @@
+ import { describe, expect, it } from 'vitest';
++import type { Track } from '../../core/types';
++import { capAutoCandidates } from '../removedTracks';
+ import { fillNotice } from '../queueDiagnostics';
+ 
+ const base = { at: 1, requested: 15, added: 0, catalogue: 'empty' as const, history: 'ok' as const, library: 'ok' as const, detail: null };
+@@ -17,3 +19,18 @@ describe('queue fill diagnostics', () => {
+     expect(fillNotice({ ...base, library: 'empty' })).toBe('Nothing left to add that fits this song.');
+   });
+ });
++
++
++describe('automatic fill cap', () => {
++  const extra = Array.from({ length: 17 }, (_, i) => ({ id: `candidate-${i}` } as Track));
++  it('never adds the two spare fallback candidates', () => {
++    const capped = capAutoCandidates(extra, 0, 15);
++    expect(capped).toHaveLength(15);
++    expect(capped.every((track) => track.isAutoSuggested)).toBe(true);
++  });
++  it('recomputes the available slots after discovery', () => {
++    expect(capAutoCandidates(extra, 14, 15).map((track) => track.id)).toEqual(['candidate-0']);
++    expect(capAutoCandidates(extra, 15, 15)).toEqual([]);
++    expect(capAutoCandidates(extra, 17, 15)).toEqual([]);
++  });
++});
+diff --git a/src/playback/nativePlayer.ts b/src/playback/nativePlayer.ts
+index c41e102..7e4477e 100644
+--- a/src/playback/nativePlayer.ts
++++ b/src/playback/nativePlayer.ts
+@@ -13,7 +13,7 @@
+ type NativePlayerApi = {
+   onStatus: (handler: (status: Record<string, unknown>) => void) => () => void;
+   load: (url: string, headers: Record<string, string>, startPositionMs: number, playWhenReady: boolean, trackId: string) => boolean;
+-  setNext: (url: string, headers: Record<string, string>, trackId: string) => boolean;
++  setNext: (url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string) => boolean;
+   clearNext: () => boolean;
+   play: () => boolean;
+   pause: () => boolean;
+@@ -48,9 +48,9 @@ export function nativePlayerLoad(url: string, headers: Record<string, string>, s
+  * This is what makes the transition native: when the current song ends the
+  * player starts this one itself, whether or not Android has run JavaScript.
+  */
+-export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string): boolean {
++export function nativePlayerSetNext(url: string, headers: Record<string, string>, trackId: string, freshUntil: number, networkKey: string): boolean {
+   try {
+-    return api?.setNext(url, headers, trackId) ?? false;
++    return api?.setNext(url, headers, trackId, freshUntil, networkKey) ?? false;
+   } catch {
+     return false;
+   }
+diff --git a/src/playback/removedTracks.ts b/src/playback/removedTracks.ts
+index 9314910..dc62257 100644
+--- a/src/playback/removedTracks.ts
++++ b/src/playback/removedTracks.ts
+@@ -36,3 +36,8 @@ export function filterCandidates(
+   }
+   return out;
+ }
++
++/** Keep manual/context items out of the Smart Continue cap, and apply it after async discovery. */
++export function capAutoCandidates(candidates: readonly Track[], automaticAhead: number, target: number): Track[] {
++  return candidates.slice(0, Math.max(0, target - automaticAhead)).map((track) => ({ ...track, isAutoSuggested: true }));
++}
+diff --git a/src/providers/stream/StreamResolver.ts b/src/providers/stream/StreamResolver.ts
+index 69903f3..14c70ac 100644
+--- a/src/providers/stream/StreamResolver.ts
++++ b/src/providers/stream/StreamResolver.ts
+@@ -1,6 +1,7 @@
+ import { fetchJson } from '../../core/http';
+ import { appError, appErrorWithMessage, AppError, toAppError } from '../../core/errors';
+ import { ResolvedStream, Track } from '../../core/types';
++import { NoteNativeModule } from '../../../modules/note-native';
+ import { NativeStreamSource } from './NativeStreamSource';
+ 
+ /**
+@@ -200,7 +201,14 @@ export class StreamResolverChain {
+   /** In-memory only: stream URLs are short-lived and never persisted. */
+   private cache = new Map<string, ResolvedStream>();
+   /** De-duplicates concurrent resolves of the same track (e.g. prefetch + play). */
+-  private inflight = new Map<string, Promise<ResolvedStream>>();
++  private inflight = new Map<string, { networkKey: string | null; promise: Promise<ResolvedStream> }>();
++
++  constructor(
++    private readonly now: () => number = Date.now,
++    private readonly activeNetwork: () => string | null = (): string | null => {
++      try { return NoteNativeModule?.getActiveNetworkKey?.() ?? null; } catch { return null; }
++    },
++  ) {}
+ 
+   use(source: StreamSource): this {
+     this.sources.push(source);
+@@ -218,7 +226,8 @@ export class StreamResolverChain {
+ 
+   peek(track: Track): ResolvedStream | undefined {
+     const hit = this.cache.get(track.id);
+-    if (hit && hit.expiresAt > Date.now()) return hit;
++    if (hit && hit.expiresAt > this.now() && (hit.freshUntil ?? 0) > this.now()
++      && hit.networkKey === this.activeNetwork()) return hit;
+     if (hit) this.cache.delete(track.id);
+     return undefined;
+   }
+@@ -232,13 +241,22 @@ export class StreamResolverChain {
+     const cached = this.peek(track);
+     if (cached) return cached;
+ 
++    const networkKey = this.activeNetwork();
+     const existing = this.inflight.get(track.id);
+-    if (existing) return existing;
+-
+-    const promise = this.resolveUncached(track, signal).finally(() => {
+-      this.inflight.delete(track.id);
++    if (existing?.networkKey === networkKey) return existing.promise;
++
++    const startedAt = this.now();
++    const promise = this.resolveUncached(track, signal).then((stream) => {
++      if (networkKey !== this.activeNetwork()) throw appError('network', 'Connection changed while resolving the stream');
++      const freshUntil = Math.min(startedAt + 60_000, stream.expiresAt);
++      if (freshUntil <= this.now()) throw appError('timeout', 'Resolved stream was no longer fresh');
++      const fresh = { ...stream, freshUntil, networkKey };
++      if (this.inflight.get(track.id)?.promise === promise) this.cache.set(track.id, fresh);
++      return fresh;
++    }).finally(() => {
++      if (this.inflight.get(track.id)?.promise === promise) this.inflight.delete(track.id);
+     });
+-    this.inflight.set(track.id, promise);
++    this.inflight.set(track.id, { networkKey, promise });
+     return promise;
+   }
+ 
+@@ -257,9 +275,7 @@ export class StreamResolverChain {
+ 
+     for (const source of usable) {
+       try {
+-        const stream = await source.resolve(track, signal);
+-        this.cache.set(track.id, stream);
+-        return stream;
++        return await source.resolve(track, signal);
+       } catch (e) {
+         const err = toAppError(e, 'source_unavailable');
+         if (err.kind === 'track_unavailable' || err.kind === 'region_restricted') throw err;
+diff --git a/src/providers/stream/streamFreshness.test.ts b/src/providers/stream/streamFreshness.test.ts
+new file mode 100644
+index 0000000..af2c800
+--- /dev/null
++++ b/src/providers/stream/streamFreshness.test.ts
+@@ -0,0 +1,48 @@
++import { describe, expect, it, vi } from 'vitest';
++vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
++vi.mock('../../../modules/note-native', () => ({ NoteNativeModule: null }));
++import type { Track } from '../../core/types';
++import { StreamResolverChain } from './StreamResolver';
++
++const track = { id: 'test-track' } as Track;
++const fixture = { url: 'https://example.test/audio', expiresAt: 250_000, resolvedBy: 'test' };
++
++function resolver() {
++  let now = 10_000;
++  let network = 'wifi-1';
++  const resolve = vi.fn(async () => fixture);
++  const chain = new StreamResolverChain(() => now, () => network).use({ id: 'test', canHandle: () => true, resolve });
++  return { chain, resolve, time: (v: number) => { now = v; }, move: (v: string) => { network = v; } };
++}
++
++describe('resolved stream freshness', () => {
++  it('re-resolves after a minute even if the provider expiry is later', async () => {
++    const r = resolver();
++    expect((await r.chain.resolve(track)).freshUntil).toBe(70_000);
++    r.time(69_999);
++    await r.chain.resolve(track);
++    expect(r.resolve).toHaveBeenCalledTimes(1);
++    r.time(70_000);
++    expect(r.chain.peek(track)).toBeUndefined();
++    await r.chain.resolve(track);
++    expect(r.resolve).toHaveBeenCalledTimes(2);
++  });
++  it('re-resolves across different networks of the same type', async () => {
++    const r = resolver();
++    await r.chain.resolve(track);
++    r.move('wifi-2');
++    expect((await r.chain.resolve(track)).networkKey).toBe('wifi-2');
++    expect(r.resolve).toHaveBeenCalledTimes(2);
++  });
++  it('drops an in-flight result when the network changes before completion', async () => {
++    const r = resolver();
++    let finish: (v: typeof fixture) => void = () => {};
++    r.resolve.mockImplementationOnce(() => new Promise((done) => { finish = done; }));
++    const old = r.chain.resolve(track);
++    r.move('wifi-2');
++    const fresh = await r.chain.resolve(track);
++    finish(fixture);
++    await expect(old).rejects.toMatchObject({ kind: 'network' });
++    expect(r.chain.peek(track)).toBe(fresh);
++  });
++});
