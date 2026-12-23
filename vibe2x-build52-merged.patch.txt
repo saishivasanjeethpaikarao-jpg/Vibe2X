@@ -920,10 +920,10 @@ index 0000000..1ac75fa
 +        httpd.serve_forever()
 diff --git a/scripts/devtools/device-test.sh b/scripts/devtools/device-test.sh
 new file mode 100755
-index 0000000..9bb5d69
+index 0000000..bce2b0a
 --- /dev/null
 +++ b/scripts/devtools/device-test.sh
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,303 @@
 +#!/usr/bin/env bash
 +# Device self-test: drives the shipped APK on an Android emulator and checks the
 +# behaviour Sai reported, in the order that matters most.
@@ -989,6 +989,39 @@ index 0000000..9bb5d69
 +    i=$((i + 1))
 +  done
 +  return 1
++}
++
++# Tap the first node whose text or description contains a string. Used to get
++# past the launch screen and onto the Search tab: the app opens on its launch
++# screen, and a screenshot of that proves nothing about the genre tiles.
++tap_text() { # tap_text <text>
++  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
++  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || return 1
++  local coords
++  coords=$(python3 - "$1" <<'PYTAP'
++import re, sys
++xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
++target = sys.argv[1].lower()
++for tag in re.findall(r'<node[^>]*>', xml):
++    bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
++    if not bounds:
++        continue
++    label = ''
++    for attr in ('text', 'content-desc'):
++        found = re.search(attr + r'="([^"]*)"', tag)
++        if found:
++            label += ' ' + found.group(1)
++    if target in label.lower():
++        x = (int(bounds.group(1)) + int(bounds.group(3))) // 2
++        y = (int(bounds.group(2)) + int(bounds.group(4))) // 2
++        print(f'{x} {y}')
++        break
++PYTAP
++)
++  [[ -n "$coords" ]] || return 1
++  # shellcheck disable=SC2086
++  adb shell input tap $coords
++  return 0
 +}
 +
 +launch() { # launch <scenario>
@@ -1162,7 +1195,19 @@ index 0000000..9bb5d69
 +# branch so it can be looked at without downloading an artifact.
 +say '6. the Search screen, photographed'
 +launch browse
-+sleep 10
++sleep 6
++# The app opens on its launch screen; nothing renders behind it, so the first
++# capture of this was a picture of the launch screen and proved nothing.
++if tap_text 'Get Started'; then
++  echo 'tapped Get Started'
++  sleep 4
++fi
++if tap_text 'Search'; then
++  echo 'tapped Search'
++  sleep 4
++else
++  fail 'could not find the Search tab to open'
++fi
 +adb exec-out screencap -p > /tmp/search-browse.png 2>/dev/null || true
 +if [[ -s /tmp/search-browse.png ]]; then
 +  pass "captured the Search screen ($(wc -c < /tmp/search-browse.png) bytes)"
@@ -1439,10 +1484,10 @@ index 5cd8044..f26376e 100644
     * Headers the player must send when fetching this URL.
 diff --git a/src/devtools/SelfTest.tsx b/src/devtools/SelfTest.tsx
 new file mode 100644
-index 0000000..5220cd8
+index 0000000..c69e657
 --- /dev/null
 +++ b/src/devtools/SelfTest.tsx
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,171 @@
 +import React, { useEffect, useRef } from 'react';
 +import { Linking } from 'react-native';
 +import { usePlayer } from '../hooks/usePlayer';
@@ -1597,6 +1642,10 @@ index 0000000..5220cd8
 +        playing: player.isPlaying,
 +        usingNative: playbackEngine.isUsingNativePlayer(),
 +        cardState: readMediaCardState(),
++        // Whether the player has been handed a next song. The background
++        // advance, the system's next and the recovery all depend on this one
++        // flag, so when they fail together this is the first thing to read.
++        armed: playbackEngine.isNativeNextArmed(),
 +        // What the native player itself reports: position, ended, error. A
 +        // stream that dies without an error and without an advance is only
 +        // visible here.
