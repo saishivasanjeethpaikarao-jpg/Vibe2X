@@ -286,6 +286,11 @@ jobs:
     name: Device self-test on an emulator
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Only to publish the Search screenshot to qa/screenshots: a picture of the
+    # rendered screen is the evidence for a layout fix, and an artifact cannot
+    # be opened without a token.
+    permissions:
+      contents: write
     env:
       EXPO_PUBLIC_SPOTIFY_CLIENT_ID: ''
       EXPO_PUBLIC_RECOMMENDATION_ENDPOINT: https://vibe2x-recommendations.saishivasanjeethpaikarao.workers.dev/recommend
@@ -389,4 +394,23 @@ jobs:
           path: |
             /tmp/device-test-logcat.txt
             /tmp/device-test-server.log
+            /tmp/search-browse.png
           if-no-files-found: ignore
+
+      - name: Publish the Search screenshot to qa/screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s /tmp/search-browse.png ]]; then echo 'no screenshot to publish'; exit 0; fi
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          branch=qa/screenshots
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" "${api}/git/ref/heads/${branch}")
+          if [[ "${code}" != "200" ]]; then
+            curl -s -X POST -H "Authorization: Bearer ${GH_TOKEN}" "${api}/git/refs"               -d "{\"ref\":\"refs/heads/${branch}\",\"sha\":\"${GITHUB_SHA}\"}" >/dev/null
+            sleep 2
+          fi
+          content=$(base64 -w0 /tmp/search-browse.png)
+          curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}"             "${api}/contents/screenshots/search-${GITHUB_RUN_NUMBER}.png"             -d "{\"message\":\"Search screenshot for run ${GITHUB_RUN_NUMBER}\",\"content\":\"${content}\",\"branch\":\"${branch}\"}" >/dev/null
+          echo "published screenshots/search-${GITHUB_RUN_NUMBER}.png on ${branch}"
