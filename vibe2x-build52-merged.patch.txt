@@ -2366,10 +2366,10 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..04f69ef 100644
+index 10890ae..d588338 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
-@@ -11,6 +11,53 @@ import React, {
+@@ -11,6 +11,63 @@ import React, {
  import * as Network from 'expo-network';
  import { AccessibilityInfo, AppState, Platform } from 'react-native';
  import { AppError, appErrorWithMessage, messageFor, toAppError } from '../core/errors';
@@ -2410,6 +2410,16 @@ index 10890ae..04f69ef 100644
 +const LOAD_DEADLINE_MS = 20_000;
 +
 +/**
++ * How long a hand-off may stay invisible before it becomes an ordinary load.
++ *
++ * A skip whose next song is already resolved should look like nothing
++ * happened: no spinner, no "Preparing". If the player has not started it by
++ * this point something is wrong, and the preparing row with its retry is the
++ * honest thing to show rather than a silent player.
++ */
++const HANDOFF_VISIBLE_MS = 2_500;
++
++/**
 + * Say why the next song was or was not handed to the player.
 + *
 + * Nothing in the shipping app sets this hook; the device self-test does, and
@@ -2423,7 +2433,7 @@ index 10890ae..04f69ef 100644
  import { RepeatMode, Track } from '../core/types';
  import { flushWrites, readJson, writeJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
  import { playbackEngine, IDLE_STATUS, PlaybackStatus } from '../playback/PlaybackEngine';
-@@ -42,12 +89,13 @@ import {
+@@ -42,12 +99,13 @@ import {
  import { PlaybackTiming } from '../playback/timing';
  import { beginEndOfSong, lastPlaybackProblemAt, noteEndOfSong, recordTransportPress } from '../playback/diagnostics';
  import { isAppInBackground } from '../core/appVisibility';
@@ -2440,7 +2450,33 @@ index 10890ae..04f69ef 100644
  import { streamResolver } from '../providers/stream/StreamResolver';
  import { recordPlaybackProblem } from '../playback/diagnostics';
  import { downloadManager, offlineMediaService } from '../offline/runtime';
-@@ -284,6 +332,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -77,25 +135,6 @@ async function currentNetworkIdentity(): Promise<string | null> {
+   } catch { return null; }
+ }
+ 
+-/**
+- * Whether warming the next track is allowed right now.
+- *
+- * Prefetching spends data on a song he may never reach, so it follows the same
+- * rule as downloads: on a metered connection it only runs when he has already
+- * said downloads may use mobile data. Anything unknown is treated as allowed,
+- * because a wrong "no" costs him an instant skip and a wrong "yes" costs a few
+- * megabytes of a stream he was about to play anyway.
+- */
+-async function prefetchAllowed(): Promise<boolean> {
+-  try {
+-    const state = await Network.getNetworkStateAsync();
+-    const kind = connectivity(state);
+-    if (kind === 'offline') return false;
+-    if (state.type !== 'CELLULAR') return true;
+-    return !LibraryService.getSettings().wifiOnlyDownloads;
+-  } catch { return true; }
+-}
+-
+ type PlayerContextType = {
+   // --- core player state used by every screen ---
+   currentTrack: Track | null;
+@@ -284,6 +323,8 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    const attemptMeta = useRef<{ url: string; resolvedAt: number; hadExpire: boolean; network: string | null } | null>(null);
    /** The load id whose URL has already been re-resolved and compared. */
    const reResolvedFor = useRef<number | null>(null);
@@ -2449,7 +2485,7 @@ index 10890ae..04f69ef 100644
    /** Pending quiet retry, cancelled by any newer intent. */
    const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    /** Tracks that failed in a row, reset by any track that plays. */
-@@ -344,19 +394,100 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -344,53 +385,125 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      void writeJson(STORAGE_KEYS.queue, queueRef.current.snapshot());
    }, []);
  
@@ -2542,18 +2578,19 @@ index 10890ae..04f69ef 100644
 +      playbackEngine.setNativeNextArmed(false);
        return;
      }
-     void prefetchAllowed().then((allowed) => {
-       if (!allowed) {
-         preloader.cancel();
-+        nativePlayerClearNext();
-+        playbackEngine.setNativeNextArmed(false);
-         return;
-       }
-       // The queue can move while the network state is being read, so warm
-@@ -367,22 +498,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
-         // With the native player, the next song is handed over resolved: when
-         // this one ends the player starts it itself, whether or not Android
-         // runs JavaScript at that moment.
+-    void prefetchAllowed().then((allowed) => {
+-      if (!allowed) {
+-        preloader.cancel();
+-        return;
+-      }
+-      // The queue can move while the network state is being read, so warm
+-      // whatever is next NOW; schedule() cancels anything that is no longer it.
+-      const current = queueRef.current.peekNext();
+-      if (current) {
+-        preloader.schedule(current);
+-        // With the native player, the next song is handed over resolved: when
+-        // this one ends the player starts it itself, whether or not Android
+-        // runs JavaScript at that moment.
 -        if (playbackEngine.isUsingNativePlayer()) {
 -          void streamResolver.resolve(current)
 -            .then((stream) => {
@@ -2570,12 +2607,29 @@ index 10890ae..04f69ef 100644
 -        } else {
 -          playbackEngine.setNativeNextArmed(false);
 -        }
-+        armNativeNext();
-       } else {
-         // Nothing is next, so the end of this song belongs to JavaScript.
-         playbackEngine.setNativeNextArmed(false);
-@@ -391,6 +507,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
-     });
+-      } else {
+-        // Nothing is next, so the end of this song belongs to JavaScript.
+-        playbackEngine.setNativeNextArmed(false);
+-        preloader.cancel();
+-      }
+-    });
++    // The next song's address is warmed whatever the connection is doing.
++    // Warming is a resolve -- an address, not audio -- and it is the address
++    // that makes a skip instant. It used to sit behind the metered-data rule
++    // downloads follow, so on mobile data the next song had none and every
++    // skip paid for a full resolve in front of him.
++    const current = queueRef.current.peekNext();
++    if (current) {
++      preloader.schedule(current);
++      // With the native player, the next song is handed over resolved: when
++      // this one ends the player starts it itself, whether or not Android
++      // runs JavaScript at that moment.
++      armNativeNext();
++    } else {
++      // Nothing is next, so the end of this song belongs to JavaScript.
++      playbackEngine.setNativeNextArmed(false);
++      preloader.cancel();
++    }
    }, []);
  
 +  // Re-arm on the ticks the app already gets, so the next song's URL is
@@ -2592,7 +2646,7 @@ index 10890ae..04f69ef 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -444,6 +571,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -444,6 +557,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          const history: FillSourceState = settled[0].status === 'fulfilled' && settled[1].status === 'fulfilled' ? 'ok' : 'failed';
          const recentIds = settled[0].status === 'fulfilled' ? settled[0].value : new Set<string>();
          const suppressedIds = settled[1].status === 'fulfilled' ? settled[1].value : new Set<string>();
@@ -2603,7 +2657,7 @@ index 10890ae..04f69ef 100644
          if (session !== autoSession.current) return;
          const replaceableIds = new Set(refresh ? queueRef.current.autoUpcoming.map((track) => track.id) : []);
          const retained = queueRef.current.items.filter((track) => !replaceableIds.has(track.id));
-@@ -452,7 +583,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -452,7 +569,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          try {
            discovered = await autoManager.current.refill(
              new Set(retained.map((track) => track.id)),
@@ -2616,7 +2670,7 @@ index 10890ae..04f69ef 100644
              requested
            );
            catalogue = discovered.length ? 'ok' : 'empty';
-@@ -475,7 +610,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -475,7 +596,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          try {
            // A refresh is replacing the automatic tail, so those tracks must be
            // eligible again; otherwise a refresh can only find what is left.
@@ -2625,7 +2679,7 @@ index 10890ae..04f69ef 100644
            local = current && discovered.length < requested
              ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2, {
                // His own picks -- languages and favourite artists -- weigh in
-@@ -488,10 +623,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -488,10 +609,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            library = 'failed';
          }
          const seen = new Set(discovered.map((track) => track.id));
@@ -2639,7 +2693,7 @@ index 10890ae..04f69ef 100644
          // One filter for both routes: a track he removed from the queue must
          // not come back through the catalogue side while being blocked on the
          // local side. That is exactly how Smart Continue re-added it.
-@@ -504,16 +638,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -504,16 +624,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -2663,7 +2717,76 @@ index 10890ae..04f69ef 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -686,7 +821,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -601,7 +722,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+   // ---- loading a track --------------------------------------------------
+ 
+   const loadCurrent = useCallback(
+-    async (options: { autoPlay?: boolean; startPosition?: number; intentAt?: number; fallbackAttempted?: ReadonlySet<string> } = {}) => {
++    async (options: { autoPlay?: boolean; startPosition?: number; intentAt?: number; fallbackAttempted?: ReadonlySet<string>; handoff?: boolean } = {}) => {
+       const track = queueRef.current.current;
+       if (!track) {
+         failureActive.current = false;
+@@ -632,6 +753,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+ 
+       const id = transition.current.begin(track.id);
+       if (id === null) return; // repeated tap on the same resolving selection
++      // A hand-off is a song the player already holds the address for, usually
++      // the one it was warming. Claiming to be "loading" it would put a spinner
++      // in front of a song that is about to start: nothing is being loaded that
++      // was not loaded already.
++      const handoff = options.handoff === true && playbackEngine.isUsingNativePlayer();
+       failureActive.current = false;
+       clearBufferingTimers();
+       loadId.current = id;
+@@ -653,8 +779,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+       const timing = new PlaybackTiming(preloadedThis, Date.now, options.intentAt);
+       activeTiming.current = timing;
+       timing.mark('resolverStart');
+-      startFeedbackTimers(id);
+-      setTransitionState('resolving');
++      if (!handoff) {
++        startFeedbackTimers(id);
++        setTransitionState('resolving');
++      }
+ 
+       // Stop warming anything that is no longer next -- but if we were warming
+       // THIS track, adopt that request instead of aborting it: resolveStream
+@@ -666,11 +794,30 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+       }
+ 
+       // Keep the confirmed native track visible while the next stream resolves.
+-      playbackEngine.pause();
+-      setStatus((previous) => ({ ...previous, isPlaying: false, isBuffering: true }));
+-      setPendingTrack(track);
++      // A hand-off leaves the song that is playing on screen and in the speaker
++      // until the new one actually starts: there is no gap to explain with a
++      // spinner.
++      if (!handoff) {
++        playbackEngine.pause();
++        setStatus((previous) => ({ ...previous, isPlaying: false, isBuffering: true }));
++        setPendingTrack(track);
++        setIsLoading(true);
++      }
++      // A hand-off that is not playing within a couple of seconds is not a
++      // hand-off any more: it becomes an ordinary load, with the preparing row
++      // and the retry it already knows how to show. An honest fallback, not a
++      // delay in front of a fast path.
++      const handoffWatchdog = handoff
++        ? setTimeout(() => {
++          if (!transition.current.isCurrent(id) || !transitioning.current) return;
++          if (statusRef.current.isPlaying && confirmedTrack.current?.id === track.id) return;
++          startFeedbackTimers(id);
++          setTransitionState('preparing');
++          setPendingTrack(track);
++          setIsLoading(true);
++        }, HANDOFF_VISIBLE_MS)
++        : null;
+       setError(null);
+-      setIsLoading(true);
+       lastAttempt.current = { track, position: options.startPosition ?? 0 };
+       setConnectionNotice(null);
+       setUsingDownload(false);
+@@ -686,7 +833,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            if (!transition.current.isCurrent(id)) return;
            if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
          }
@@ -2676,10 +2799,12 @@ index 10890ae..04f69ef 100644
          if (!transition.current.isCurrent(id)) return; // superseded by a newer load
          attemptMeta.current = {
            url: stream.url,
-@@ -699,19 +838,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -697,25 +848,30 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         timing.mark('resolverComplete');
+         setStreamFormat(formatLabel(stream.mimeType, stream.bitrate));
          transition.current.advance(id, 'preparing');
-         setTransitionState('preparing');
- 
+-        setTransitionState('preparing');
+-
 -        await playbackEngine.load(track, stream, {
 -          autoPlay: options.autoPlay,
 -          startPosition: options.startPosition,
@@ -2693,6 +2818,8 @@ index 10890ae..04f69ef 100644
 -            }
 -          },
 -        });
++        if (!handoff) setTransitionState('preparing');
++
 +        await withDeadline(
 +          playbackEngine.load(track, stream, {
 +            autoPlay: options.autoPlay,
@@ -2703,7 +2830,7 @@ index 10890ae..04f69ef 100644
 +              timing.mark(stage);
 +              if (stage === 'nativeLoadStart' || stage === 'nativeReady') {
 +                transition.current.advance(id, 'buffering');
-+                setTransitionState('buffering');
++                if (!handoff) setTransitionState('buffering');
 +              }
 +            },
 +          }),
@@ -2713,7 +2840,12 @@ index 10890ae..04f69ef 100644
          if (!transition.current.isCurrent(id)) return;
  
          timing.finish('playing');
-@@ -730,6 +873,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         activeTiming.current = null;
++        if (handoffWatchdog) clearTimeout(handoffWatchdog);
+         clearFeedbackTimers();
+         transition.current.advance(id, options.autoPlay === false ? 'paused' : 'playing');
+         setTransitionState(options.autoPlay === false ? 'paused' : 'playing');
+@@ -730,6 +886,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -2721,7 +2853,15 @@ index 10890ae..04f69ef 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +915,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -757,6 +914,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+ 
+         // Always leave the loading state, whatever went wrong.
+         timing.finish('failed');
++        if (handoffWatchdog) clearTimeout(handoffWatchdog);
+         activeTiming.current = null;
+         clearFeedbackTimers();
+         transitioning.current = false;
+@@ -771,6 +929,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -2750,7 +2890,7 @@ index 10890ae..04f69ef 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -785,7 +951,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -785,7 +965,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            reResolvedFor.current = id;
            compared = true;
            try {
@@ -2763,7 +2903,21 @@ index 10890ae..04f69ef 100644
              freshUrl = fresh.url;
            } catch {
              freshUrl = null;
-@@ -1014,6 +1184,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -975,9 +1159,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+   }, [bumpQueue, loadCurrent, persistQueue]);
+ 
+   useEffect(() => {
+-    // Keeping a warm URL young is the same request as warming it, so it asks
+-    // the same question about metered data.
+-    preloader.setGate(prefetchAllowed);
++    // Keeping a warm address young is the same resolve as warming it: an
++    // address, not audio. It is never held back for metered data, because the
++    // song it belongs to is the next one in his queue, not a guess.
++    preloader.setGate(async () => true);
+   }, []);
+ 
+   useEffect(() => {
+@@ -1014,6 +1199,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -2782,7 +2936,7 @@ index 10890ae..04f69ef 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1343,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1358,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
@@ -2811,7 +2965,7 @@ index 10890ae..04f69ef 100644
        failureActive.current = true;
        setIsLoading(false);
        setTransitionState('failed');
-@@ -1291,7 +1495,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1291,7 +1510,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    // leaves him in silence.
    useEffect(() => {
      const apply = () => {
@@ -2822,7 +2976,7 @@ index 10890ae..04f69ef 100644
        const wasNative = playbackEngine.isUsingNativePlayer();
        playbackEngine.setNativePlayback(wanted);
        if (wasNative === wanted) return;
-@@ -1303,16 +1509,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1303,16 +1524,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      return LibraryService.subscribe(apply);
    }, [loadCurrent]);
  
@@ -2844,6 +2998,26 @@ index 10890ae..04f69ef 100644
      };
      apply();
      return LibraryService.subscribe(apply);
+@@ -1500,9 +1718,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+     }
+     if (session !== autoSession.current || intent !== nextIntent.current) return;
+     if (!queueRef.current.hasNext || queueRef.current.autoUpcoming.length < AUTO_QUEUE_LOW_WATER) void fillAuto();
++    // The next song is preloaded: its address is already resolved, or it is on
++    // this phone. Starting one of those does not need a loading screen, so the
++    // hand-off keeps the current song on screen until the player reports the
++    // new one actually playing. Anything else loads the ordinary way, because
++    // a resolve is a real wait and has to say so.
++    const handoff = playbackEngine.isUsingNativePlayer()
++      && (Boolean(streamResolver.peek(nextTrack))
++        || nextTrack.provider === 'local'
++        || offlineMediaService.isAvailable(nextTrack));
+     // Consecutive presses in one JS turn coalesce into the latest selection.
+     Promise.resolve().then(() => {
+-      if (intent === nextIntent.current) void loadCurrent({ autoPlay: true, intentAt });
++      if (intent === nextIntent.current) void loadCurrent({ autoPlay: true, intentAt, handoff });
+     });
+   }, [bumpQueue, fillAuto, loadCurrent, persistQueue]);
+ 
 diff --git a/src/playback/__tests__/queueFill.test.ts b/src/playback/__tests__/queueFill.test.ts
 index d856656..6fb0350 100644
 --- a/src/playback/__tests__/queueFill.test.ts
