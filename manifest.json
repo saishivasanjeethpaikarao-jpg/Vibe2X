@@ -1,10 +1,13 @@
 {
-  "version": "0.1.38",
-  "buildNumber": 38,
+  "version": "0.1.56",
+  "buildNumber": 56,
   "notes": [
-    "The new media card now shows the song that is actually playing",
-    "Changing track updates the card instead of leaving the previous song on it"
+    "Skipping is instant: the next song's stream address is warmed on every connection, mobile data included, instead of only on wi-fi",
+    "The media card appears as soon as a song is loaded, and it shows the song that is actually playing",
+    "The queue keeps moving on its own in the background, and a stream that dies recovers instead of stopping",
+    "Library has search that filters as you type, and a sort: recent, title, artist",
+    "The genre tiles in Search show the whole genre name again"
   ],
   "downloadUrl": "https://vibe2x-updates.saishivasanjeethpaikarao.workers.dev/apk",
-  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/releases/download/android-v0.1.38/Vibe2X-0.1.38-android-38.apk"
+  "assetUrl": "https://github.com/saishivasanjeethpaikarao-jpg/Vibe2X/raw/qa/apk-56-skip/Vibe2X-0.1.56-skip-android-56.apk"
 }
