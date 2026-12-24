@@ -21,7 +21,7 @@ index 3e11691..f9d243e 100644
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
 diff --git a/app.json b/app.json
-index f91d7fe..c42a231 100644
+index f91d7fe..d8be5c2 100644
 --- a/app.json
 +++ b/app.json
 @@ -6,7 +6,7 @@
@@ -29,7 +29,7 @@ index f91d7fe..c42a231 100644
        "ios"
      ],
 -    "version": "0.1.53",
-+    "version": "0.1.54",
++    "version": "0.1.55",
      "orientation": "portrait",
      "scheme": [
        "vibe2x",
@@ -38,7 +38,7 @@ index f91d7fe..c42a231 100644
      "ios": {
        "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
 -      "buildNumber": "53",
-+      "buildNumber": "54",
++      "buildNumber": "55",
        "supportsTablet": true,
        "infoPlist": {
          "UIBackgroundModes": [
@@ -47,7 +47,7 @@ index f91d7fe..c42a231 100644
      },
      "android": {
 -      "versionCode": 53,
-+      "versionCode": 54,
++      "versionCode": 55,
        "adaptiveIcon": {
          "backgroundColor": "#000000",
          "foregroundImage": "./assets/android-icon-foreground.png",
@@ -2070,7 +2070,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..b9b4826 100644
+index 10890ae..e140de2 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -11,6 +11,53 @@ import React, {
@@ -2127,8 +2127,12 @@ index 10890ae..b9b4826 100644
  import { RepeatMode, Track } from '../core/types';
  import { flushWrites, readJson, writeJson, writeJsonDebounced, STORAGE_KEYS } from '../core/storage';
  import { playbackEngine, IDLE_STATUS, PlaybackStatus } from '../playback/PlaybackEngine';
-@@ -45,9 +92,10 @@ import { isAppInBackground } from '../core/appVisibility';
- import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
+@@ -42,12 +89,13 @@ import {
+ import { PlaybackTiming } from '../playback/timing';
+ import { beginEndOfSong, lastPlaybackProblemAt, noteEndOfSong, recordTransportPress } from '../playback/diagnostics';
+ import { isAppInBackground } from '../core/appVisibility';
+-import { isNativeMediaCardEnabled, nativeCardWanted, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
++import { canUseNativeMediaCard, isNativeMediaCardEnabled, publishNativeCard, setNativeMediaCardEnabled, trackCardSource } from '../playback/nativeMediaCard';
  import { onNativeTransport } from '../playback/nativePlayer';
  import { cardArtworkUri } from '../playback/cardArtwork';
 -import { hasNativePlayer, nativePlayerSetNext, onNativePlayerStatus } from '../playback/nativePlayer';
@@ -2464,6 +2468,39 @@ index 10890ae..b9b4826 100644
        failureActive.current = true;
        setIsLoading(false);
        setTransitionState('failed');
+@@ -1291,7 +1488,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+   // leaves him in silence.
+   useEffect(() => {
+     const apply = () => {
+-      const wanted = LibraryService.getSettings().nativePlayback === true && hasNativePlayer();
++      // Not a preference any more: the app's own player is the one that keeps
++      // playing in the background, so it is on whenever the binary carries it.
++      const wanted = hasNativePlayer();
+       const wasNative = playbackEngine.isUsingNativePlayer();
+       playbackEngine.setNativePlayback(wanted);
+       if (wasNative === wanted) return;
+@@ -1303,16 +1502,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+     return LibraryService.subscribe(apply);
+   }, [loadCurrent]);
+ 
+-  // The switch decides which card is in charge. Reading it here means the
+-  // engine can gate itself without importing the library service.
++  // The card is the lock screen for the player above, so it follows the same
++  // rule: on whenever the binary carries it, and off only when it has already
++  // failed itself, which is the one case where retrying every tick would put a
++  // broken card back in front of him.
+   useEffect(() => {
+-    // The card is also the lock screen for the native player, so while the
+-    // native player owns the audio the card is on even if he turned the card
+-    // off: without it there would be no lock screen at all. A card that has
+-    // already failed itself is left alone rather than retried on every tick.
+     const apply = () => {
+-      const settings = LibraryService.getSettings();
+-      setNativeMediaCardEnabled(nativeCardWanted(settings, getNativeCardFailure()));
++      setNativeMediaCardEnabled(canUseNativeMediaCard() && getNativeCardFailure() === null);
+     };
+     apply();
+     return LibraryService.subscribe(apply);
 diff --git a/src/playback/__tests__/queueFill.test.ts b/src/playback/__tests__/queueFill.test.ts
 index d856656..6fb0350 100644
 --- a/src/playback/__tests__/queueFill.test.ts
@@ -2802,6 +2839,91 @@ index 0000000..af2c800
 +    expect(r.chain.peek(track)).toBe(fresh);
 +  });
 +});
+diff --git a/src/screens/Settings.tsx b/src/screens/Settings.tsx
+index 2198a43..797d176 100644
+--- a/src/screens/Settings.tsx
++++ b/src/screens/Settings.tsx
+@@ -1,13 +1,4 @@
+ import React, { useCallback, useState, useSyncExternalStore } from 'react';
+-import { LastPlaybackProblem } from '../components/settings/LastPlaybackProblem';
+-import { LastEndOfSong } from '../components/settings/LastEndOfSong';
+-import { LastQueueFill } from '../components/settings/LastQueueFill';
+-import { LastSaveError } from '../components/settings/LastSaveError';
+-import { LastTintSample } from '../components/settings/LastTintSample';
+-import { MediaCardDiagnostics } from '../components/settings/MediaCardDiagnostics';
+-import { LastTransportPress } from '../components/settings/LastTransportPress';
+-import { canUseNativeMediaCard, getNativeCardFailure } from '../playback/nativeMediaCard';
+-import { hasNativePlayer } from '../playback/nativePlayer';
+ import { PermissionsSection } from '../components/settings/PermissionsSection';
+ import { useTheme } from '../theme/ThemeProvider';
+ import { VIBE_ACCENTS } from '../constants/vibeAccent';
+@@ -359,50 +350,6 @@ export default function SettingsScreen() {
+               {...switchLook(theme.control)}
+               accessibilityLabel="AI-assisted suggestions" disabled={!process.env.EXPO_PUBLIC_RECOMMENDATION_ENDPOINT} />
+           </View>
+-          <View style={[styles.infoRow, styles.smartContinueRow]}>
+-            <View style={styles.smartContinueText}>
+-              <Text style={styles.rowValue}>Native media card</Text>
+-              <Text style={styles.infoDescription}>
+-                The lock screen and notification card built by Vibe2X itself, instead of the one the audio library draws. Off is the previous card. If anything about the new one looks wrong, turn this back off.
+-              </Text>
+-              {!canUseNativeMediaCard() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+-              {settings.nativePlayback && (
+-                <Text style={styles.infoDescription}>
+-                  On while the app's own player is on: it is the lock screen for that player. Turn the player off to go back to the old card.
+-                </Text>
+-              )}
+-              {!!getNativeCardFailure() && (
+-                <Text style={styles.infoDescription}>
+-                  Turned off automatically: {getNativeCardFailure()}
+-                </Text>
+-              )}
+-            </View>
+-            <Switch
+-              {...switchLook(theme.control)}
+-              value={settings.nativeMediaCard || settings.nativePlayback}
+-              onValueChange={(value) => updateSettings({ nativeMediaCard: value })}
+-              disabled={!canUseNativeMediaCard() || settings.nativePlayback}
+-              accessibilityLabel="Native media card"
+-              accessibilityHint="Uses Vibe2X's own media card. Turn off to return to the previous one."
+-            />
+-          </View>
+-          <View style={[styles.infoRow, styles.smartContinueRow]}>
+-            <View style={styles.smartContinueText}>
+-              <Text style={styles.rowValue}>Native player</Text>
+-              <Text style={styles.infoDescription}>
+-                Plays through Vibe2X's own player instead of the audio library's. It exists so the next song can start while the app is in the background. Off is the previous player, exactly as it was.
+-              </Text>
+-              {!hasNativePlayer() && <Text style={styles.infoDescription}>Not included in this build.</Text>}
+-            </View>
+-            <Switch
+-              {...switchLook(theme.control)}
+-              value={settings.nativePlayback}
+-              onValueChange={(value) => updateSettings({ nativePlayback: value })}
+-              disabled={!hasNativePlayer()}
+-              accessibilityLabel="Native player"
+-              accessibilityHint="Plays through Vibe2X's own player. Turn off to return to the previous one."
+-            />
+-          </View>
+           {recommendationQAEnabled && <View style={styles.infoRow}>
+             <View style={styles.smartContinueText}>
+               <Text style={styles.rowValue}>Recommendation QA</Text>
+@@ -465,15 +412,6 @@ export default function SettingsScreen() {
+           {!!updateStatus && <Text style={styles.updateStatus} accessibilityLiveRegion="polite">{updateStatus}</Text>}
+         </View>
+ 
+-        <Text style={styles.sectionLabel}>PLAYBACK</Text>
+-        <MediaCardDiagnostics />
+-        <LastTransportPress />
+-        <LastPlaybackProblem />
+-        <LastEndOfSong />
+-        <LastQueueFill />
+-        <LastSaveError />
+-        <LastTintSample />
+-
+         <Text style={styles.sectionLabel}>ABOUT</Text>
+         <View style={styles.card}>
+           <NavigationRow label="About Vibe2X" onPress={() => navigation.navigate('AboutVibe2X' as never)} />
 diff --git a/src/services/LibraryService.ts b/src/services/LibraryService.ts
 index 093e5be..5273939 100644
 --- a/src/services/LibraryService.ts
