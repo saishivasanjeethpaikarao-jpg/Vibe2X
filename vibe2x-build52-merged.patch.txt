@@ -21,7 +21,7 @@ index 3e11691..f9d243e 100644
                <VibeTypographyProvider><AppShell /></VibeTypographyProvider>
              </SnackbarProvider>
 diff --git a/app.json b/app.json
-index f91d7fe..d8be5c2 100644
+index f91d7fe..18ef900 100644
 --- a/app.json
 +++ b/app.json
 @@ -6,7 +6,7 @@
@@ -29,7 +29,7 @@ index f91d7fe..d8be5c2 100644
        "ios"
      ],
 -    "version": "0.1.53",
-+    "version": "0.1.55",
++    "version": "0.1.56",
      "orientation": "portrait",
      "scheme": [
        "vibe2x",
@@ -38,7 +38,7 @@ index f91d7fe..d8be5c2 100644
      "ios": {
        "bundleIdentifier": "io.github.saishivasanjeethpaikarao.vibe2x",
 -      "buildNumber": "53",
-+      "buildNumber": "55",
++      "buildNumber": "56",
        "supportsTablet": true,
        "infoPlist": {
          "UIBackgroundModes": [
@@ -47,7 +47,7 @@ index f91d7fe..d8be5c2 100644
      },
      "android": {
 -      "versionCode": 53,
-+      "versionCode": 55,
++      "versionCode": 56,
        "adaptiveIcon": {
          "backgroundColor": "#000000",
          "foregroundImage": "./assets/android-icon-foreground.png",
@@ -1564,6 +1564,210 @@ index 0000000..8724757
 +});
 +
 +export default EmptyState;
+diff --git a/src/components/insights/ListeningInsights.tsx b/src/components/insights/ListeningInsights.tsx
+index b683db7..2d26870 100644
+--- a/src/components/insights/ListeningInsights.tsx
++++ b/src/components/insights/ListeningInsights.tsx
+@@ -25,6 +25,7 @@ export function ListeningInsights({
+   liked,
+   preferences,
+   currentTrack,
++  excludedTrackIds,
+   onPlayTrack,
+   onPlaySuggestions,
+   onOpenSection,
+@@ -34,6 +35,8 @@ export function ListeningInsights({
+   liked: Track[];
+   preferences?: MusicPreferences;
+   currentTrack?: Track | null;
++  /** The songs he told the app not to suggest. */
++  excludedTrackIds?: readonly string[];
+   onPlayTrack: (track: Track, list: Track[]) => void;
+   onPlaySuggestions: (track: Track, list: Track[]) => void;
+   onOpenSection: (id: HistorySectionId) => void;
+@@ -41,8 +44,16 @@ export function ListeningInsights({
+   const theme = useTheme();
+   const stats = useMemo(() => listeningStats(history, Date.now(), undefined, 12), [history]);
+   const suggestions = useMemo(
+-    () => buildSuggestions({ library, history, liked, preferences, current: currentTrack, limit: 6 }),
+-    [library, history, liked, preferences, currentTrack],
++    () => buildSuggestions({
++      library,
++      history,
++      liked,
++      preferences,
++      current: currentTrack,
++      excludeIds: new Set(excludedTrackIds ?? []),
++      limit: 6,
++    }),
++    [library, history, liked, preferences, currentTrack, excludedTrackIds],
+   );
+ 
+   if (stats.totalPlays === 0) {
+diff --git a/src/components/lists/AddToPlaylistSheet.tsx b/src/components/lists/AddToPlaylistSheet.tsx
+index 0e7c0ac..44c6632 100644
+--- a/src/components/lists/AddToPlaylistSheet.tsx
++++ b/src/components/lists/AddToPlaylistSheet.tsx
+@@ -12,7 +12,7 @@ import { Check, Heart, ListMusic, ListPlus, Plus, X, Ban, Download } from 'lucid
+ import { COLORS, SIZES, FONTS } from '../../constants/theme';
+ import { Track } from '../../core/types';
+ import { useLibrary } from '../../hooks/useLibrary';
+-import { suppressTrack } from '../../core/lie';
++import { isTrackExcluded, toggleExcludedTrack } from '../../core/suggestExclusion';
+ import { LiquidSheet } from '../liquid/LiquidSheet';
+ import { confirmLocalMutation } from '../../core/confirmedMutation';
+ import { useTheme } from '../../theme/ThemeProvider';
+@@ -47,6 +47,8 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
+     createPlaylist,
+     toggleLike,
+     isLiked,
++    settings,
++    updateSettings,
+   } = useLibrary();
+ 
+   const [creating, setCreating] = useState(false);
+@@ -287,22 +289,28 @@ export const AddToPlaylistSheet: React.FC<Props> = ({ track, onClose }) => {
+             {liked && <Check color={COLORS.accent.magenta} size={18} />}
+           </TouchableOpacity>
+ 
++          {/* The same row as the song menu: one list, and it undoes itself.
++              This used to write a separate list in the local database that
++              nothing could take a song back out of. */}
+           <TouchableOpacity
+             style={styles.row}
+             activeOpacity={0.7}
+             onPress={() => {
+-              if (track) {
+-                suppressTrack(track.id).catch(console.error);
+-                close();
+-              }
++              if (!track) return;
++              const next = toggleExcludedTrack(settings.excludedFromTaste, track.id);
++              updateSettings({ excludedFromTaste: next });
++              show(next.includes(track.id) ? "Won't suggest this again" : 'This song can be suggested again');
++              close();
+             }}
+             accessibilityRole="button"
+-            accessibilityLabel="Do not play this track"
++            accessibilityLabel={track && isTrackExcluded(settings.excludedFromTaste, track.id) ? 'Suggest this again' : "Don't suggest this again"}
+           >
+             <View style={styles.rowIcon}>
+               <Ban color={COLORS.text.primary} size={20} />
+             </View>
+-            <Text style={styles.rowLabel}>Don't Play This</Text>
++            <Text style={styles.rowLabel}>
++              {track && isTrackExcluded(settings.excludedFromTaste, track.id) ? 'Suggest this again' : "Don't suggest this again"}
++            </Text>
+           </TouchableOpacity>
+ 
+         </ScrollView>
+diff --git a/src/components/lists/TrackMenuSheet.tsx b/src/components/lists/TrackMenuSheet.tsx
+index 2ac59c8..27b22d2 100644
+--- a/src/components/lists/TrackMenuSheet.tsx
++++ b/src/components/lists/TrackMenuSheet.tsx
+@@ -9,6 +9,7 @@ import { usePlayer } from '../../hooks/usePlayer';
+ import { LiquidSheet } from '../liquid/LiquidSheet';
+ import { openArtist } from '../../navigation/navigationRef';
+ import { trackMenuItems, TrackMenuId } from './trackMenu';
++import { toggleExcludedTrack } from '../../core/suggestExclusion';
+ import { useOfflineDownloads } from '../../hooks/useOfflineDownloads';
+ import { downloadManager, offlineMediaService } from '../../offline/runtime';
+ import { WifiConsentNeeded } from '../../offline/DownloadManager';
+@@ -31,7 +32,7 @@ const ICONS: Record<TrackMenuId, React.ComponentType<{ color?: string; size?: nu
+   goToQueue: ListMusic,
+   goToAlbum: Disc3,
+   goToArtist: Mic2,
+-  toggleTaste: Sparkles,
++  toggleSuggest: Sparkles,
+   download: ArrowDownToLine,
+ };
+ 
+@@ -128,12 +129,13 @@ export function TrackMenuSheet({ track, visible, onClose, onAddToPlaylist, onRem
+         });
+         return;
+       }
+-      case 'toggleTaste': {
+-        // One list, read by Home picks and by autoplay fills, so excluding here
+-        // means the same thing everywhere.
+-        const current = settings.excludedFromTaste ?? [];
+-        const next = current.includes(track.id) ? current.filter((id) => id !== track.id) : [...current, track.id];
++      case 'toggleSuggest': {
++        // One list, read by Smart Continue, Home, the queue screen and the
++        // insights row, so excluding here means the same thing everywhere.
++        // The same row puts it back, and the message says which just happened.
++        const next = toggleExcludedTrack(settings.excludedFromTaste, track.id);
+         updateSettings({ excludedFromTaste: next });
++        show(next.includes(track.id) ? "Won't suggest this again" : 'This song can be suggested again');
+         return;
+       }
+     }
+diff --git a/src/components/lists/__tests__/trackMenu.test.ts b/src/components/lists/__tests__/trackMenu.test.ts
+index 5e6b530..99b36fd 100644
+--- a/src/components/lists/__tests__/trackMenu.test.ts
++++ b/src/components/lists/__tests__/trackMenu.test.ts
+@@ -8,7 +8,7 @@ describe('trackMenuItems', () => {
+     // Download joins the always-on rows, because a track that can be kept on
+     // the device should say so wherever the menu is opened.
+     expect(trackMenuItems(base).map((item) => item.id)).toEqual([
+-      'share', 'addToPlaylist', 'addToQueue', 'download', 'goToQueue', 'goToAlbum', 'goToArtist', 'toggleTaste',
++      'share', 'addToPlaylist', 'addToQueue', 'download', 'goToQueue', 'goToAlbum', 'goToArtist', 'toggleSuggest',
+     ]);
+   });
+ 
+@@ -46,10 +46,10 @@ describe('trackMenuItems', () => {
+     expect(labels.some((label) => label.includes('premium'))).toBe(false);
+   });
+ 
+-  it('reads the taste item the other way once the track is excluded', () => {
+-    const excluded = trackMenuItems({ ...base, excludedFromTaste: true }).find((item) => item.id === 'toggleTaste');
+-    const included = trackMenuItems(base).find((item) => item.id === 'toggleTaste');
+-    expect(excluded?.label).toBe('Include in your taste profile');
+-    expect(included?.label).toBe('Exclude from your taste profile');
++  it('reads the suggestion item the other way once the track is excluded', () => {
++    const excluded = trackMenuItems({ ...base, excludedFromTaste: true }).find((item) => item.id === 'toggleSuggest');
++    const included = trackMenuItems(base).find((item) => item.id === 'toggleSuggest');
++    expect(excluded?.label).toBe('Suggest this again');
++    expect(included?.label).toBe("Don't suggest this again");
+   });
+ });
+diff --git a/src/components/lists/trackMenu.ts b/src/components/lists/trackMenu.ts
+index 2e53371..833e95a 100644
+--- a/src/components/lists/trackMenu.ts
++++ b/src/components/lists/trackMenu.ts
+@@ -12,7 +12,7 @@
+  */
+ export type TrackMenuId =
+   | 'share'
+-  | 'toggleTaste'
++  | 'toggleSuggest'
+   | 'addToPlaylist'
+   | 'removeFromPlaylist'
+   | 'addToQueue'
+@@ -28,7 +28,7 @@ export type TrackMenuContext = {
+   hasQueue: boolean;
+   /** The album has tracks we can show. */
+   canOpenAlbum: boolean;
+-  /** This track is already kept out of the taste profile. */
++  /** This track is already kept out of every suggestion surface. */
+   excludedFromTaste: boolean;
+   /** Where this track stands with the device, if it can be kept there at all. */
+   download?: { status: 'queued' | 'downloading' | 'completed' | 'failed'; percent?: number; error?: string };
+@@ -46,10 +46,12 @@ export function trackMenuItems(context: TrackMenuContext): TrackMenuItem[] {
+   if (context.hasQueue) items.push({ id: 'goToQueue', label: 'Go to queue' });
+   if (context.canOpenAlbum) items.push({ id: 'goToAlbum', label: 'Go to album' });
+   items.push({ id: 'goToArtist', label: 'Go to artist' });
+-  // The same row undoes it, so the label has to say which way it will go.
++  // One row, both directions: the same tap puts the song back, so the label
++  // says which way it will go. It says what it does to the song he is looking
++  // at, in the words he would use, rather than naming a profile.
+   items.push({
+-    id: 'toggleTaste',
+-    label: context.excludedFromTaste ? 'Include in your taste profile' : 'Exclude from your taste profile',
++    id: 'toggleSuggest',
++    label: context.excludedFromTaste ? 'Suggest this again' : "Don't suggest this again",
+   });
+   return items;
+ }
 diff --git a/src/components/update/UpdateGate.tsx b/src/components/update/UpdateGate.tsx
 index 5c6421d..af0db0a 100644
 --- a/src/components/update/UpdateGate.tsx
@@ -1675,6 +1879,98 @@ index 5c6421d..af0db0a 100644
          return;
        case 'retry':
          void startInstall();
+diff --git a/src/core/__tests__/suggestExclusion.test.ts b/src/core/__tests__/suggestExclusion.test.ts
+new file mode 100644
+index 0000000..981df9d
+--- /dev/null
++++ b/src/core/__tests__/suggestExclusion.test.ts
+@@ -0,0 +1,37 @@
++import { describe, expect, it } from 'vitest';
++import { MAX_EXCLUDED_TRACKS, isTrackExcluded, normalizeExcludedTrackIds, toggleExcludedTrack } from '../suggestExclusion';
++
++describe('the "don\'t suggest this again" list', () => {
++  it('treats anything that is not an id list as empty', () => {
++    expect(normalizeExcludedTrackIds(undefined)).toEqual([]);
++    expect(normalizeExcludedTrackIds(null)).toEqual([]);
++    expect(normalizeExcludedTrackIds('youtube:abc')).toEqual([]);
++    expect(normalizeExcludedTrackIds({ 0: 'youtube:abc' })).toEqual([]);
++  });
++
++  it('drops entries a filter could not use', () => {
++    expect(normalizeExcludedTrackIds(['youtube:a', '', '   ', 42, null, 'youtube:a'])).toEqual(['youtube:a']);
++  });
++
++  it('caps the list by dropping the oldest choice, not the newest', () => {
++    const many = Array.from({ length: MAX_EXCLUDED_TRACKS + 3 }, (_, index) => `youtube:${index}`);
++    const kept = normalizeExcludedTrackIds(many);
++    expect(kept).toHaveLength(MAX_EXCLUDED_TRACKS);
++    expect(kept[kept.length - 1]).toBe(many[many.length - 1]);
++    expect(kept).not.toContain(many[0]);
++  });
++
++  it('is one row in both directions', () => {
++    const once = toggleExcludedTrack([], 'youtube:abc');
++    expect(once).toEqual(['youtube:abc']);
++    expect(isTrackExcluded(once, 'youtube:abc')).toBe(true);
++    expect(toggleExcludedTrack(once, 'youtube:abc')).toEqual([]);
++    expect(isTrackExcluded([], 'youtube:abc')).toBe(false);
++    expect(isTrackExcluded(undefined, 'youtube:abc')).toBe(false);
++  });
++
++  it('keeps the rest of the list when one song is put back', () => {
++    const list = toggleExcludedTrack(toggleExcludedTrack([], 'youtube:a'), 'youtube:b');
++    expect(toggleExcludedTrack(list, 'youtube:a')).toEqual(['youtube:b']);
++  });
++});
+diff --git a/src/core/suggestExclusion.ts b/src/core/suggestExclusion.ts
+new file mode 100644
+index 0000000..9003b56
+--- /dev/null
++++ b/src/core/suggestExclusion.ts
+@@ -0,0 +1,43 @@
++/**
++ * The one list behind "Don't suggest this again".
++ *
++ * It used to be three lists that disagreed. One lived in settings as a taste
++ * exclusion and was read by Home and by the fill; one lived in the local
++ * database behind a second menu row, was read only by the discovery side of a
++ * fill, and could not be undone at all; and one lasted only for the session.
++ * A song could vanish from Home and still be picked for the queue, and one of
++ * the three was a dead end he could tap by accident.
++ *
++ * One list now. Every suggestion surface reads it, and the same menu row in
++ * both directions writes it.
++ */
++export const MAX_EXCLUDED_TRACKS = 500;
++
++/** Anything stored under this key that is not a usable id list becomes empty. */
++export function normalizeExcludedTrackIds(value: unknown): string[] {
++  if (!Array.isArray(value)) return [];
++  const seen = new Set<string>();
++  const out: string[] = [];
++  for (const entry of value) {
++    if (typeof entry !== 'string') continue;
++    const id = entry.trim();
++    if (!id || seen.has(id)) continue;
++    seen.add(id);
++    out.push(id);
++  }
++  // Newest last, so the cap drops the oldest choice rather than the newest one.
++  return out.slice(-MAX_EXCLUDED_TRACKS);
++}
++
++export function isTrackExcluded(ids: readonly string[] | undefined | null, trackId: string): boolean {
++  return Boolean(trackId) && Boolean(ids && ids.includes(trackId));
++}
++
++/** The row is one row: what it does next depends on where the song stands now. */
++export function toggleExcludedTrack(ids: readonly string[] | undefined | null, trackId: string): string[] {
++  const current = normalizeExcludedTrackIds(ids);
++  if (!trackId) return current;
++  return current.includes(trackId)
++    ? current.filter((id) => id !== trackId)
++    : normalizeExcludedTrackIds([...current, trackId]);
++}
 diff --git a/src/core/types.ts b/src/core/types.ts
 index 5cd8044..f26376e 100644
 --- a/src/core/types.ts
@@ -2070,7 +2366,7 @@ index 859f914..1b5832d 100644
    }
  }
 diff --git a/src/hooks/usePlayer.tsx b/src/hooks/usePlayer.tsx
-index 10890ae..e140de2 100644
+index 10890ae..04f69ef 100644
 --- a/src/hooks/usePlayer.tsx
 +++ b/src/hooks/usePlayer.tsx
 @@ -11,6 +11,53 @@ import React, {
@@ -2296,7 +2592,54 @@ index 10890ae..e140de2 100644
    const signals = useCallback((recentIds = new Set<string>(), suppressedIds = new Set<string>()): RecommendationSignals => {
      const history = LibraryService.getHistory();
      const cutoff = Date.now() - 12 * 60 * 60 * 1000;
-@@ -504,16 +631,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -444,6 +571,10 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         const history: FillSourceState = settled[0].status === 'fulfilled' && settled[1].status === 'fulfilled' ? 'ok' : 'failed';
+         const recentIds = settled[0].status === 'fulfilled' ? settled[0].value : new Set<string>();
+         const suppressedIds = settled[1].status === 'fulfilled' ? settled[1].value : new Set<string>();
++        // What he told the app not to suggest. Read before discovery, not after
++        // it: the catalogue side used to be told about this and the local side
++        // was not, so a song he had excluded could still be picked locally.
++        const excluded = new Set(LibraryService.getSettings().excludedFromTaste ?? []);
+         if (session !== autoSession.current) return;
+         const replaceableIds = new Set(refresh ? queueRef.current.autoUpcoming.map((track) => track.id) : []);
+         const retained = queueRef.current.items.filter((track) => !replaceableIds.has(track.id));
+@@ -452,7 +583,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         try {
+           discovered = await autoManager.current.refill(
+             new Set(retained.map((track) => track.id)),
+-            { ...signals(recentIds, suppressedIds), excludedSongKeys: new Set(retained.map(logicalSongKey)), excludedTracks: retained },
++            {
++              ...signals(recentIds, new Set([...suppressedIds, ...excluded])),
++              excludedSongKeys: new Set(retained.map(logicalSongKey)),
++              excludedTracks: retained,
++            },
+             requested
+           );
+           catalogue = discovered.length ? 'ok' : 'empty';
+@@ -475,7 +610,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+         try {
+           // A refresh is replacing the automatic tail, so those tracks must be
+           // eligible again; otherwise a refresh can only find what is left.
+-          const exclude = new Set([...retained.map((track) => track.id), ...discovered.map((track) => track.id)]);
++          const exclude = new Set([...retained.map((track) => track.id), ...discovered.map((track) => track.id), ...excluded]);
+           local = current && discovered.length < requested
+             ? chooseSmartContinue(current, LibraryService.getHistory(), liked, exclude, requested - discovered.length + 2, {
+               // His own picks -- languages and favourite artists -- weigh in
+@@ -488,10 +623,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+           library = 'failed';
+         }
+         const seen = new Set(discovered.map((track) => track.id));
+-        // A track he excluded from his taste profile never fills the queue, by
+-        // either route. Home picks read the same list, so the exclusion means
+-        // one thing across the app.
+-        const excluded = new Set(LibraryService.getSettings().excludedFromTaste ?? []);
++        // A track he excluded never fills the queue, by either route. Home and
++        // the suggestions read the same list, so the exclusion means one thing
++        // across the app.
+         // One filter for both routes: a track he removed from the queue must
+         // not come back through the catalogue side while being blocked on the
+         // local side. That is exactly how Smart Continue re-added it.
+@@ -504,16 +638,17 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            [...discovered, ...local.filter((track) => !seen.has(track.id))],
            removedThisSession.current,
            excluded
@@ -2320,7 +2663,7 @@ index 10890ae..e140de2 100644
            bumpQueue();
            persistQueue();
            scheduleNext();
-@@ -686,7 +814,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -686,7 +821,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            if (!transition.current.isCurrent(id)) return;
            if (offline) throw appErrorWithMessage('network', 'This song is not downloaded.');
          }
@@ -2333,7 +2676,7 @@ index 10890ae..e140de2 100644
          if (!transition.current.isCurrent(id)) return; // superseded by a newer load
          attemptMeta.current = {
            url: stream.url,
-@@ -699,19 +831,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -699,19 +838,23 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          transition.current.advance(id, 'preparing');
          setTransitionState('preparing');
  
@@ -2370,7 +2713,7 @@ index 10890ae..e140de2 100644
          if (!transition.current.isCurrent(id)) return;
  
          timing.finish('playing');
-@@ -730,6 +866,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -730,6 +873,7 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          setIsLoading(false);
          autoSkips.current = 0;
          quietRetries.current = 0;
@@ -2378,7 +2721,7 @@ index 10890ae..e140de2 100644
          consecutiveFailures.current = 0;
          setConnectionNotice(null);
          // A track loaded, so any snapshot kept from an earlier failure is now
-@@ -771,6 +908,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -771,6 +915,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            MusicService.invalidateStream(track);
          }
  
@@ -2407,7 +2750,7 @@ index 10890ae..e140de2 100644
          // A URL that fails to load is usually one this phone can no longer use:
          // googlevideo binds a URL to the address and client that requested it,
          // so a track preloaded on one network and played on another comes back
-@@ -785,7 +944,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -785,7 +951,11 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
            reResolvedFor.current = id;
            compared = true;
            try {
@@ -2420,7 +2763,7 @@ index 10890ae..e140de2 100644
              freshUrl = fresh.url;
            } catch {
              freshUrl = null;
-@@ -1014,6 +1177,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1014,6 +1184,18 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    useEffect(() => {
      playbackEngine.on('onStatus', (s) => {
        statusRef.current = s;
@@ -2439,7 +2782,7 @@ index 10890ae..e140de2 100644
        if (!transitioning.current) {
          setStatus(s);
          if (!failureActive.current) {
-@@ -1161,6 +1336,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1161,6 +1343,28 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
          void loadCurrent({ autoPlay: true, startPosition: statusRef.current.position });
          return;
        }
@@ -2468,7 +2811,7 @@ index 10890ae..e140de2 100644
        failureActive.current = true;
        setIsLoading(false);
        setTransitionState('failed');
-@@ -1291,7 +1488,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1291,7 +1495,9 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
    // leaves him in silence.
    useEffect(() => {
      const apply = () => {
@@ -2479,7 +2822,7 @@ index 10890ae..e140de2 100644
        const wasNative = playbackEngine.isUsingNativePlayer();
        playbackEngine.setNativePlayback(wanted);
        if (wasNative === wanted) return;
-@@ -1303,16 +1502,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
+@@ -1303,16 +1509,13 @@ export const PlayerProvider: React.FC<{ children: ReactNode }> = ({ children })
      return LibraryService.subscribe(apply);
    }, [loadCurrent]);
  
@@ -2839,6 +3182,88 @@ index 0000000..af2c800
 +    expect(r.chain.peek(track)).toBe(fresh);
 +  });
 +});
+diff --git a/src/screens/History.tsx b/src/screens/History.tsx
+index 0647e66..1ed305f 100644
+--- a/src/screens/History.tsx
++++ b/src/screens/History.tsx
+@@ -91,6 +91,7 @@ export default function HistoryScreen() {
+       liked={liked}
+       preferences={settings.musicPreferences}
+       currentTrack={currentTrack}
++      excludedTrackIds={settings.excludedFromTaste}
+       onOpenSection={(section) => (navigation as unknown as {
+         navigate: (name: string, params: { section: string }) => void;
+       }).navigate('HistorySection', { section })}
+diff --git a/src/screens/NowPlaying.tsx b/src/screens/NowPlaying.tsx
+index 1d323bd..0ab85aa 100644
+--- a/src/screens/NowPlaying.tsx
++++ b/src/screens/NowPlaying.tsx
+@@ -32,6 +32,7 @@ import {
+   Quote,
+   Timer,
+   Share2,
++  Ban,
+   Trash2,
+   UserRound,
+   Users,
+@@ -80,6 +81,7 @@ function tintAlpha(hex: string, alpha: number): string {
+ }
+ import { openRooms } from './rooms/RoomsRoot';
+ import { useLibrary } from '../hooks/useLibrary';
++import { isTrackExcluded, toggleExcludedTrack } from '../core/suggestExclusion';
+ import { usePlayer } from '../hooks/usePlayer';
+ import { confirmLocalMutation } from '../core/confirmedMutation';
+ import { useSnackbar } from '../components/common/SnackbarContext';
+@@ -132,7 +134,7 @@ export default function NowPlayingScreen() {
+     streamFormat,
+     startMix,
+   } = usePlayer();
+-  const { isLiked, toggleLike, updateSettings } = useLibrary();
++  const { isLiked, toggleLike, settings, updateSettings } = useLibrary();
+   const { show } = useSnackbar();
+   const [panel, setPanel] = useState<'tools' | 'card' | 'more' | null>(null);
+   const [wifiPrompt, setWifiPrompt] = useState<Track | null>(null);
+@@ -560,6 +562,19 @@ export default function NowPlayingScreen() {
+               Icon={ListPlus}
+               onPress={() => { setPanel(null); if (currentTrack) setAddingTrack(currentTrack); }}
+             />
++            {/* The song in front of him deserves the same row the song menu
++                has, without going back to a list to find it. */}
++            <MoreRow
++              label={currentTrack && isTrackExcluded(settings.excludedFromTaste, currentTrack.id) ? 'Suggest this again' : "Don't suggest this again"}
++              Icon={Ban}
++              onPress={() => {
++                setPanel(null);
++                if (!currentTrack) return;
++                const next = toggleExcludedTrack(settings.excludedFromTaste, currentTrack.id);
++                updateSettings({ excludedFromTaste: next });
++                show(next.includes(currentTrack.id) ? "Won't suggest this again" : 'This song can be suggested again');
++              }}
++            />
+             <MoreRow
+               label="Listen together"
+               Icon={Users}
+diff --git a/src/screens/QueueScreen.tsx b/src/screens/QueueScreen.tsx
+index 53d2890..394a0a0 100644
+--- a/src/screens/QueueScreen.tsx
++++ b/src/screens/QueueScreen.tsx
+@@ -79,8 +79,14 @@ export default function QueueScreen() {
+   }, [liked, playlists]);
+ 
+   const queuedIds = useMemo(
+-    () => new Set([...(currentTrack ? [currentTrack.id] : []), ...upcomingEntries.map((entry) => entry.track.id)]),
+-    [currentTrack, upcomingEntries],
++    () => new Set([
++      ...(currentTrack ? [currentTrack.id] : []),
++      ...upcomingEntries.map((entry) => entry.track.id),
++      // The songs he said not to suggest stay out of this row too: it is the
++      // same promise, and it used to hold only on Home.
++      ...(settings.excludedFromTaste ?? []),
++    ]),
++    [currentTrack, upcomingEntries, settings.excludedFromTaste],
+   );
+ 
+   const suggestions = useMemo(
 diff --git a/src/screens/Settings.tsx b/src/screens/Settings.tsx
 index 2198a43..797d176 100644
 --- a/src/screens/Settings.tsx
@@ -2925,10 +3350,20 @@ index 2198a43..797d176 100644
          <View style={styles.card}>
            <NavigationRow label="About Vibe2X" onPress={() => navigation.navigate('AboutVibe2X' as never)} />
 diff --git a/src/services/LibraryService.ts b/src/services/LibraryService.ts
-index 093e5be..5273939 100644
+index 093e5be..9a09599 100644
 --- a/src/services/LibraryService.ts
 +++ b/src/services/LibraryService.ts
-@@ -99,9 +99,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
+@@ -8,7 +8,8 @@
+ } from '../core/storage';
+ import { appErrorWithMessage } from '../core/errors';
+ import { Playlist, Track } from '../core/types';
+-import { getListenHistory, logPlay, clearListenHistory, batchLogPlays, HistoryEntry } from '../core/lie';
++import { getListenHistory, logPlay, clearListenHistory, batchLogPlays, HistoryEntry, getSuppressedTrackIds } from '../core/lie';
++import { normalizeExcludedTrackIds } from '../core/suggestExclusion';
+ import { addSearchHistory, normalizeSearchHistory, removeSearchHistory } from '../core/searchHistory';
+ import { DEFAULT_MUSIC_PREFERENCES, MusicPreferences, normalizeMusicPreferences } from '../core/musicPreferences';
+ 
+@@ -99,9 +100,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
    amoledBlack: false,
    dynamicColour: false,
    wifiOnlyDownloads: true,
@@ -2941,7 +3376,7 @@ index 093e5be..5273939 100644
    offlineMode: false,
    updateManifestUrl: '',
    updateLastCheckedAt: 0,
-@@ -214,14 +214,18 @@ class LibraryServiceImpl {
+@@ -214,14 +215,18 @@ class LibraryServiceImpl {
        : [];
      this.recents = Array.isArray(recents) ? recents : [];
      const stored = settings ?? {};
@@ -2965,7 +3400,7 @@ index 093e5be..5273939 100644
        profile: { ...DEFAULT_PROFILE, ...(stored.profile ?? {}) },
        musicPreferences: normalizeMusicPreferences(stored.musicPreferences),
        // On unless it was explicitly turned off. The provider behind the
-@@ -231,8 +235,13 @@ class LibraryServiceImpl {
+@@ -231,14 +236,37 @@ class LibraryServiceImpl {
        // Off unless he turned it on. The app's own player and card are proven
        // on a network stream and not yet on a downloaded one, so the path that
        // already works is the default and the new one is one tap away.
@@ -2981,6 +3416,45 @@ index 093e5be..5273939 100644
        accentName: (['acid', 'violet', 'amber', 'crimson'] as const).includes(stored.accentName as never)
          ? (stored.accentName as 'acid' | 'violet' | 'amber' | 'crimson')
          : 'acid',
+       amoledBlack: stored.amoledBlack === true,
+       dynamicColour: stored.dynamicColour === true,
++      // The songs he told the app not to suggest. Read by every suggestion
++      // surface, so a value that is not an id list has to become an empty one
++      // rather than reaching a filter that expects strings.
++      excludedFromTaste: normalizeExcludedTrackIds(stored.excludedFromTaste),
+     };
++    // A phone that used "Don't Play This" saved those songs in the local
++    // database instead of this list. Both meant the same thing to him, so the
++    // two are merged once, and from here the list is the only store. This is a
++    // preference, never a reason for the library to fail to open.
++    try {
++      const legacySuppressed = await getSuppressedTrackIds();
++      const merged = normalizeExcludedTrackIds([...legacySuppressed, ...this.settings.excludedFromTaste]);
++      if (merged.length !== this.settings.excludedFromTaste.length) {
++        this.settings = { ...this.settings, excludedFromTaste: merged };
++        void writeJson(STORAGE_KEYS.settings, this.settings);
++      }
++    } catch {
++      // Best effort: the stored list is already usable without the merge.
++    }
+     // Written once, so the next launch does not have to reset anything again
+     // and a switch he turns on afterwards stays on.
+     if (needsSwitchReset) void writeJson(STORAGE_KEYS.settings, this.settings);
+@@ -586,11 +614,11 @@ class LibraryServiceImpl {
+     return this.getSettings();
+   }
+ 
+-  /** Add or remove a track from the taste exclusion list. */
++  /** Add or remove a track from the "don't suggest this again" list. */
+   setTasteExcluded(trackId: string, excluded: boolean): AppSettings {
+-    const current = this.settings.excludedFromTaste ?? [];
++    const current = normalizeExcludedTrackIds(this.settings.excludedFromTaste);
+     const next = excluded
+-      ? (current.includes(trackId) ? current : [...current, trackId])
++      ? (current.includes(trackId) ? current : normalizeExcludedTrackIds([...current, trackId]))
+       : current.filter((id) => id !== trackId);
+     return this.updateSettings({ excludedFromTaste: next });
+   }
 diff --git a/src/services/__tests__/nativeDefaults.test.ts b/src/services/__tests__/nativeDefaults.test.ts
 index 48a18eb..73d39be 100644
 --- a/src/services/__tests__/nativeDefaults.test.ts
