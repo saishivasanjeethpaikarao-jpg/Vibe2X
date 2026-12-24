@@ -147,7 +147,7 @@ jobs:
           grep -F "launchable-activity: name='$package_id.MainActivity'" "$RUNNER_TEMP/vibe2x-badging.txt"
           grep -F "versionCode='$version_code' versionName='$version'" "$RUNNER_TEMP/vibe2x-badging.txt"
           if [[ "$GITHUB_REF_NAME" == 'qa/integration-51-merged' ]]; then
-            [[ "$version_code" == '55' ]]
+            [[ "$version_code" == '56' ]]
             grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/vibe2x-badging.txt"
             python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]; assert libs and all(i.compress_type == zipfile.ZIP_DEFLATED for i in libs), "Expected compressed native libraries"' "$asset"
           fi
@@ -447,7 +447,7 @@ jobs:
         run: |
           set -euo pipefail
           api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
-          branch=qa/apk-55
+          branch=qa/apk-56
           asset="$(ls "$RUNNER_TEMP"/apk/*.apk)"
           name="$(basename "$asset")"
           size="$(wc -c < "$asset")"
@@ -468,8 +468,32 @@ jobs:
                 --rawfile c "$RUNNER_TEMP/apk.b64" \
                 --arg b "$branch" \
                 '{message: $m, content: $c, branch: $b}' > "$RUNNER_TEMP/apk.json"
-          curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
-            "${api}/contents/${name}" --data-binary @"$RUNNER_TEMP/apk.json" >/dev/null
+          # The upload must be seen to succeed. A silent PUT that answers 4xx
+          # still exits 0 with curl -s, which is how build 55 published its
+          # checksum and no APK: the job was green and the download was a 404.
+          put() {
+            local path="$1" body="$2" attempt=1 out code
+            while true; do
+              out="$(curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
+                -w '\n%{http_code}' "${api}/contents/${path}" --data-binary @"${body}")"
+              code="${out##*$'\n'}"
+              if [[ "${code}" == '200' || "${code}" == '201' ]]; then return 0; fi
+              echo "PUT ${path} attempt ${attempt} -> HTTP ${code}: ${out}" >&2
+              if [[ ${attempt} -ge 4 ]]; then return 1; fi
+              attempt=$((attempt + 1))
+              sleep $((attempt * 5))
+            done
+          }
+
+          put "${name}" "$RUNNER_TEMP/apk.json"
+
+          # Read it back before calling it published: the size has to match the
+          # artifact the device test passed on, or the branch is not a download.
+          got="$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "${api}/contents/${name}?ref=${branch}" | jq -r '.size // 0')"
+          if [[ "${got}" != "${size}" ]]; then
+            echo "Published file is ${got} bytes, expected ${size}. Refusing to call this published." >&2
+            exit 1
+          fi
 
           if [[ -f "${asset}.sha256" ]]; then
             base64 -w0 "${asset}.sha256" > "$RUNNER_TEMP/sha.b64"
@@ -477,8 +501,12 @@ jobs:
                   --rawfile c "$RUNNER_TEMP/sha.b64" \
                   --arg b "$branch" \
                   '{message: $m, content: $c, branch: $b}' > "$RUNNER_TEMP/sha.json"
-            curl -s -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H 'Content-Type: application/json' \
-              "${api}/contents/$(basename "${asset}.sha256")" --data-binary @"$RUNNER_TEMP/sha.json" >/dev/null
+            put "$(basename "${asset}.sha256")" "$RUNNER_TEMP/sha.json"
+            got_sha="$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "${api}/contents/$(basename "${asset}.sha256")?ref=${branch}" | jq -r '.content // ""' | base64 -d 2>/dev/null | awk '{print $1}')"
+            if [[ "${got_sha}" != "${sha}" ]]; then
+              echo "Published checksum ${got_sha} does not match ${sha}." >&2
+              exit 1
+            fi
           fi
 
           echo "published https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${branch}/${name}"
